@@ -1,8 +1,10 @@
 using Media.API.HostedServices;
 using Media.Application.Contracts.IO;
 using Media.Application.Extensions;
+using Microsoft.EntityFrameworkCore.Storage;
 using Moq;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -32,6 +34,17 @@ public class MigrateCoversTests
 
     Assert.Null(await CreateService().MigrateCover(cover.ToFileName()));
     covers.Verify(c => c.Save(It.IsAny<byte[]>(), It.IsAny<string>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task Execute_LogsFailureInsteadOfStoppingTheHost()
+  {
+    var service = new MigrateCovers(() => throw new RetryLimitExceededException("database unavailable"), covers.Object);
+
+    await service.StartAsync(CancellationToken.None);
+    await service.ExecuteTask!;
+
+    Assert.True(service.ExecuteTask!.IsCompletedSuccessfully);
   }
 
   [Fact]

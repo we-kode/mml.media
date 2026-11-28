@@ -1,3 +1,4 @@
+using Media.API.Middleware;
 using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
@@ -46,6 +47,10 @@ internal class FederationWorker(
         }
 
         await jobProcessor.ProcessDue(now).ConfigureAwait(false);
+      }
+      catch (Exception e) when (TransientFailureHandler.IsTransient(e))
+      {
+        logger.LogWarning("Federation worker paused, because a service is temporarily unavailable: {Error}", e.GetBaseException().Message);
       }
       catch (Exception e)
       {

@@ -22,6 +22,18 @@ public class MigrateCovers(Func<ApplicationDBContext> contextFactory, ICoverLoad
 
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
+    try
+    {
+      await Migrate(stoppingToken);
+    }
+    catch (Exception e) when (e is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+    {
+      Console.WriteLine($"Migration of covers failed: {e.GetType().Name}: {e.Message}. The migration is repeated on the next start.");
+    }
+  }
+
+  private async Task Migrate(CancellationToken stoppingToken)
+  {
     using var ctx = contextFactory();
     var appliedMigrations = await ctx.Database.GetAppliedMigrationsAsync(stoppingToken);
     if (appliedMigrations.Contains(MigrationID))

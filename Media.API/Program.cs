@@ -46,6 +46,7 @@ namespace Media.API
                 if (UseTls(config))
                 {
                   listenOptions.UseHttps(config["TLS:Cert"]!, config["TLS:Password"]);
+                  Console.WriteLine("'TLS:Cert' configured. Listening on https.");
                 }
                 else
                 {
