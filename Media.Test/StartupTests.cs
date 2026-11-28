@@ -1,11 +1,14 @@
 using Media.API;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using OpenIddict.Validation.SystemNetHttp;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace Media.Test;
@@ -34,5 +37,35 @@ public class StartupTests
 
     Assert.Equal("media", client.DefaultRequestHeaders.GetValues("ClientId").Single());
     Assert.Equal("secret", client.DefaultRequestHeaders.GetValues("ClientSecret").Single());
+  }
+
+  [Fact]
+  public async Task RetryTransient_RetriesTransientFailures()
+  {
+    var attempts = 0;
+
+    await Startup.RetryTransient("Database", () => ++attempts < 2 ? throw new RetryLimitExceededException("unavailable") : Task.CompletedTask, TimeSpan.FromSeconds(30));
+
+    Assert.Equal(2, attempts);
+  }
+
+  [Fact]
+  public async Task RetryTransient_FailsFastOnOtherFailures()
+  {
+    var attempts = 0;
+
+    await Assert.ThrowsAsync<InvalidOperationException>(() => Startup.RetryTransient("Database", () =>
+    {
+      attempts++;
+      throw new InvalidOperationException("instance mismatch");
+    }, TimeSpan.FromSeconds(30)));
+
+    Assert.Equal(1, attempts);
+  }
+
+  [Fact]
+  public async Task RetryTransient_RethrowsAfterTimeout()
+  {
+    await Assert.ThrowsAsync<RetryLimitExceededException>(() => Startup.RetryTransient("Database", () => throw new RetryLimitExceededException("unavailable"), TimeSpan.Zero));
   }
 }

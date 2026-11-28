@@ -34,6 +34,7 @@ using Swashbuckle.AspNetCore.SwaggerGen;
 using System;
 using System.IO;
 using System.Net.Http;
+using System.Threading.Tasks;
 
 namespace Media.API;
 
@@ -43,6 +44,9 @@ public class Startup(IConfiguration configuration)
   public IConfiguration Configuration { get; } = configuration;
 
   private readonly Uri issuer = new(configuration["OpenId:Issuer"] ?? throw new ArgumentNullException("OpenId:Issuer"));
+
+  private static readonly TimeSpan InfrastructureTimeout = TimeSpan.FromSeconds(60);
+  private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(10);
 
   private readonly FederationOptions federationOptions = (configuration.GetSection("Federation").Get<FederationOptions>() ?? new FederationOptions())
     .UseIssuerAsDefault(configuration["OpenId:Issuer"]);
@@ -154,14 +158,14 @@ public class Startup(IConfiguration configuration)
 
     services.AddRebus(mt =>
       mt.Transport(t => t.UseRabbitMq(mBusConnection, "mml.media.queue")),
-      onCreated: async bus =>
+      onCreated: bus => RetryTransient("Message bus", async () =>
       {
         // Hier werden alle Abonnements beim Start einmalig registriert
         await bus.Subscribe<GroupCreated>();
         await bus.Subscribe<GroupDeleted>();
         await bus.Subscribe<GroupUpdated>();
         await bus.Subscribe<ClientStateUpdated>();
-      }
+      }, InfrastructureTimeout)
     );
 
     services.AutoRegisterHandlersFromAssemblyOf<GroupConsumer>();
@@ -236,6 +240,7 @@ public class Startup(IConfiguration configuration)
   public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
   {
     app.UseForwardedHeaders();
+    app.UseTransientFailureHandling();
     app.UseApiKeyValidation();
     // Configure the HTTP request pipeline.
     if (env.IsDevelopment())
@@ -283,7 +288,7 @@ public class Startup(IConfiguration configuration)
     ApplicationDBContext factory()
     {
       var optionsBuilder = new DbContextOptionsBuilder<ApplicationDBContext>();
-      optionsBuilder.UseNpgsql(Configuration.GetConnectionString("MediaConnection"));
+      optionsBuilder.UseNpgsql(Configuration.GetConnectionString("MediaConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
 
       return new ApplicationDBContext(optionsBuilder.Options);
     }
@@ -332,12 +337,36 @@ public class Startup(IConfiguration configuration)
 
   private static void MigrateDB(Func<ApplicationDBContext> factory)
   {
-    using var context = factory();
-    if (context.Database.IsRelational())
+    RetryTransient("Database", () =>
     {
-      context.Database.Migrate();
-    }
+      using var context = factory();
+      if (context.Database.IsRelational())
+      {
+        context.Database.Migrate();
+      }
 
-    InstanceNameGuard.Ensure(new SqlSettingsRepository(factory), Env.INSTANCE);
+      InstanceNameGuard.Ensure(new SqlSettingsRepository(factory), Env.INSTANCE);
+      return Task.CompletedTask;
+    }, InfrastructureTimeout).GetAwaiter().GetResult();
+  }
+
+  internal static async Task RetryTransient(string service, Func<Task> action, TimeSpan timeout)
+  {
+    var deadline = DateTime.UtcNow + timeout;
+    var delay = TimeSpan.FromSeconds(1);
+    for (var attempt = 1; ; attempt++)
+    {
+      try
+      {
+        await action();
+        return;
+      }
+      catch (Exception e) when (TransientFailureHandler.IsTransient(e) && DateTime.UtcNow + delay < deadline)
+      {
+        Console.WriteLine($"{service} is not available (attempt {attempt}): {e.GetType().Name}: {e.Message}. Retrying in {delay.TotalSeconds} s.");
+        await Task.Delay(delay);
+        delay = delay * 2 < MaxRetryDelay ? delay * 2 : MaxRetryDelay;
+      }
+    }
   }
 }
