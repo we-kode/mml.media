@@ -29,7 +29,7 @@ public class TransientFailureHandler(RequestDelegate next, ILogger<TransientFail
     }
     catch (Exception e) when (!context.Response.HasStarted && IsTransient(e))
     {
-      logger.LogWarning("Request {Path} failed, because a service is temporarily unavailable: {Type}: {Message}", context.Request.Path, e.GetType().Name, e.Message);
+      logger.LogWarning("Request failed, because a service is temporarily unavailable: {Type}: {Message}", e.GetType().Name, e.Message);
       context.Response.Clear();
       context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
       context.Response.Headers.RetryAfter = RetryAfterSeconds;
