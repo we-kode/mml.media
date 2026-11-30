@@ -37,7 +37,7 @@ public class ShareDownloadControllerTests : IDisposable
 
   private ShareDownloadController Create()
   {
-    return new ShareDownloadController(links.Object, new ShareArchiveService(records.Object), revoker.Object, new SharePages(new ShareStyling()))
+    return new ShareDownloadController(links.Object, records.Object, new ShareArchiveService(records.Object), revoker.Object, new SharePages(new ShareStyling()))
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { Response = { Body = body } } },
     };
@@ -380,8 +380,67 @@ public class ShareDownloadControllerTests : IDisposable
 
     var page = (await Create().Preview(Token)).Content!;
 
-    Assert.Equal(allowListening ? 2 : 0, page.Split("<audio ").Length - 1);
-    Assert.Equal(allowListening, page.Contains("src=\"../stream/secret-token/1\""));
+    Assert.Equal(allowListening ? 1 : 0, page.Split("<audio ").Length - 1);
+    Assert.Equal(allowListening, page.Contains("data-src=\"../stream/secret-token/\""));
     Assert.Contains("<form method=\"post\">", page);
+  }
+
+  private static List<string?> TitleList(IActionResult result)
+  {
+    var value = Assert.IsType<OkObjectResult>(result).Value!;
+    return [.. System.Text.Json.JsonSerializer.SerializeToElement(value).EnumerateArray()
+      .Select(e => e.ValueKind == System.Text.Json.JsonValueKind.Null ? null : $"{e.GetProperty("title").GetString()}|{e.GetProperty("artist").GetString()}")];
+  }
+
+  [Fact]
+  public async Task Titles_ReturnsTitlesAndArtistsInTheOrderOfTheLink()
+  {
+    var first = new Media.Application.Models.Record(Guid.NewGuid(), "First", "alpha") { Artist = "Artist" };
+    var second = new Media.Application.Models.Record(Guid.NewGuid(), "Second", "alpha");
+    Link(false, true, second.RecordId, Guid.NewGuid(), first.RecordId);
+    records.Setup(r => r.GetRecordsByIds(It.IsAny<IEnumerable<Guid>>())).Returns([first, second]);
+    var controller = StreamController();
+
+    var titles = TitleList(await controller.Titles(Token));
+
+    Assert.Equal(["Second|", null, "First|Artist"], titles);
+    Assert.Equal("no-store", controller.Response.Headers.CacheControl.ToString());
+    Assert.Null(Grant(controller));
+    links.Verify(l => l.TryUseForListening(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<string>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task Titles_UseUpSingleUseLinkAndTheGrantKeepsPlaying()
+  {
+    var record = AddRecord("Song", "audio");
+    var link = Link(true, true, record.RecordId);
+    records.Setup(r => r.GetRecordsByIds(It.IsAny<IEnumerable<Guid>>())).Returns([record]);
+    var controller = StreamController();
+
+    Assert.Equal(["Song|"], TitleList(await controller.Titles(Token)));
+
+    var grant = Grant(controller)!;
+    Assert.Equal(ShareTokens.Hash(grant.Value.ToString()), link.ListenGrantHash);
+    Assert.Equal($"/media/s/stream/{Token}", grant.Path.ToString());
+    var stream = StreamController(grant.Value.ToString());
+    Assert.Equal(StatusCodes.Status200OK, await Status(await stream.Stream(Token, 0), stream));
+    Assert.Equal(["Song|"], TitleList(await StreamController(grant.Value.ToString()).Titles(Token)));
+    Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<StatusCodeResult>(await StreamController().Titles(Token)).StatusCode);
+    Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<ContentResult>(await Create().Download(Token)).StatusCode);
+    links.Verify(l => l.TryUseForListening(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<string>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task Titles_NotAllowedIsNotFoundAndUnknownOrRevokedIsGone()
+  {
+    var link = Link(true, false, Guid.NewGuid());
+
+    Assert.IsType<NotFoundResult>(await StreamController().Titles(Token));
+    Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<StatusCodeResult>(await StreamController().Titles("unknown")).StatusCode);
+    revoker.Setup(r => r.KeepIfAllowed(link, true)).ReturnsAsync(false);
+    link.AllowListening = true;
+    Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<StatusCodeResult>(await StreamController().Titles(Token)).StatusCode);
+    links.Verify(l => l.TryUseForListening(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<string>()), Times.Never);
+    records.Verify(r => r.GetRecordsByIds(It.IsAny<IEnumerable<Guid>>()), Times.Never);
   }
 }

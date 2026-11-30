@@ -29,8 +29,8 @@ public class SharePagesTests : IDisposable
   {
     var page = new SharePages(new ShareStyling()).Download(3, true, new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc));
 
-    Assert.Contains("--primary:#245FA6;", page);
-    Assert.Contains("--primary:#A8C8FF;", page);
+    Assert.Contains("--wkd-sys-color-primary:#245FA6;", page);
+    Assert.Contains("--wkd-sys-color-primary:#A8C8FF;", page);
     Assert.Contains("<title>Meine Mediathek</title>", page);
   }
 
@@ -39,7 +39,7 @@ public class SharePagesTests : IDisposable
   {
     var page = new SharePages(new ShareOptions { StylingPath = Path.Combine(folder, "missing.json") }.LoadShareStyling()).Invalid();
 
-    Assert.Contains("--primary:#245FA6;", page);
+    Assert.Contains("--wkd-sys-color-primary:#245FA6;", page);
     Assert.Contains("<title>Meine Mediathek</title>", page);
   }
 
@@ -52,7 +52,7 @@ public class SharePagesTests : IDisposable
   {
     var page = new SharePages(Load(content)).Download(1, true, DateTime.UtcNow);
 
-    Assert.Contains("--primary:#245FA6;", page);
+    Assert.Contains("--wkd-sys-color-primary:#245FA6;", page);
     Assert.Contains("<title>Meine Mediathek</title>", page);
   }
 
@@ -71,9 +71,9 @@ public class SharePagesTests : IDisposable
     Assert.Contains("<title>Chor Archiv</title>", page);
     Assert.Contains("\"en\":\"Choir Archive\"", page);
     Assert.Contains("\"de\":\"Meine Mediathek\"", page);
-    Assert.Contains("--primary:#112233;", page);
-    Assert.Contains("--primary:#AABBCC;", page);
-    Assert.Contains("--surface:#FDFBFF;", page);
+    Assert.Contains("--wkd-sys-color-primary:#112233;", page);
+    Assert.Contains("--wkd-sys-color-primary:#AABBCC;", page);
+    Assert.Contains("--wkd-sys-color-surface:#FDFBFF;", page);
   }
 
   [Theory]
@@ -85,7 +85,7 @@ public class SharePagesTests : IDisposable
   {
     var page = new SharePages(Load($$"""{ "colors": { "light": { "primary": {{color}} } } }""")).Download(1, true, DateTime.UtcNow);
 
-    Assert.Contains("--primary:#245FA6;", page);
+    Assert.Contains("--wkd-sys-color-primary:#245FA6;", page);
     Assert.DoesNotContain("alert(1)", page);
   }
 
@@ -120,13 +120,24 @@ public class SharePagesTests : IDisposable
   }
 
   [Fact]
-  public void DownloadPage_EncodesTheTokenOfThePlayers()
+  public void DownloadPage_EncodesTheTokenOfThePlayer()
   {
     var page = new SharePages(new ShareStyling()).Download(1, false, DateTime.UtcNow, "a\"><script>");
 
     Assert.DoesNotContain("<script>\"", page);
-    Assert.Contains("<audio controls preload=\"none\" src=\"../stream/a%22%3E%3Cscript%3E/0\"></audio>", page);
-    Assert.Contains("data-i=\"track\" data-n=\"1\">Recording 1</span>", page);
+    Assert.Contains("data-src=\"../stream/a%22%3E%3Cscript%3E/\"", page);
+  }
+
+  [Fact]
+  public void DownloadPage_HasOnePlayerWithAListOfAllRecords()
+  {
+    var page = new SharePages(new ShareStyling()).Download(3, false, DateTime.UtcNow, "a");
+
+    Assert.Equal(1, page.Split("<audio ").Length - 1);
+    Assert.Equal(3, page.Split("<li>").Length - 1);
+    Assert.Contains("data-i=\"track\" data-n=\"3\">Recording 3</span>", page);
+    Assert.Contains("id=\"listen\"", page);
+    Assert.DoesNotContain("data-single", page);
   }
 
   [Theory]
@@ -137,8 +148,10 @@ public class SharePagesTests : IDisposable
   {
     var page = new SharePages(new ShareStyling()).Download(1, singleUse, DateTime.UtcNow, token);
 
-    Assert.Equal(hint, page.Contains("data-i=\"listenSingleUse\">Playing a recording uses up this single-use link. Afterwards the recordings can only be played on this page as long as it stays open"));
+    Assert.Equal(hint, page.Contains("data-i=\"listenSingleUse\">Listening uses up this single-use link. Afterwards the recordings can only be played on this page as long as it stays open"));
+    Assert.Equal(hint, page.Contains("data-single"));
     Assert.Equal(token != null, page.Contains("<audio "));
+    Assert.Equal(token != null, page.Contains("id=\"listen\""));
     Assert.Contains("<form method=\"post\">", page);
   }
 }

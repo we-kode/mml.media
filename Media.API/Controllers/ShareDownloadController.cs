@@ -12,6 +12,7 @@ using Microsoft.Net.Http.Headers;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -25,7 +26,8 @@ namespace Media.API.Controllers;
 [AllowAnonymous]
 [ApiVersionNeutral]
 [Route("media/s")]
-public class ShareDownloadController(IShareLinkRepository linkRepository, IShareArchiveService archive, IShareLinkRevoker revoker, SharePages pages) : ControllerBase
+public class ShareDownloadController(IShareLinkRepository linkRepository, IRecordRepository recordRepository, IShareArchiveService archive, IShareLinkRevoker revoker,
+  SharePages pages) : ControllerBase
 {
   private const string ListenGrantCookie = "mml_listen_grant";
 
@@ -67,10 +69,8 @@ public class ShareDownloadController(IShareLinkRepository linkRepository, IShare
   [HttpGet("stream/{token}/{index:int}")]
   public async Task<IActionResult> Stream(string token, int index)
   {
-    Response.Headers.CacheControl = "no-store";
-    var now = DateTime.UtcNow;
-    var link = linkRepository.FindForListening(ShareTokens.Hash(token), now);
-    if (link == null || !await revoker.KeepIfAllowed(link, cached: true).ConfigureAwait(false))
+    var link = await FindForListening(token).ConfigureAwait(false);
+    if (link == null)
     {
       return StatusCode(StatusCodes.Status410Gone);
     }
@@ -81,7 +81,7 @@ public class ShareDownloadController(IShareLinkRepository linkRepository, IShare
       return NotFound();
     }
 
-    if (!await MayListen(link, token, now).ConfigureAwait(false))
+    if (!await MayListen(link, token).ConfigureAwait(false))
     {
       await stream.Stream.DisposeAsync().ConfigureAwait(false);
       return StatusCode(StatusCodes.Status410Gone);
@@ -89,6 +89,36 @@ public class ShareDownloadController(IShareLinkRepository linkRepository, IShare
 
     Response.Headers.ContentDisposition = "inline";
     return File(stream.Stream, stream.MimeType, enableRangeProcessing: true);
+  }
+
+  /// <summary>
+  /// Returns the titles and artists of the records of a share link, which allows listening, in the order of the link. Records which no longer
+  /// exist are null. Like streaming, the first request of a single use link uses it up and sets the listen grant cookie.
+  /// </summary>
+  /// <param name="token">Secret token of the link.</param>
+  /// <response code="404">If the link does not allow listening.</response>
+  /// <response code="410">If the link is expired, used without a valid listen grant, revoked or unknown.</response>
+  [HttpGet("stream/{token}/titles")]
+  public async Task<IActionResult> Titles(string token)
+  {
+    var link = await FindForListening(token).ConfigureAwait(false);
+    if (link == null)
+    {
+      return StatusCode(StatusCodes.Status410Gone);
+    }
+
+    if (!link.AllowListening)
+    {
+      return NotFound();
+    }
+
+    if (!await MayListen(link, token).ConfigureAwait(false))
+    {
+      return StatusCode(StatusCodes.Status410Gone);
+    }
+
+    var records = recordRepository.GetRecordsByIds(link.RecordIds).ToDictionary(r => r.RecordId);
+    return Ok(link.RecordIds.Select(id => records.TryGetValue(id, out var r) ? new { title = r.Title, artist = r.Artist } : null).ToList());
   }
 
   /// <summary>
@@ -122,8 +152,16 @@ public class ShareDownloadController(IShareLinkRepository linkRepository, IShare
     return new EmptyResult();
   }
 
-  private async Task<bool> MayListen(ShareLink link, string token, DateTime now)
+  private async Task<ShareLink?> FindForListening(string token)
   {
+    Response.Headers.CacheControl = "no-store";
+    var link = linkRepository.FindForListening(ShareTokens.Hash(token), DateTime.UtcNow);
+    return link != null && await revoker.KeepIfAllowed(link, cached: true).ConfigureAwait(false) ? link : null;
+  }
+
+  private async Task<bool> MayListen(ShareLink link, string token)
+  {
+    var now = DateTime.UtcNow;
     if (link.ListenGrantHash != null)
     {
       return Request.Cookies.TryGetValue(ListenGrantCookie, out var grant)
