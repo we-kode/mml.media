@@ -23,6 +23,8 @@ public class SharePages(ShareStyling styling)
     ["downloadSingleUse"] = ["This is a single-use link. It becomes invalid after the download.", "Das ist ein Einmal-Link. Er wird nach dem Download ungültig.", "Это одноразовая ссылка. После загрузки она станет недействительной."],
     ["downloadMultiUse"] = ["The link can be used several times until it expires.", "Der Link kann bis zum Ablauf mehrfach verwendet werden.", "Ссылку можно использовать несколько раз до истечения срока."],
     ["downloadValidUntil"] = ["Valid until {date} ({left})", "Gültig bis {date} ({left})", "Действительна до {date} ({left})"],
+    ["listenSingleUse"] = ["Playing a recording uses up this single-use link. Afterwards the recordings can only be played on this page as long as it stays open, and the link can no longer be downloaded.", "Das Abspielen einer Aufnahme verbraucht diesen Einmal-Link. Danach können die Aufnahmen nur noch auf dieser Seite abgespielt werden, solange sie geöffnet bleibt, und der Link kann nicht mehr heruntergeladen werden.", "Воспроизведение записи использует эту одноразовую ссылку. После этого записи можно слушать только на этой странице, пока она открыта, а скачать по ссылке уже нельзя."],
+    ["track"] = ["Recording {n}", "Aufnahme {n}", "Запись {n}"],
     ["download"] = ["Download", "Herunterladen", "Скачать"],
     ["invalidTitle"] = ["This link is no longer valid", "Dieser Link ist nicht mehr gültig", "Эта ссылка больше недействительна"],
     ["invalidText"] = ["The link has expired or was already used. Please ask the sender for a new link.", "Der Link ist abgelaufen oder wurde bereits verwendet. Bitten Sie den Absender um einen neuen Link.", "Срок действия ссылки истёк или она уже использована. Попросите отправителя прислать новую ссылку."],
@@ -58,6 +60,9 @@ public class SharePages(ShareStyling styling)
     a.button,button{display:inline-block;margin:10px 0 18px;padding:14px 36px;border:0;border-radius:999px;font:inherit;font-weight:500;color:var(--on-primary);text-decoration:none;cursor:pointer;background:var(--primary);transition:opacity .15s}
     a.button:hover,button:hover{opacity:.9}
     a.button:focus-visible,button:focus-visible{outline:3px solid var(--outline);outline-offset:3px}
+    .tracks{margin:8px 0 0;text-align:left}
+    .tracks p{margin:0 0 14px;font-weight:500;color:var(--on-surface)}
+    audio{display:block;width:100%;margin-top:6px}
     footer{margin-top:18px;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--outline)}
     </style>
     </head>
@@ -99,8 +104,9 @@ public class SharePages(ShareStyling styling)
   /// <param name="count">Number of the records of the link.</param>
   /// <param name="singleUse">True, if the link can be used only once.</param>
   /// <param name="expiresAt">Date when the link expires.</param>
+  /// <param name="listenToken">Secret token of the link, if its records can be listened to on the page; otherwise null.</param>
   /// <returns>The html of the page.</returns>
-  public string Download(int count, bool singleUse, DateTime expiresAt)
+  public string Download(int count, bool singleUse, DateTime expiresAt, string? listenToken = null)
   {
     return Create($"""
       {Text("downloadTitle", "h1")}
@@ -108,6 +114,7 @@ public class SharePages(ShareStyling styling)
       <span class="count" data-i="downloadCount" data-n="{count}">{Texts["downloadCount"][0].Replace("{n}", count.ToString())}</span>
       <p class="validity" data-i="downloadValidUntil" data-exp="{Expiry(expiresAt)}"></p>
       {Text(singleUse ? "downloadSingleUse" : "downloadMultiUse", "p", "validity")}
+      {Tracks(count, singleUse, listenToken)}
       <form method="post"><button type="submit" data-i="download">{Texts["download"][0]}</button></form>
       """, string.Empty, false);
   }
@@ -140,6 +147,19 @@ public class SharePages(ShareStyling styling)
       document.getElementById("open").href=u;
       location.href=u;
       """, false);
+  }
+
+  private string Tracks(int count, bool singleUse, string? token)
+  {
+    if (token == null)
+    {
+      return string.Empty;
+    }
+
+    var path = WebUtility.HtmlEncode(Uri.EscapeDataString(token));
+    var tracks = Enumerable.Range(0, count).Select(i => string.Create(CultureInfo.InvariantCulture,
+      $"""<p><span data-i="track" data-n="{i + 1}">{Texts["track"][0].Replace("{n}", (i + 1).ToString(CultureInfo.InvariantCulture))}</span><audio controls preload="none" src="../stream/{path}/{i}"></audio></p>"""));
+    return $"{(singleUse ? Text("listenSingleUse", "p", "validity") : string.Empty)}<div class=\"tracks\">{string.Concat(tracks)}</div>";
   }
 
   private static string Expiry(DateTime expiresAt)

@@ -29,9 +29,11 @@ public class ShareLinkRevoker(
     }
   }
 
-  public async Task<bool> KeepIfAllowed(ShareLink link)
+  public async Task<bool> KeepIfAllowed(ShareLink link, bool cached = false)
   {
-    if (link.CreatedByAdmin || (await Unallowed(link.CreatedBy, [link]).ConfigureAwait(false)).Count == 0)
+    if (link.CreatedByAdmin
+      || (cached && (await Unallowed(link.CreatedBy, [link], cached: true).ConfigureAwait(false)).Count == 0)
+      || (await Unallowed(link.CreatedBy, [link]).ConfigureAwait(false)).Count == 0)
     {
       return true;
     }
@@ -41,13 +43,13 @@ public class ShareLinkRevoker(
   }
 
   // returns the links of the creator, which contain an existing record the creator may not share anymore.
-  private async Task<IList<ShareLink>> Unallowed(string creator, IList<ShareLink> links)
+  private async Task<IList<ShareLink>> Unallowed(string creator, IList<ShareLink> links, bool cached = false)
   {
     List<Guid>? groups;
     try
     {
-      // the cache may not be cleared yet, when the groups of the client changed.
-      groups = await authClient.GetGroups(creator, cached: false).ConfigureAwait(false);
+      // unless cached groups are requested: the cache may not be cleared yet, when the groups of the client changed.
+      groups = await authClient.GetGroups(creator, cached).ConfigureAwait(false);
     }
     catch (HttpRequestException)
     {

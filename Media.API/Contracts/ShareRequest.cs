@@ -30,4 +30,9 @@ public class ShareRequest
   /// True, if the link can be used only once. Defaults to true.
   /// </summary>
   public bool? SingleUse { get; set; }
+
+  /// <summary>
+  /// True, if the records can be listened to on the share page. Defaults to false.
+  /// </summary>
+  public bool? AllowListening { get; set; }
 }
