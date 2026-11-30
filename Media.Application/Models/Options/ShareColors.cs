@@ -7,7 +7,7 @@ namespace Media.Application.Models.Options;
 public class ShareColors
 {
   /// <summary>
-  /// Background of the pages.
+  /// Background of the pages and of the records in the list of the player.
   /// </summary>
   public string Surface { get; set; } = "#FDFBFF";
 
@@ -37,17 +37,17 @@ public class ShareColors
   public string OnPrimary { get; set; } = "#FFFFFF";
 
   /// <summary>
-  /// Background of the record count.
+  /// Background of the record count, the listen button and the playing record.
   /// </summary>
   public string PrimaryContainer { get; set; } = "#D5E3FF";
 
   /// <summary>
-  /// Text of the record count.
+  /// Text on the record count, the listen button and the playing record.
   /// </summary>
   public string OnPrimaryContainer { get; set; } = "#001B3C";
 
   /// <summary>
-  /// Footer and focus frames.
+  /// Not used by the pages. Kept, so existing styling files stay valid.
   /// </summary>
   public string Outline { get; set; } = "#74777F";
 }

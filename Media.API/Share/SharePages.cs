@@ -9,7 +9,8 @@ using System.Text.Json;
 namespace Media.API.Share;
 
 /// <summary>
-/// Creates the public pages of share links. The pages are the same for all links and contain no titles of records. Title and colors
+/// Creates the public pages of share links. The pages are the same for all links and contain no titles of records, the player loads them
+/// only when the user starts listening. Title and colors
 /// are those of the app, see <see cref="ShareStyling"/>.
 /// </summary>
 /// <param name="styling">Title and colors of the pages.</param>
@@ -23,8 +24,9 @@ public class SharePages(ShareStyling styling)
     ["downloadSingleUse"] = ["This is a single-use link. It becomes invalid after the download.", "Das ist ein Einmal-Link. Er wird nach dem Download ungültig.", "Это одноразовая ссылка. После загрузки она станет недействительной."],
     ["downloadMultiUse"] = ["The link can be used several times until it expires.", "Der Link kann bis zum Ablauf mehrfach verwendet werden.", "Ссылку можно использовать несколько раз до истечения срока."],
     ["downloadValidUntil"] = ["Valid until {date} ({left})", "Gültig bis {date} ({left})", "Действительна до {date} ({left})"],
-    ["listenSingleUse"] = ["Playing a recording uses up this single-use link. Afterwards the recordings can only be played on this page as long as it stays open, and the link can no longer be downloaded.", "Das Abspielen einer Aufnahme verbraucht diesen Einmal-Link. Danach können die Aufnahmen nur noch auf dieser Seite abgespielt werden, solange sie geöffnet bleibt, und der Link kann nicht mehr heruntergeladen werden.", "Воспроизведение записи использует эту одноразовую ссылку. После этого записи можно слушать только на этой странице, пока она открыта, а скачать по ссылке уже нельзя."],
+    ["listenSingleUse"] = ["Listening uses up this single-use link. Afterwards the recordings can only be played on this page as long as it stays open, and they can no longer be downloaded.", "Das Anhören verbraucht diesen Einmal-Link. Danach können die Aufnahmen nur noch auf dieser Seite abgespielt werden, solange sie geöffnet bleibt, und nicht mehr heruntergeladen werden.", "Прослушивание использует эту одноразовую ссылку. После этого записи можно слушать только на этой странице, пока она открыта, а скачать их уже нельзя."],
     ["track"] = ["Recording {n}", "Aufnahme {n}", "Запись {n}"],
+    ["listen"] = ["Listen", "Anhören", "Слушать"],
     ["download"] = ["Download", "Herunterladen", "Скачать"],
     ["invalidTitle"] = ["This link is no longer valid", "Dieser Link ist nicht mehr gültig", "Эта ссылка больше недействительна"],
     ["invalidText"] = ["The link has expired or was already used. Please ask the sender for a new link.", "Der Link ist abgelaufen oder wurde bereits verwendet. Bitten Sie den Absender um einen neuen Link.", "Срок действия ссылки истёк или она уже использована. Попросите отправителя прислать новую ссылку."],
@@ -45,25 +47,60 @@ public class SharePages(ShareStyling styling)
     <title>@@APP@@</title>
     <style>
     @@COLORS@@
+    :root{--wkd-space-1:4px;--wkd-space-2:8px;--wkd-space-3:12px;--wkd-space-4:16px;--wkd-space-6:24px;--wkd-space-8:32px;
+    --wkd-sys-shape-corner-extra-small:4px;--wkd-sys-shape-corner-medium:12px;--wkd-sys-shape-corner-large:16px;--wkd-sys-shape-corner-extra-large:28px;--wkd-sys-shape-corner-full:9999px;
+    --wkd-sys-state-hover-state-layer-opacity:.08;--wkd-sys-state-focus-state-layer-opacity:.1;--wkd-sys-state-pressed-state-layer-opacity:.1;
+    --wkd-spring-fast:cubic-bezier(.34,1.56,.64,1)}
     *{box-sizing:border-box}
-    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--on-surface);background:var(--surface)}
-    main{width:100%;max-width:440px;padding:40px 32px 28px;text-align:center;background:var(--surface-high);border-radius:28px}
-    .eq{display:flex;align-items:flex-end;justify-content:center;gap:6px;height:56px;margin:0 auto 24px}
-    .eq i{width:10px;border-radius:5px;background:var(--primary);animation:eq 1.1s ease-in-out infinite}
+    [hidden]{display:none!important}
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:var(--wkd-space-6) var(--wkd-space-4);font:400 1rem/1.5rem Roboto,"Roboto Flex",system-ui,-apple-system,sans-serif;color:var(--wkd-sys-color-on-surface);background:var(--wkd-sys-color-surface)}
+    main{width:100%;max-width:480px;padding:var(--wkd-space-8) var(--wkd-space-6) var(--wkd-space-6);text-align:center;background:var(--wkd-sys-color-surface-container-highest);border-radius:var(--wkd-sys-shape-corner-extra-large)}
+    .eq{display:flex;align-items:flex-end;justify-content:center;gap:6px;height:56px;margin:0 auto var(--wkd-space-6)}
+    .eq i{width:10px;border-radius:5px;background:var(--wkd-sys-color-primary);animation:eq 1.1s ease-in-out infinite}
     .eq i:nth-child(1){height:28px;animation-delay:-.9s}.eq i:nth-child(2){height:52px;animation-delay:-.6s}.eq i:nth-child(3){height:38px;animation-delay:-.3s}.eq i:nth-child(4){height:48px;animation-delay:-.75s}.eq i:nth-child(5){height:24px;animation-delay:-.15s}
     .eq.still i{animation:none}
     @keyframes eq{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
-    @media (prefers-reduced-motion:reduce){.eq i{animation:none}}
-    h1{margin:0 0 12px;font-size:1.6rem;font-weight:500;line-height:1.25}
-    p{margin:0 0 14px;color:var(--on-surface-variant);line-height:1.5}
-    .count{display:inline-block;margin:4px 0 16px;padding:6px 16px;border-radius:999px;font-weight:500;color:var(--on-primary-container);background:var(--primary-container)}
-    a.button,button{display:inline-block;margin:10px 0 18px;padding:14px 36px;border:0;border-radius:999px;font:inherit;font-weight:500;color:var(--on-primary);text-decoration:none;cursor:pointer;background:var(--primary);transition:opacity .15s}
-    a.button:hover,button:hover{opacity:.9}
-    a.button:focus-visible,button:focus-visible{outline:3px solid var(--outline);outline-offset:3px}
-    .tracks{margin:8px 0 0;text-align:left}
-    .tracks p{margin:0 0 14px;font-weight:500;color:var(--on-surface)}
-    audio{display:block;width:100%;margin-top:6px}
-    footer{margin-top:18px;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--outline)}
+    h1{margin:0 0 var(--wkd-space-3);font-size:1.5rem;font-weight:400;line-height:2rem}
+    p{margin:0 0 var(--wkd-space-3);color:var(--wkd-sys-color-on-surface-variant)}
+    p.validity{font-size:.875rem;line-height:1.25rem}
+    .count{display:inline-block;margin:var(--wkd-space-1) 0 var(--wkd-space-4);padding:6px var(--wkd-space-4);border-radius:var(--wkd-sys-shape-corner-full);font-size:.875rem;font-weight:500;line-height:1.25rem;color:var(--wkd-sys-color-on-primary-container);background:var(--wkd-sys-color-primary-container)}
+    a.button,button{position:relative;display:inline-block;margin:var(--wkd-space-2) 0 var(--wkd-space-4);padding:var(--wkd-space-3) var(--wkd-space-6);border:0;border-radius:var(--wkd-sys-shape-corner-full);overflow:hidden;font:inherit;font-size:.875rem;font-weight:500;line-height:1.25rem;color:var(--wkd-sys-color-on-primary);text-decoration:none;cursor:pointer;background:var(--wkd-sys-color-primary);transition:border-radius .25s var(--wkd-spring-fast)}
+    a.button::after,button::after{content:"";position:absolute;inset:0;background:currentColor;opacity:0;transition:opacity .15s linear;pointer-events:none}
+    a.button:hover::after,button:hover::after{opacity:var(--wkd-sys-state-hover-state-layer-opacity)}
+    a.button:focus-visible::after,button:focus-visible::after{opacity:var(--wkd-sys-state-focus-state-layer-opacity)}
+    a.button:active::after,button:active::after{opacity:var(--wkd-sys-state-pressed-state-layer-opacity)}
+    a.button:active,.actions button:active{border-radius:var(--wkd-sys-shape-corner-medium)}
+    a.button:focus-visible,button:focus-visible{outline:2px solid var(--wkd-sys-color-primary);outline-offset:2px}
+    button.tonal{color:var(--wkd-sys-color-on-primary-container);background:var(--wkd-sys-color-primary-container)}
+    .actions{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--wkd-space-2);margin:var(--wkd-space-2) 0 var(--wkd-space-4)}
+    .actions form,.actions button{margin:0}
+    #player{margin:0 0 var(--wkd-space-4);text-align:left}
+    body.listening{height:100vh;height:100dvh}
+    body.listening main{display:flex;flex-direction:column;max-height:100%;overflow-y:auto}
+    body.listening main>*{flex-shrink:0}
+    body.listening main>.eq{display:none}
+    body.listening .count{align-self:center}
+    body.listening #player{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+    body.listening ol.tracks{flex:1 1 auto;min-height:10rem;overflow-y:auto;overscroll-behavior:contain}
+    #player .bar{padding:var(--wkd-space-3) 0}
+    audio{display:block;width:100%}
+    ol.tracks{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none;border-radius:var(--wkd-sys-shape-corner-large)}
+    ol.tracks li{flex-shrink:0}
+    ol.tracks button{display:flex;align-items:center;gap:var(--wkd-space-3);width:100%;margin:0;padding:var(--wkd-space-3) var(--wkd-space-4);border-radius:var(--wkd-sys-shape-corner-extra-small);text-align:left;font-size:1rem;font-weight:400;line-height:1.5rem;color:var(--wkd-sys-color-on-surface);background:var(--wkd-sys-color-surface)}
+    ol.tracks li:first-child button{border-top-left-radius:var(--wkd-sys-shape-corner-large);border-top-right-radius:var(--wkd-sys-shape-corner-large)}
+    ol.tracks li:last-child button{border-bottom-left-radius:var(--wkd-sys-shape-corner-large);border-bottom-right-radius:var(--wkd-sys-shape-corner-large)}
+    ol.tracks button[aria-current]{font-weight:500;color:var(--wkd-sys-color-on-primary-container);background:var(--wkd-sys-color-primary-container)}
+    ol.tracks .text{flex:1;min-width:0;overflow-wrap:break-word}
+    ol.tracks .title,ol.tracks .artist{display:block}
+    ol.tracks .artist{font-size:.875rem;font-weight:400;line-height:1.25rem;color:var(--wkd-sys-color-on-surface-variant)}
+    ol.tracks button[aria-current] .artist{color:inherit}
+    ol.tracks .eq{display:none;gap:2px;height:16px;margin:0}
+    ol.tracks .eq i{width:3px;border-radius:2px;background:currentColor}
+    ol.tracks .eq i:nth-child(1){height:10px}ol.tracks .eq i:nth-child(2){height:16px}ol.tracks .eq i:nth-child(3){height:12px}
+    ol.tracks button[aria-current] .eq{display:flex}
+    #player:not(.playing) ol.tracks .eq i{animation:none}
+    footer{margin-top:var(--wkd-space-4);font-size:.6875rem;font-weight:500;line-height:1rem;letter-spacing:.08em;text-transform:uppercase;color:var(--wkd-sys-color-on-surface-variant)}
+    @media (prefers-reduced-motion:reduce){.eq i{animation:none!important}a.button,button{transition:none}}
     </style>
     </head>
     <body>
@@ -99,7 +136,8 @@ public class SharePages(ShareStyling styling)
     """;
 
   /// <summary>
-  /// Creates the page, which starts the download of the records of a link.
+  /// Creates the page, which starts the download of the records of a link. If listening is allowed, the page also offers a player with a
+  /// list of the records, whose titles are only loaded when the user starts listening.
   /// </summary>
   /// <param name="count">Number of the records of the link.</param>
   /// <param name="singleUse">True, if the link can be used only once.</param>
@@ -108,15 +146,20 @@ public class SharePages(ShareStyling styling)
   /// <returns>The html of the page.</returns>
   public string Download(int count, bool singleUse, DateTime expiresAt, string? listenToken = null)
   {
+    var listen = listenToken != null;
     return Create($"""
       {Text("downloadTitle", "h1")}
       {Text("downloadText", "p")}
-      <span class="count" data-i="downloadCount" data-n="{count}">{Texts["downloadCount"][0].Replace("{n}", count.ToString())}</span>
+      <span class="count" data-i="downloadCount" data-n="{count}">{Texts["downloadCount"][0].Replace("{n}", count.ToString(CultureInfo.InvariantCulture))}</span>
       <p class="validity" data-i="downloadValidUntil" data-exp="{Expiry(expiresAt)}"></p>
       {Text(singleUse ? "downloadSingleUse" : "downloadMultiUse", "p", "validity")}
-      {Tracks(count, singleUse, listenToken)}
+      {(listen && singleUse ? Text("listenSingleUse", "p", "validity") : string.Empty)}
+      {Player(count, singleUse, listenToken)}
+      <div class="actions">
+      {(listen ? $"""<button type="button" id="listen" class="tonal" data-i="listen">{Texts["listen"][0]}</button>""" : string.Empty)}
       <form method="post"><button type="submit" data-i="download">{Texts["download"][0]}</button></form>
-      """, string.Empty, false);
+      </div>
+      """, listen ? PlayerScript : string.Empty, false);
   }
 
   /// <summary>
@@ -149,7 +192,35 @@ public class SharePages(ShareStyling styling)
       """, false);
   }
 
-  private string Tracks(int count, bool singleUse, string? token)
+  private const string PlayerScript = """
+    var P=document.getElementById("player"),L=document.getElementById("listen"),au=P.querySelector("audio"),items=P.querySelectorAll("ol button"),cur=-1;
+    function play(i){
+      if(i<0||i>=items.length){return;}
+      if(cur>=0){items[cur].removeAttribute("aria-current");}
+      cur=i;items[i].setAttribute("aria-current","true");items[i].scrollIntoView({block:"nearest"});
+      au.src=P.dataset.src+i;au.play().catch(function(){});
+    }
+    items.forEach(function(b,i){b.onclick=function(){play(i);};});
+    au.onended=function(){play(cur+1);};
+    au.onplaying=function(){P.classList.add("playing");};
+    au.onpause=function(){P.classList.remove("playing");};
+    L.onclick=function(){
+      L.disabled=true;
+      fetch(P.dataset.src+"titles",{credentials:"same-origin"})
+        .then(function(r){return r.status===410?null:r.ok?r.json():[];},function(){return [];})
+        .then(function(t){
+          L.hidden=true;
+          if(t===null){document.getElementById("gone").hidden=false;return;}
+          t.forEach(function(x,i){
+            if(x&&items[i]){items[i].querySelector(".title").textContent=x.title;items[i].querySelector(".artist").textContent=x.artist||"";}
+          });
+          if(P.dataset.single){document.querySelector(".actions").hidden=true;}
+          document.body.classList.add("listening");P.hidden=false;play(0);
+        });
+    };
+    """;
+
+  private string Player(int count, bool singleUse, string? token)
   {
     if (token == null)
     {
@@ -157,9 +228,15 @@ public class SharePages(ShareStyling styling)
     }
 
     var path = WebUtility.HtmlEncode(Uri.EscapeDataString(token));
-    var tracks = Enumerable.Range(0, count).Select(i => string.Create(CultureInfo.InvariantCulture,
-      $"""<p><span data-i="track" data-n="{i + 1}">{Texts["track"][0].Replace("{n}", (i + 1).ToString(CultureInfo.InvariantCulture))}</span><audio controls preload="none" src="../stream/{path}/{i}"></audio></p>"""));
-    return $"{(singleUse ? Text("listenSingleUse", "p", "validity") : string.Empty)}<div class=\"tracks\">{string.Concat(tracks)}</div>";
+    var tracks = Enumerable.Range(1, count).Select(n => string.Create(CultureInfo.InvariantCulture,
+      $"""<li><button type="button"><span class="text"><span class="title" data-i="track" data-n="{n}">{Texts["track"][0].Replace("{n}", n.ToString(CultureInfo.InvariantCulture))}</span><span class="artist"></span></span><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></button></li>"""));
+    return $"""
+      <p id="gone" class="validity" data-i="invalidText" hidden>{WebUtility.HtmlEncode(Texts["invalidText"][0])}</p>
+      <section id="player" data-src="../stream/{path}/"{(singleUse ? " data-single=\"1\"" : string.Empty)} hidden>
+      <div class="bar"><audio controls preload="none"></audio></div>
+      <ol class="tracks">{string.Concat(tracks)}</ol>
+      </section>
+      """;
   }
 
   private static string Expiry(DateTime expiresAt)
@@ -203,8 +280,9 @@ public class SharePages(ShareStyling styling)
 
   private static string Variables(ShareColors colors)
   {
-    return $"--surface:{colors.Surface};--on-surface:{colors.OnSurface};--surface-high:{colors.SurfaceContainerHighest};"
-      + $"--on-surface-variant:{colors.OnSurfaceVariant};--primary:{colors.Primary};--on-primary:{colors.OnPrimary};"
-      + $"--primary-container:{colors.PrimaryContainer};--on-primary-container:{colors.OnPrimaryContainer};--outline:{colors.Outline};";
+    return $"--wkd-sys-color-surface:{colors.Surface};--wkd-sys-color-on-surface:{colors.OnSurface};"
+      + $"--wkd-sys-color-surface-container-highest:{colors.SurfaceContainerHighest};--wkd-sys-color-on-surface-variant:{colors.OnSurfaceVariant};"
+      + $"--wkd-sys-color-primary:{colors.Primary};--wkd-sys-color-on-primary:{colors.OnPrimary};"
+      + $"--wkd-sys-color-primary-container:{colors.PrimaryContainer};--wkd-sys-color-on-primary-container:{colors.OnPrimaryContainer};";
   }
 }
