@@ -19,6 +19,7 @@ public interface IShareLinkRevoker
   /// Checks whether the creator of the link may still share all of its records and deletes the link otherwise.
   /// </summary>
   /// <param name="link">The link to be checked.</param>
+  /// <param name="cached">True, to check against the cached groups of the creator first and against the current groups only if the cached groups do not allow the records.</param>
   /// <returns>True, if the link is kept.</returns>
-  Task<bool> KeepIfAllowed(ShareLink link);
+  Task<bool> KeepIfAllowed(ShareLink link, bool cached = false);
 }

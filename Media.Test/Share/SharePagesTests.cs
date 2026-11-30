@@ -118,4 +118,27 @@ public class SharePagesTests : IDisposable
     Assert.Contains($"data-i=\"{text}\"", page);
     Assert.Contains("data-exp=\"2030-01-02T03:04:05Z\"", page);
   }
+
+  [Fact]
+  public void DownloadPage_EncodesTheTokenOfThePlayers()
+  {
+    var page = new SharePages(new ShareStyling()).Download(1, false, DateTime.UtcNow, "a\"><script>");
+
+    Assert.DoesNotContain("<script>\"", page);
+    Assert.Contains("<audio controls preload=\"none\" src=\"../stream/a%22%3E%3Cscript%3E/0\"></audio>", page);
+    Assert.Contains("data-i=\"track\" data-n=\"1\">Recording 1</span>", page);
+  }
+
+  [Theory]
+  [InlineData(true, "a", true)]
+  [InlineData(false, "a", false)]
+  [InlineData(true, null, false)]
+  public void DownloadPage_HintsThatListeningUsesUpSingleUseLinks(bool singleUse, string? token, bool hint)
+  {
+    var page = new SharePages(new ShareStyling()).Download(1, singleUse, DateTime.UtcNow, token);
+
+    Assert.Equal(hint, page.Contains("data-i=\"listenSingleUse\">Playing a recording uses up this single-use link. Afterwards the recordings can only be played on this page as long as it stays open"));
+    Assert.Equal(token != null, page.Contains("<audio "));
+    Assert.Contains("<form method=\"post\">", page);
+  }
 }

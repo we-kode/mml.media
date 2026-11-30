@@ -26,6 +26,11 @@ public class ShareSettings
   public bool UserSingleUse { get; set; } = true;
 
   /// <summary>
+  /// True, if the records of links of clients can be listened to on the share page, if they cannot choose.
+  /// </summary>
+  public bool UserAllowListening { get; set; } = true;
+
+  /// <summary>
   /// Days a shared search is kept after it was opened the last time.
   /// </summary>
   public int SearchLinkRetentionDays { get; set; } = 30;

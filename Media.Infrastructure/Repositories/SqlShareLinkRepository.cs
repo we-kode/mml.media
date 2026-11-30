@@ -12,7 +12,7 @@ namespace Media.Infrastructure.Repositories;
 
 public class SqlShareLinkRepository(Func<ApplicationDBContext> contextFactory) : IShareLinkRepository
 {
-  public async Task Create(string tokenHash, DateTime expiresAt, bool singleUse, string createdBy, bool createdByAdmin, IList<Guid> recordIds)
+  public async Task Create(string tokenHash, DateTime expiresAt, bool singleUse, bool allowListening, string createdBy, bool createdByAdmin, IList<Guid> recordIds)
   {
     using var context = contextFactory();
     context.ShareLinks.Add(new DBShareLink
@@ -21,6 +21,7 @@ public class SqlShareLinkRepository(Func<ApplicationDBContext> contextFactory) :
       CreatedAt = DateTime.UtcNow,
       ExpiresAt = expiresAt,
       SingleUse = singleUse,
+      AllowListening = allowListening,
       CreatedBy = createdBy,
       CreatedByAdmin = createdByAdmin,
       RecordIds = [.. recordIds],
@@ -32,6 +33,13 @@ public class SqlShareLinkRepository(Func<ApplicationDBContext> contextFactory) :
   {
     using var context = contextFactory();
     var link = context.ShareLinks.FirstOrDefault(l => l.TokenHash == tokenHash && l.ExpiresAt > now && l.UsedAt == null);
+    return link == null ? null : Map(link);
+  }
+
+  public ShareLink? FindForListening(string tokenHash, DateTime now)
+  {
+    using var context = contextFactory();
+    var link = Active(context.ShareLinks, now).FirstOrDefault(l => l.TokenHash == tokenHash);
     return link == null ? null : Map(link);
   }
 
@@ -53,13 +61,24 @@ public class SqlShareLinkRepository(Func<ApplicationDBContext> contextFactory) :
     return await links.ExecuteUpdateAsync(s => s.SetProperty(l => l.UsedAt, now)).ConfigureAwait(false) == 1;
   }
 
+  public async Task<bool> TryUseForListening(Guid id, DateTime now, string listenGrantHash)
+  {
+    using var context = contextFactory();
+    return await context.ShareLinks
+      .Where(l => l.ShareLinkId == id && l.SingleUse && l.ExpiresAt > now && l.UsedAt == null)
+      .ExecuteUpdateAsync(s => s
+        .SetProperty(l => l.UsedAt, now)
+        .SetProperty(l => l.ListenGrantHash, listenGrantHash))
+      .ConfigureAwait(false) == 1;
+  }
+
   public IList<ShareLinkInfo> GetActive(string createdBy, DateTime now)
   {
     using var context = contextFactory();
-    return [.. context.ShareLinks
-      .Where(l => l.CreatedBy == createdBy && l.ExpiresAt > now && l.UsedAt == null)
+    return [.. Active(context.ShareLinks, now)
+      .Where(l => l.CreatedBy == createdBy)
       .OrderByDescending(l => l.CreatedAt)
-      .Select(l => new ShareLinkInfo(l.ShareLinkId, l.CreatedAt, l.ExpiresAt, l.SingleUse, l.RecordIds.Count))];
+      .Select(l => new ShareLinkInfo(l.ShareLinkId, l.CreatedAt, l.ExpiresAt, l.SingleUse, l.RecordIds.Count, l.AllowListening))];
   }
 
   public async Task<bool> Delete(Guid id, string createdBy)
@@ -74,8 +93,8 @@ public class SqlShareLinkRepository(Func<ApplicationDBContext> contextFactory) :
   public IList<ShareLink> GetActiveOfClients(string? createdBy, DateTime now)
   {
     using var context = contextFactory();
-    return [.. context.ShareLinks
-      .Where(l => !l.CreatedByAdmin && (createdBy == null || l.CreatedBy == createdBy) && l.ExpiresAt > now && l.UsedAt == null)
+    return [.. Active(context.ShareLinks, now)
+      .Where(l => !l.CreatedByAdmin && (createdBy == null || l.CreatedBy == createdBy))
       .AsEnumerable()
       .Select(Map)];
   }
@@ -92,10 +111,29 @@ public class SqlShareLinkRepository(Func<ApplicationDBContext> contextFactory) :
   public async Task RemoveExpired(DateTime now)
   {
     using var context = contextFactory();
-    await context.ShareLinks
-      .Where(l => l.ExpiresAt <= now || l.UsedAt != null)
-      .ExecuteDeleteAsync()
-      .ConfigureAwait(false);
+    await Removable(context.ShareLinks, now).ExecuteDeleteAsync().ConfigureAwait(false);
+  }
+
+  /// <summary>
+  /// Filters the links, which are not expired and either not used or used with a listen grant.
+  /// </summary>
+  /// <param name="links">The links to be filtered.</param>
+  /// <param name="now">Current date.</param>
+  /// <returns>The active links.</returns>
+  public static IQueryable<DBShareLink> Active(IQueryable<DBShareLink> links, DateTime now)
+  {
+    return links.Where(l => l.ExpiresAt > now && (l.UsedAt == null || l.ListenGrantHash != null));
+  }
+
+  /// <summary>
+  /// Filters the links, which are expired or used without a listen grant.
+  /// </summary>
+  /// <param name="links">The links to be filtered.</param>
+  /// <param name="now">Current date.</param>
+  /// <returns>The links, which can be removed.</returns>
+  public static IQueryable<DBShareLink> Removable(IQueryable<DBShareLink> links, DateTime now)
+  {
+    return links.Where(l => l.ExpiresAt <= now || (l.UsedAt != null && l.ListenGrantHash == null));
   }
 
   private static ShareLink Map(DBShareLink link)
@@ -107,6 +145,8 @@ public class SqlShareLinkRepository(Func<ApplicationDBContext> contextFactory) :
       ExpiresAt = link.ExpiresAt,
       CreatedBy = link.CreatedBy,
       CreatedByAdmin = link.CreatedByAdmin,
+      AllowListening = link.AllowListening,
+      ListenGrantHash = link.ListenGrantHash,
       RecordIds = link.RecordIds,
     };
   }

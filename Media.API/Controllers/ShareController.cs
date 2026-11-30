@@ -88,13 +88,14 @@ public class ShareController(
       UserSettingsAllowed = settings.UserSettingsAllowed,
       UserValidForHours = settings.UserValidForHours,
       UserSingleUse = settings.UserSingleUse,
+      UserAllowListening = settings.UserAllowListening,
       SearchLinkRetentionDays = settings.SearchLinkRetentionDays,
     });
     return Ok();
   }
 
   /// <summary>
-  /// Creates a link, to download the given records without login. Records the requester must not share are skipped.
+  /// Creates a link, to download and optionally listen to the given records without login. Records the requester must not share are skipped.
   /// </summary>
   /// <param name="request">Records and folders to be shared.</param>
   /// <response code="400">If nothing to share was requested, more records than allowed per link can be shared or the validity is invalid.</response>
@@ -123,13 +124,14 @@ public class ShareController(
     var userDecides = HttpContext.IsAdmin() || settings.UserSettingsAllowed;
     var hours = userDecides ? request.ValidForHours ?? settings.UserValidForHours : settings.UserValidForHours;
     var singleUse = userDecides ? request.SingleUse ?? settings.UserSingleUse : settings.UserSingleUse;
+    var allowListening = userDecides ? request.AllowListening ?? false : settings.UserAllowListening;
     if (hours < 1 || hours > ShareSettings.MaxValidForHours)
     {
       return BadRequest();
     }
 
     var token = ShareTokens.Create();
-    await linkRepository.Create(ShareTokens.Hash(token), DateTime.UtcNow.AddHours(hours), singleUse, Subject(), HttpContext.IsAdmin(), shareable);
+    await linkRepository.Create(ShareTokens.Hash(token), DateTime.UtcNow.AddHours(hours), singleUse, allowListening, Subject(), HttpContext.IsAdmin(), shareable);
     return new ShareResponse(token, shareable.Count, requested.Count - shareable.Count);
   }
 

@@ -29,6 +29,7 @@ public class ShareControllerTests
   private readonly List<Guid> groups = [Guid.NewGuid()];
   private DateTime createdExpires;
   private bool createdSingleUse;
+  private bool createdAllowListening;
   private string? createdHash;
 
   public ShareControllerTests()
@@ -36,12 +37,13 @@ public class ShareControllerTests
     settings.Setup(s => s.Get(It.IsAny<string>(), It.IsAny<string>())).Returns((string _, string d) => d);
     auth.Setup(a => a.GetGroups("client", true)).ReturnsAsync(groups);
     rules.Setup(r => r.FilterShareable(It.IsAny<IEnumerable<Guid>>(), It.IsAny<IList<Guid>>())).Returns((IEnumerable<Guid> ids, IList<Guid> _) => [.. ids]);
-    links.Setup(l => l.Create(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<IList<Guid>>()))
-      .Callback((string hash, DateTime expires, bool single, string _, bool _, IList<Guid> _) =>
+    links.Setup(l => l.Create(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<IList<Guid>>()))
+      .Callback((string hash, DateTime expires, bool single, bool listening, string _, bool _, IList<Guid> _) =>
       {
         createdHash = hash;
         createdExpires = expires;
         createdSingleUse = single;
+        createdAllowListening = listening;
       })
       .Returns(Task.CompletedTask);
   }
@@ -141,6 +143,71 @@ public class ShareControllerTests
   }
 
   [Theory]
+  [InlineData(true, null, false)]
+  [InlineData(true, false, false)]
+  [InlineData(true, true, true)]
+  [InlineData(false, null, false)]
+  [InlineData(false, true, true)]
+  public async Task Create_AllowsListeningOnlyIfRequestedWhenTheRequesterDecides(bool admin, bool? allowListening, bool expected)
+  {
+    settings.Setup(s => s.Get("Share.UserSettingsAllowed", It.IsAny<string>())).Returns("True");
+    records.Setup(r => r.GetExistingIds(It.IsAny<IEnumerable<Guid>>())).Returns((IEnumerable<Guid> ids) => [.. ids]);
+
+    await Create(admin).Create(new ShareRequest { Records = [Guid.NewGuid()], AllowListening = allowListening });
+
+    Assert.Equal(expected, createdAllowListening);
+  }
+
+  [Theory]
+  [InlineData("", true, true)]
+  [InlineData("", false, true)]
+  [InlineData("False", true, false)]
+  [InlineData("True", null, true)]
+  public async Task Create_ClientGetsListeningOfTheSettingsUnlessAllowedToChoose(string userAllowListening, bool? allowListening, bool expected)
+  {
+    settings.Setup(s => s.Get("Share.UserAllowListening", It.IsAny<string>())).Returns(userAllowListening);
+
+    await Create(false).Create(new ShareRequest { Records = [Guid.NewGuid()], AllowListening = allowListening });
+
+    Assert.Equal(expected, createdAllowListening);
+  }
+
+  [Fact]
+  public void Settings_AreSavedAndLoadedWithListening()
+  {
+    var stored = new Dictionary<string, string>();
+    settings.Setup(s => s.Save(It.IsAny<string>(), It.IsAny<string>())).Callback((string key, string value) => stored[key] = value);
+    settings.Setup(s => s.Get(It.IsAny<string>(), It.IsAny<string>())).Returns((string key, string d) => stored.GetValueOrDefault(key, d));
+    var controller = Create(true);
+
+    Assert.True(controller.GetSettings().UserAllowListening);
+    controller.SaveSettings(new ShareSettingsRequest { UserAllowListening = false });
+    Assert.False(controller.GetSettings().UserAllowListening);
+    controller.SaveSettings(new ShareSettingsRequest { UserAllowListening = true });
+    Assert.True(controller.GetSettings().UserAllowListening);
+    Assert.Equal("True", stored["Share.UserAllowListening"]);
+  }
+
+  [Fact]
+  public void ShareSettingsRequest_WithoutUserAllowListeningAllowsListening()
+  {
+    var request = System.Text.Json.JsonSerializer.Deserialize<ShareSettingsRequest>("{\"userSettingsAllowed\":true,\"userSingleUse\":false}", System.Text.Json.JsonSerializerOptions.Web)!;
+
+    Assert.True(request.UserAllowListening);
+    Assert.False(System.Text.Json.JsonSerializer.Deserialize<ShareSettingsRequest>("{\"userAllowListening\":false}", System.Text.Json.JsonSerializerOptions.Web)!.UserAllowListening);
+    Assert.Contains("\"userAllowListening\":true", System.Text.Json.JsonSerializer.Serialize(new ShareSettings(), System.Text.Json.JsonSerializerOptions.Web));
+  }
+
+  [Fact]
+  public void ShareRequest_WithoutAllowListeningDeserializesToNull()
+  {
+    var request = System.Text.Json.JsonSerializer.Deserialize<ShareRequest>("{\"records\":[]}", System.Text.Json.JsonSerializerOptions.Web)!;
+
+    Assert.Null(request.AllowListening);
+    Assert.True(System.Text.Json.JsonSerializer.Deserialize<ShareRequest>("{\"allowListening\":true}", System.Text.Json.JsonSerializerOptions.Web)!.AllowListening);
+  }
+
+  [Theory]
   [InlineData(0)]
   [InlineData(ShareSettings.MaxValidForHours + 1)]
   public async Task Create_AdminValidityOutOfRangeIsRejected(int hours)
@@ -179,7 +246,7 @@ public class ShareControllerTests
   [Fact]
   public void GetLinks_ReturnsOnlyLinksOfTheRequester()
   {
-    var info = new ShareLinkInfo(Guid.NewGuid(), DateTime.UtcNow, DateTime.UtcNow.AddDays(1), true, 3);
+    var info = new ShareLinkInfo(Guid.NewGuid(), DateTime.UtcNow, DateTime.UtcNow.AddDays(1), true, 3, true);
     links.Setup(l => l.GetActive("client", It.IsAny<DateTime>())).Returns([info]);
 
     Assert.Equal([info], Create(true).GetLinks());

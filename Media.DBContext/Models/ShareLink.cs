@@ -54,6 +54,16 @@ public class ShareLink
   public bool CreatedByAdmin { get; set; }
 
   /// <summary>
+  /// True, if the records can be listened to on the share page.
+  /// </summary>
+  public bool AllowListening { get; set; }
+
+  /// <summary>
+  /// SHA-256 hash of the secret, which allows the browser that used up a single use link to keep listening to its records, as hex string.
+  /// </summary>
+  public string? ListenGrantHash { get; set; }
+
+  /// <summary>
   /// Ids of the records to be downloaded.
   /// </summary>
   public List<Guid> RecordIds { get; set; } = [];
