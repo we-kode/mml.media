@@ -288,7 +288,7 @@ public class Startup(IConfiguration configuration)
     ApplicationDBContext factory()
     {
       var optionsBuilder = new DbContextOptionsBuilder<ApplicationDBContext>();
-      optionsBuilder.UseNpgsql(Configuration.GetConnectionString("MediaConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
+      optionsBuilder.UseNpgsql(Configuration.GetConnectionString("MediaConnection"), o => o.ExecutionStrategy(d => new TransactionAwareRetryingExecutionStrategy(d, 3, TimeSpan.FromSeconds(5), null)));
 
       return new ApplicationDBContext(optionsBuilder.Options);
     }

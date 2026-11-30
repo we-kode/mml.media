@@ -6,7 +6,6 @@ using Media.Application.Extensions;
 using Media.Application.Models;
 using Media.Application.Models.Federation;
 using Media.Application.Types;
-using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -56,24 +55,13 @@ public class RecordService(
 
   public async Task SaveMetaData(RecordMetaData metaData, List<Guid> groups)
   {
-    try
-    {
-      using var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
-      metaData.ArtistId = (await artistRepository.TryGetOrCreate(metaData.Artist))?.ArtistId;
-      metaData.GenreId = (await genreRepository.TryGetOrCreate(metaData.Genre))?.GenreId;
-      metaData.AlbumId = (await albumRepository.TryGetOrCreate(metaData.Album))?.AlbumId;
-      metaData.LanguageId = (await languageRepository.TryGetOrCreate(metaData.Language))?.LanguageId;
-      recordRepository.SaveMetaData(metaData, groups);
-      scope.Complete();
-    }
-    catch (InvalidOperationException e)
-    {
-      if (e.InnerException is DbUpdateException)
-      {
-        await SaveMetaData(metaData, groups);
-        return;
-      }
-    }
+    using var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
+    metaData.ArtistId = (await artistRepository.TryGetOrCreate(metaData.Artist))?.ArtistId;
+    metaData.GenreId = (await genreRepository.TryGetOrCreate(metaData.Genre))?.GenreId;
+    metaData.AlbumId = (await albumRepository.TryGetOrCreate(metaData.Album))?.AlbumId;
+    metaData.LanguageId = (await languageRepository.TryGetOrCreate(metaData.Language))?.LanguageId;
+    recordRepository.SaveMetaData(metaData, groups);
+    scope.Complete();
   }
 
   public async Task Update(Record record, byte[] cover, bool removeCover = false)

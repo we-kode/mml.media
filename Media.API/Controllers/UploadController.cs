@@ -3,6 +3,7 @@ using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using OpenIddict.Validation.AspNetCore;
 using System;
 using System.Collections.Generic;
@@ -17,7 +18,7 @@ namespace Media.API.Controllers;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Application.Constants.Roles.Admin)]
-public class UploadController(IIndexService indexService, IAudioInspector audioInspector) : ControllerBase
+public class UploadController(IIndexService indexService, IAudioInspector audioInspector, ILogger<UploadController> logger) : ControllerBase
 {
   /// <summary>
   /// Uploads one file to the tmp folder. The maximum file size is limited by the reverse proxy.
@@ -73,7 +74,7 @@ public class UploadController(IIndexService indexService, IAudioInspector audioI
         }
 
         // index file and extract metadata from it.
-        _ = indexService.IndexFile(fileName, DateTime.Parse(Request.Form["LastModifiedDate"]!), groups);
+        _ = Index(fileName, DateTime.Parse(Request.Form["LastModifiedDate"]!), groups);
 
         return Ok();
       }
@@ -85,6 +86,18 @@ public class UploadController(IIndexService indexService, IAudioInspector audioI
     catch (Exception)
     {
       return StatusCode(500);
+    }
+  }
+
+  private async Task Index(string fileName, DateTime modifiedAt, List<Guid> groups)
+  {
+    try
+    {
+      await indexService.IndexFile(fileName, modifiedAt, groups).ConfigureAwait(false);
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "Uploaded file '{FileName}' could not be indexed.", string.Concat(fileName.Where(c => !char.IsControl(c))));
     }
   }
 }
