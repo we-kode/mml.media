@@ -11,6 +11,7 @@ public static class ShareSettingsExtensions
   private const string UserSettingsAllowedKey = "Share.UserSettingsAllowed";
   private const string UserValidForHoursKey = "Share.UserValidForHours";
   private const string UserSingleUseKey = "Share.UserSingleUse";
+  private const string UserAllowListeningKey = "Share.UserAllowListening";
   private const string SearchLinkRetentionDaysKey = "Share.SearchLinkRetentionDays";
 
   /// <summary>
@@ -26,6 +27,7 @@ public static class ShareSettingsExtensions
       UserSettingsAllowed = bool.TryParse(repository.Get(UserSettingsAllowedKey, ""), out var allowed) && allowed,
       UserValidForHours = int.TryParse(repository.Get(UserValidForHoursKey, ""), out var hours) ? hours : defaults.UserValidForHours,
       UserSingleUse = !bool.TryParse(repository.Get(UserSingleUseKey, ""), out var singleUse) || singleUse,
+      UserAllowListening = !bool.TryParse(repository.Get(UserAllowListeningKey, ""), out var allowListening) || allowListening,
       SearchLinkRetentionDays = int.TryParse(repository.Get(SearchLinkRetentionDaysKey, ""), out var days) && days > 0
         ? days
         : defaults.SearchLinkRetentionDays,
@@ -42,6 +44,7 @@ public static class ShareSettingsExtensions
     repository.Save(UserSettingsAllowedKey, settings.UserSettingsAllowed.ToString());
     repository.Save(UserValidForHoursKey, settings.UserValidForHours.ToString());
     repository.Save(UserSingleUseKey, settings.UserSingleUse.ToString());
+    repository.Save(UserAllowListeningKey, settings.UserAllowListening.ToString());
     repository.Save(SearchLinkRetentionDaysKey, settings.SearchLinkRetentionDays.ToString());
   }
 }

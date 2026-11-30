@@ -10,4 +10,5 @@ namespace Media.Application.Models;
 /// <param name="ExpiresAt">Date when the link expires.</param>
 /// <param name="SingleUse">True, if the link can be used only once.</param>
 /// <param name="RecordCount">Number of the records of the link.</param>
-public record ShareLinkInfo(Guid Id, DateTime CreatedAt, DateTime ExpiresAt, bool SingleUse, int RecordCount);
+/// <param name="AllowListening">True, if the records can be listened to on the share page.</param>
+public record ShareLinkInfo(Guid Id, DateTime CreatedAt, DateTime ExpiresAt, bool SingleUse, int RecordCount, bool AllowListening);

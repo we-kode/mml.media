@@ -19,7 +19,7 @@ namespace Media.DBContext.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("public")
-                .HasAnnotation("ProductVersion", "10.0.3")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -959,6 +959,10 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("share_link_id");
 
+                    b.Property<bool>("AllowListening")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allow_listening");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -975,6 +979,10 @@ namespace Media.DBContext.Migrations
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
+
+                    b.Property<string>("ListenGrantHash")
+                        .HasColumnType("text")
+                        .HasColumnName("listen_grant_hash");
 
                     b.PrimitiveCollection<List<Guid>>("RecordIds")
                         .IsRequired()

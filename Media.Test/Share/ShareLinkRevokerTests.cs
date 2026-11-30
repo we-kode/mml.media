@@ -86,4 +86,33 @@ public class ShareLinkRevokerTests
     Assert.False(await Create().KeepIfAllowed(client));
     Assert.Equal([client.Id], revoked);
   }
+
+  [Fact]
+  public async Task KeepIfAllowed_UsesCachedGroupsOnlyIfRequested()
+  {
+    auth.Setup(a => a.GetGroups("client", true)).ReturnsAsync(groups);
+
+    Assert.True(await Create().KeepIfAllowed(Link(allowed), cached: true));
+    Assert.True(await Create().KeepIfAllowed(Link(allowed)));
+
+    auth.Verify(a => a.GetGroups("client", true), Times.Once);
+    auth.Verify(a => a.GetGroups("client", false), Times.Once);
+  }
+
+  [Fact]
+  public async Task KeepIfAllowed_RechecksUncachedBeforeRevoking()
+  {
+    List<Guid> outdatedGroups = [Guid.NewGuid()];
+    auth.Setup(a => a.GetGroups("client", true)).ReturnsAsync(outdatedGroups);
+    rules.Setup(r => r.FilterShareable(It.IsAny<IEnumerable<Guid>>(), outdatedGroups)).Returns([]);
+    var outdated = Link(allowed);
+    var client = Link(forbidden);
+
+    Assert.True(await Create().KeepIfAllowed(outdated, cached: true));
+    Assert.Null(revoked);
+    Assert.False(await Create().KeepIfAllowed(client, cached: true));
+    Assert.Equal([client.Id], revoked);
+    auth.Verify(a => a.GetGroups("client", true), Times.Exactly(2));
+    auth.Verify(a => a.GetGroups("client", false), Times.Exactly(2));
+  }
 }

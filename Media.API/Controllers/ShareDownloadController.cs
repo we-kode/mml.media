@@ -3,6 +3,7 @@ using Media.API.Services;
 using Media.API.Share;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
+using Media.Application.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -11,6 +12,8 @@ using Microsoft.Net.Http.Headers;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 
 namespace Media.API.Controllers;
@@ -24,6 +27,8 @@ namespace Media.API.Controllers;
 [Route("media/s")]
 public class ShareDownloadController(IShareLinkRepository linkRepository, IShareArchiveService archive, IShareLinkRevoker revoker, SharePages pages) : ControllerBase
 {
+  private const string ListenGrantCookie = "mml_listen_grant";
+
   /// <summary>
   /// Opens the app with the content of a shared search or record.
   /// </summary>
@@ -47,7 +52,43 @@ public class ShareDownloadController(IShareLinkRepository linkRepository, IShare
       return Html(pages.Invalid(), StatusCodes.Status410Gone);
     }
 
-    return Html(pages.Download(link.RecordIds.Count, link.SingleUse, link.ExpiresAt));
+    return Html(pages.Download(link.RecordIds.Count, link.SingleUse, link.ExpiresAt, link.AllowListening ? token : null));
+  }
+
+  /// <summary>
+  /// Streams a record of a share link, which allows listening, for playback in the browser. Multi use links are not used up by streaming.
+  /// The first stream of a single use link uses it up and sets a listen grant cookie, which allows only this browser to keep listening
+  /// to the records of the link until it expires.
+  /// </summary>
+  /// <param name="token">Secret token of the link.</param>
+  /// <param name="index">Position of the record in the link.</param>
+  /// <response code="404">If the link does not allow listening or has no record at this position.</response>
+  /// <response code="410">If the link is expired, used without a valid listen grant, revoked or unknown.</response>
+  [HttpGet("stream/{token}/{index:int}")]
+  public async Task<IActionResult> Stream(string token, int index)
+  {
+    Response.Headers.CacheControl = "no-store";
+    var now = DateTime.UtcNow;
+    var link = linkRepository.FindForListening(ShareTokens.Hash(token), now);
+    if (link == null || !await revoker.KeepIfAllowed(link, cached: true).ConfigureAwait(false))
+    {
+      return StatusCode(StatusCodes.Status410Gone);
+    }
+
+    var stream = link.AllowListening && index >= 0 && index < link.RecordIds.Count ? archive.Open(link.RecordIds[index]) : null;
+    if (stream == null)
+    {
+      return NotFound();
+    }
+
+    if (!await MayListen(link, token, now).ConfigureAwait(false))
+    {
+      await stream.Stream.DisposeAsync().ConfigureAwait(false);
+      return StatusCode(StatusCodes.Status410Gone);
+    }
+
+    Response.Headers.ContentDisposition = "inline";
+    return File(stream.Stream, stream.MimeType, enableRangeProcessing: true);
   }
 
   /// <summary>
@@ -79,6 +120,37 @@ public class ShareDownloadController(IShareLinkRepository linkRepository, IShare
     Response.Headers.ContentDisposition = disposition.ToString();
     await archive.WriteZip(link.RecordIds, Response.Body, HttpContext.RequestAborted).ConfigureAwait(false);
     return new EmptyResult();
+  }
+
+  private async Task<bool> MayListen(ShareLink link, string token, DateTime now)
+  {
+    if (link.ListenGrantHash != null)
+    {
+      return Request.Cookies.TryGetValue(ListenGrantCookie, out var grant)
+        && now < link.ExpiresAt
+        && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(ShareTokens.Hash(grant)), Encoding.UTF8.GetBytes(link.ListenGrantHash));
+    }
+
+    if (!link.SingleUse)
+    {
+      return true;
+    }
+
+    var secret = ShareTokens.Create();
+    if (!await linkRepository.TryUseForListening(link.Id, now, ShareTokens.Hash(secret)).ConfigureAwait(false))
+    {
+      return false;
+    }
+
+    Response.Cookies.Append(ListenGrantCookie, secret, new CookieOptions
+    {
+      HttpOnly = true,
+      Secure = true,
+      SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Strict,
+      Path = $"{Request.PathBase}/media/s/stream/{Uri.EscapeDataString(token)}",
+      Expires = link.ExpiresAt,
+    });
+    return true;
   }
 
   private ContentResult Html(string html, int status = StatusCodes.Status200OK)

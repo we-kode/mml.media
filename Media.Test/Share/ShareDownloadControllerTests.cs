@@ -7,6 +7,8 @@ using Media.Application.Models;
 using Media.Application.Models.Options;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Net.Http.Headers;
 using Moq;
 using System;
 using System.Collections.Generic;
@@ -43,11 +45,49 @@ public class ShareDownloadControllerTests : IDisposable
 
   private ShareLink Link(bool singleUse, params Guid[] ids)
   {
-    var link = new ShareLink { Id = Guid.NewGuid(), SingleUse = singleUse, RecordIds = ids };
-    links.Setup(l => l.Find(ShareTokens.Hash(Token), It.IsAny<DateTime>())).Returns(link);
-    links.Setup(l => l.TryUse(link.Id, It.IsAny<DateTime>())).ReturnsAsync(true);
-    revoker.Setup(r => r.KeepIfAllowed(link)).ReturnsAsync(true);
+    return Link(singleUse, false, ids);
+  }
+
+  private ShareLink Link(bool singleUse, bool allowListening, params Guid[] ids)
+  {
+    var link = new ShareLink { Id = Guid.NewGuid(), SingleUse = singleUse, AllowListening = allowListening, ExpiresAt = DateTime.UtcNow.AddHours(1), RecordIds = ids };
+    links.Setup(l => l.Find(ShareTokens.Hash(Token), It.IsAny<DateTime>())).Returns(() => link.ListenGrantHash == null ? link : null);
+    links.Setup(l => l.FindForListening(ShareTokens.Hash(Token), It.IsAny<DateTime>())).Returns(link);
+    links.Setup(l => l.TryUse(link.Id, It.IsAny<DateTime>())).ReturnsAsync(() => link.ListenGrantHash == null);
+    links.Setup(l => l.TryUseForListening(link.Id, It.IsAny<DateTime>(), It.IsAny<string>()))
+      .ReturnsAsync(() => link.ListenGrantHash == null)
+      .Callback((Guid _, DateTime _, string hash) => link.ListenGrantHash = hash);
+    revoker.Setup(r => r.KeepIfAllowed(link, It.IsAny<bool>())).ReturnsAsync(true);
     return link;
+  }
+
+  private ShareDownloadController StreamController(string? grant = null, string? range = null)
+  {
+    var controller = Create();
+    controller.HttpContext.RequestServices = new ServiceCollection().AddLogging().AddMvcCore().Services.BuildServiceProvider();
+    controller.Request.Method = HttpMethods.Get;
+    if (grant != null)
+    {
+      controller.Request.Headers.Cookie = $"mml_listen_grant={grant}";
+    }
+
+    if (range != null)
+    {
+      controller.Request.Headers.Range = range;
+    }
+
+    return controller;
+  }
+
+  private static SetCookieHeaderValue? Grant(ShareDownloadController controller)
+  {
+    return SetCookieHeaderValue.ParseList([.. controller.Response.Headers.SetCookie.OfType<string>()]).SingleOrDefault(c => c.Name == "mml_listen_grant");
+  }
+
+  private static async Task<int> Status(IActionResult result, ShareDownloadController controller)
+  {
+    await result.ExecuteResultAsync(controller.ControllerContext);
+    return controller.Response.StatusCode;
   }
 
   private Media.Application.Models.Record AddRecord(string title, string content)
@@ -93,7 +133,7 @@ public class ShareDownloadControllerTests : IDisposable
   public async Task RevokedLinkIsGoneAndNotUsed()
   {
     var link = Link(true, Guid.NewGuid());
-    revoker.Setup(r => r.KeepIfAllowed(link)).ReturnsAsync(false);
+    revoker.Setup(r => r.KeepIfAllowed(link, It.IsAny<bool>())).ReturnsAsync(false);
 
     Assert.Equal(StatusCodes.Status410Gone, (await Create().Preview(Token)).StatusCode);
     var download = Assert.IsType<ContentResult>(await Create().Download(Token));
@@ -162,5 +202,186 @@ public class ShareDownloadControllerTests : IDisposable
     body.Position = 0;
     using var archive = new ZipArchive(body);
     Assert.Equal(["Present.mp3"], archive.Entries.Select(e => e.FullName).ToArray());
+  }
+
+  [Fact]
+  public async Task Stream_AllowedLinkStreamsTheRecordInlineWithRanges()
+  {
+    var record = AddRecord("Song", "0123456789");
+    Link(true, true, Guid.NewGuid(), record.RecordId);
+    var controller = Create();
+    controller.HttpContext.RequestServices = new ServiceCollection().AddLogging().AddMvcCore().Services.BuildServiceProvider();
+    controller.Request.Method = HttpMethods.Get;
+    controller.Request.Headers.Range = "bytes=2-5";
+
+    var result = await controller.Stream(Token, 1);
+    await result.ExecuteResultAsync(controller.ControllerContext);
+
+    Assert.Equal(StatusCodes.Status206PartialContent, controller.Response.StatusCode);
+    Assert.Equal("audio/mpeg", controller.Response.ContentType);
+    Assert.Equal("inline", controller.Response.Headers.ContentDisposition.ToString());
+    Assert.Equal("no-store", controller.Response.Headers.CacheControl.ToString());
+    Assert.Equal("2345", System.Text.Encoding.UTF8.GetString(body.ToArray()));
+  }
+
+  [Fact]
+  public async Task Stream_DoesNotUseUpMultiUseLinks()
+  {
+    var record = AddRecord("Song", "audio");
+    Link(false, true, record.RecordId);
+    var controller = StreamController();
+
+    var file = Assert.IsType<FileStreamResult>(await controller.Stream(Token, 0));
+
+    await file.FileStream.DisposeAsync();
+    Assert.True(file.EnableRangeProcessing);
+    Assert.Empty(file.FileDownloadName);
+    Assert.Null(Grant(controller));
+    links.Verify(l => l.TryUse(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never);
+    links.Verify(l => l.TryUseForListening(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<string>()), Times.Never);
+    var download = Assert.IsType<FileStreamResult>(await Create().Download(Token));
+    await download.FileStream.DisposeAsync();
+  }
+
+  [Fact]
+  public async Task Stream_FirstStreamUsesUpSingleUseLinkAndSetsTheListenGrant()
+  {
+    var record = AddRecord("Song", "audio");
+    var link = Link(true, true, record.RecordId);
+    var controller = StreamController();
+
+    Assert.Equal(StatusCodes.Status200OK, await Status(await controller.Stream(Token, 0), controller));
+
+    var grant = Grant(controller)!;
+    Assert.Equal(ShareTokens.Hash(grant.Value.ToString()), link.ListenGrantHash);
+    Assert.True(grant.HttpOnly);
+    Assert.True(grant.Secure);
+    Assert.Equal(Microsoft.Net.Http.Headers.SameSiteMode.Strict, grant.SameSite);
+    Assert.Equal($"/media/s/stream/{Token}", grant.Path.ToString());
+    Assert.Equal(link.ExpiresAt, grant.Expires!.Value.UtcDateTime, TimeSpan.FromSeconds(1));
+    links.Verify(l => l.TryUseForListening(link.Id, It.IsAny<DateTime>(), link.ListenGrantHash!), Times.Once);
+  }
+
+  [Fact]
+  public async Task Stream_ListenGrantKeepsPlayingAllRecordsWithRanges()
+  {
+    var first = AddRecord("Song", "audio");
+    var second = AddRecord("Other", "0123456789");
+    Link(true, true, first.RecordId, second.RecordId);
+    var controller = StreamController();
+    await Status(await controller.Stream(Token, 0), controller);
+    var grant = Grant(controller)!.Value.ToString();
+    body.SetLength(0);
+
+    var seek = StreamController(grant, "bytes=2-5");
+
+    Assert.Equal(StatusCodes.Status206PartialContent, await Status(await seek.Stream(Token, 1), seek));
+    Assert.Equal("2345", System.Text.Encoding.UTF8.GetString(body.ToArray()));
+    Assert.Null(Grant(seek));
+    links.Verify(l => l.TryUseForListening(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<string>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task Stream_UsedLinkWithoutValidListenGrantIsGone()
+  {
+    var record = AddRecord("Song", "audio");
+    var link = Link(true, true, record.RecordId);
+    var controller = StreamController();
+    await Status(await controller.Stream(Token, 0), controller);
+    var grant = Grant(controller)!.Value.ToString();
+
+    Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<StatusCodeResult>(await StreamController().Stream(Token, 0)).StatusCode);
+    Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<StatusCodeResult>(await StreamController("wrong").Stream(Token, 0)).StatusCode);
+    link.ExpiresAt = DateTime.UtcNow.AddSeconds(-1);
+    Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<StatusCodeResult>(await StreamController(grant).Stream(Token, 0)).StatusCode);
+  }
+
+  [Fact]
+  public async Task Stream_DeletedListeningLinkIsGone()
+  {
+    var record = AddRecord("Song", "audio");
+    Link(true, true, record.RecordId);
+    var controller = StreamController();
+    await Status(await controller.Stream(Token, 0), controller);
+    var grant = Grant(controller)!.Value.ToString();
+    links.Setup(l => l.FindForListening(ShareTokens.Hash(Token), It.IsAny<DateTime>())).Returns((ShareLink?)null);
+
+    Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<StatusCodeResult>(await StreamController(grant).Stream(Token, 0)).StatusCode);
+  }
+
+  [Fact]
+  public async Task Download_AfterListeningIsGone()
+  {
+    var record = AddRecord("Song", "audio");
+    Link(true, true, record.RecordId);
+    var controller = StreamController();
+    await Status(await controller.Stream(Token, 0), controller);
+
+    Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<ContentResult>(await Create().Download(Token)).StatusCode);
+    Assert.Equal(StatusCodes.Status410Gone, (await Create().Preview(Token)).StatusCode);
+  }
+
+  [Fact]
+  public async Task Stream_OnlyTheRequestWhichUsesTheLinkGetsTheListenGrant()
+  {
+    var record = AddRecord("Song", "audio");
+    var link = Link(true, true, record.RecordId);
+    links.Setup(l => l.TryUseForListening(link.Id, It.IsAny<DateTime>(), It.IsAny<string>())).ReturnsAsync(false);
+    var controller = StreamController();
+
+    Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<StatusCodeResult>(await controller.Stream(Token, 0)).StatusCode);
+    Assert.Null(Grant(controller));
+  }
+
+  [Fact]
+  public async Task Stream_ChecksRevocationWithCachedGroups()
+  {
+    var record = AddRecord("Song", "audio");
+    var link = Link(false, true, record.RecordId);
+
+    var file = Assert.IsType<FileStreamResult>(await Create().Stream(Token, 0));
+    await file.FileStream.DisposeAsync();
+    await Create().Preview(Token);
+
+    revoker.Verify(r => r.KeepIfAllowed(link, true), Times.Once);
+    revoker.Verify(r => r.KeepIfAllowed(link, false), Times.Once);
+  }
+
+  [Theory]
+  [InlineData(false, 0)]
+  [InlineData(true, -1)]
+  [InlineData(true, 1)]
+  public async Task Stream_NotAllowedOrOutOfRangeIsNotFound(bool allowListening, int index)
+  {
+    var record = AddRecord("Song", "audio");
+    Link(false, allowListening, record.RecordId);
+
+    Assert.IsType<NotFoundResult>(await Create().Stream(Token, index));
+  }
+
+  [Fact]
+  public async Task Stream_UnknownExpiredOrRevokedLinkIsGone()
+  {
+    var record = AddRecord("Song", "audio");
+    var link = Link(false, true, record.RecordId);
+    revoker.Setup(r => r.KeepIfAllowed(link, It.IsAny<bool>())).ReturnsAsync(false);
+
+    Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<StatusCodeResult>(await Create().Stream(Token, 0)).StatusCode);
+    Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<StatusCodeResult>(await Create().Stream("unknown", 0)).StatusCode);
+    records.Verify(r => r.StreamRecord(It.IsAny<Guid>()), Times.Never);
+  }
+
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public async Task Preview_ShowsPlayersOnlyIfListeningIsAllowed(bool allowListening)
+  {
+    Link(true, allowListening, Guid.NewGuid(), Guid.NewGuid());
+
+    var page = (await Create().Preview(Token)).Content!;
+
+    Assert.Equal(allowListening ? 2 : 0, page.Split("<audio ").Length - 1);
+    Assert.Equal(allowListening, page.Contains("src=\"../stream/secret-token/1\""));
+    Assert.Contains("<form method=\"post\">", page);
   }
 }
