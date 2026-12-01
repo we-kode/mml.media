@@ -28,6 +28,12 @@
   "Records": {
     "MaxCoverSizeMb": 8
   },
+  "Storage": {
+    "Paths": {
+      "Records": "/records",
+      "Data": "/"
+    }
+  },
   "Share": {
     "MaxRecordsPerLink": 200,
     "StylingPath": "/configs/styling.json"

@@ -2,8 +2,13 @@
 using Media.API.Contracts;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Models;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using OpenIddict.Validation.AspNetCore;
 namespace Media.API.Controllers;
 
@@ -12,8 +17,10 @@ namespace Media.API.Controllers;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Application.Constants.Roles.Admin)]
-public class SettingsController(ISettingRepository settingsRepository) : ControllerBase
+public class SettingsController(ISettingRepository settingsRepository, IConfiguration configuration) : ControllerBase
 {
+  private static readonly Dictionary<string, string> defaultStoragePaths = new() { { "Records", "/records" }, { "Data", "/" } };
+
   /// <summary>
   /// Returns available settings.
   /// </summary>
@@ -21,6 +28,23 @@ public class SettingsController(ISettingRepository settingsRepository) : Control
   public Settings Get()
   {
     return settingsRepository.Get();
+  }
+
+  /// <summary>
+  /// Returns the usage of the configured storages and the threshold from which admins are warned to extend them.
+  /// Storages whose path is not available are left out.
+  /// </summary>
+  [HttpGet("storage")]
+  public StorageResponse GetStorage()
+  {
+    var paths = configuration.GetSection("Storage:Paths").Get<Dictionary<string, string>>();
+    return new StorageResponse
+    {
+      Storages = [.. (paths is { Count: > 0 } ? paths : defaultStoragePaths)
+        .Select(path => ReadUsage(path.Key, path.Value))
+        .OfType<StorageUsage>()],
+      WarningThresholdPercent = StorageWarning.Percent(settingsRepository.Get(StorageWarning.SettingKey, string.Empty))
+    };
   }
 
   /// <summary>
@@ -37,9 +61,15 @@ public class SettingsController(ISettingRepository settingsRepository) : Control
   /// </summary>
   /// <param name="key">Key of setting to save.</param>
   /// <param name="value">value to save.</param>
+  /// <response code="400">If an invalid storage warning threshold is passed.</response>
   [HttpPost("{key}")]
   public IActionResult Post([FromRoute] string key, [FromBody] ValueRequest value)
   {
+    if (key == StorageWarning.SettingKey && !StorageWarning.IsValid(value.Value))
+    {
+      return BadRequest();
+    }
+
     settingsRepository.Save(key, value.Value);
     return Ok();
   }
@@ -56,5 +86,23 @@ public class SettingsController(ISettingRepository settingsRepository) : Control
       CompressionRate = settings.CompressionRate
     });
     return Ok();
+  }
+
+  private static StorageUsage? ReadUsage(string name, string path)
+  {
+    try
+    {
+      if (!Directory.Exists(path))
+      {
+        return null;
+      }
+
+      var drive = new DriveInfo(path);
+      return new StorageUsage { Name = name, TotalBytes = drive.TotalSize, FreeBytes = drive.AvailableFreeSpace };
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+    {
+      return null;
+    }
   }
 }
