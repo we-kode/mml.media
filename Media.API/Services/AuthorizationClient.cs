@@ -50,6 +50,15 @@ public class AuthorizationClient(HttpClient httpClient, IMemoryCache cache, ICon
     return groups ?? [];
   }
 
+  public async Task<bool?> Exists(string clientId)
+  {
+    var token = await GetAccessTokenAsync();
+    httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+    var result = await httpClient.GetAsync($"api/v1.0/identity/internal/clientinfo/{Uri.EscapeDataString(clientId)}/groups");
+    return result.StatusCode == HttpStatusCode.NotFound ? false : result.IsSuccessStatusCode ? true : null;
+  }
+
   private async Task<string> GetAccessTokenAsync()
   {
     if (accessToken != null && expiresAt > DateTime.UtcNow.AddSeconds(30))

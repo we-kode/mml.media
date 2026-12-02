@@ -300,6 +300,75 @@ namespace Media.DBContext.Migrations
                     b.ToTable("artists", "public");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.FavoriteEntry", b =>
+                {
+                    b.Property<string>("ClientId")
+                        .HasColumnType("text")
+                        .HasColumnName("client_id");
+
+                    b.Property<Guid>("ListId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("list_id");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<string>("Checksum")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("checksum");
+
+                    b.Property<string>("Title")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("title");
+
+                    b.HasKey("ClientId", "ListId", "RecordId")
+                        .HasName("pk_favorite_entries");
+
+                    b.ToTable("favorite_entries", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.FavoriteList", b =>
+                {
+                    b.Property<string>("ClientId")
+                        .HasColumnType("text")
+                        .HasColumnName("client_id");
+
+                    b.Property<Guid>("ListId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("list_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.HasKey("ClientId", "ListId")
+                        .HasName("pk_favorite_lists");
+
+                    b.ToTable("favorite_lists", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.FavoriteState", b =>
+                {
+                    b.Property<string>("ClientId")
+                        .HasColumnType("text")
+                        .HasColumnName("client_id");
+
+                    b.Property<long>("TransferRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("transfer_revision");
+
+                    b.HasKey("ClientId")
+                        .HasName("pk_favorite_states");
+
+                    b.ToTable("favorite_states", "public");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.FederationAuditEntry", b =>
                 {
                     b.Property<Guid>("EntryId")
@@ -1283,6 +1352,18 @@ namespace Media.DBContext.Migrations
                         .HasConstraintName("fk_share_rules_groups_share_rules_share_rule_id");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.FavoriteEntry", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.FavoriteList", "List")
+                        .WithMany("Entries")
+                        .HasForeignKey("ClientId", "ListId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_favorite_entries_favorite_lists_client_id_list_id");
+
+                    b.Navigation("List");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.FederationExclusion", b =>
                 {
                     b.HasOne("Media.DBContext.Models.FederationPeer", "Peer")
@@ -1376,6 +1457,11 @@ namespace Media.DBContext.Migrations
             modelBuilder.Entity("Media.DBContext.Models.Artist", b =>
                 {
                     b.Navigation("Records");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.FavoriteList", b =>
+                {
+                    b.Navigation("Entries");
                 });
 
             modelBuilder.Entity("Media.DBContext.Models.Genre", b =>
