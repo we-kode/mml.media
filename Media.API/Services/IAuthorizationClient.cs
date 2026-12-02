@@ -14,4 +14,11 @@ public interface IAuthorizationClient
   /// <param name="cached">False, to load the current groups from the identity service instead of the cached groups.</param>
   /// <returns>List of group ids, an empty list for unknown clients or null, if the identity service answered with an error.</returns>
   public Task<List<Guid>?> GetGroups(string clientId, bool cached = true);
+
+  /// <summary>
+  /// Checks whether an app client is registered.
+  /// </summary>
+  /// <param name="clientId">The id of the client.</param>
+  /// <returns>True, if the client exists, false if it is unknown or null, if the identity service answered with an error.</returns>
+  public Task<bool?> Exists(string clientId);
 }

@@ -26,6 +26,9 @@ namespace Media.DBContext
     public DbSet<ShareRule> ShareRules { get; set; } = null!;
     public DbSet<ShareLink> ShareLinks { get; set; } = null!;
     public DbSet<ShareQuery> ShareQueries { get; set; } = null!;
+    public DbSet<FavoriteList> FavoriteLists { get; set; } = null!;
+    public DbSet<FavoriteEntry> FavoriteEntries { get; set; } = null!;
+    public DbSet<FavoriteState> FavoriteStates { get; set; } = null!;
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.UseSnakeCaseNamingConvention();
 
@@ -117,6 +120,21 @@ namespace Media.DBContext
        .Entity<Setting>()
        .HasIndex(s => s.Key)
        .IsUnique();
+
+      modelBuilder
+       .Entity<FavoriteList>()
+       .HasKey(l => new { l.ClientId, l.ListId });
+
+      modelBuilder
+       .Entity<FavoriteEntry>()
+       .HasKey(e => new { e.ClientId, e.ListId, e.RecordId });
+
+      modelBuilder
+       .Entity<FavoriteEntry>()
+       .HasOne(e => e.List)
+       .WithMany(l => l.Entries)
+       .HasForeignKey(e => new { e.ClientId, e.ListId })
+       .OnDelete(DeleteBehavior.Cascade);
 
       modelBuilder
        .Entity<SeedRecord>()

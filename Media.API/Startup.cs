@@ -21,6 +21,7 @@ using Media.Infrastructure.Services;
 using Messages.Events;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -34,11 +35,11 @@ using Swashbuckle.AspNetCore.SwaggerGen;
 using System;
 using System.IO;
 using System.Net.Http;
+using System.Threading.RateLimiting;
 using System.Threading.Tasks;
 
 namespace Media.API;
 
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2208:Instantiate argument exceptions correctly", Justification = "<Pending>")]
 public class Startup(IConfiguration configuration)
 {
   public IConfiguration Configuration { get; } = configuration;
@@ -65,6 +66,7 @@ public class Startup(IConfiguration configuration)
     ConfigureMBusServices(services);
     ConfigureCorsServices(services);
     ConfigureAuth(services);
+    ConfigureRateLimits(services);
     services.AddHostedService<MigrateBitrates>();
     services.AddHostedService<MigrateCovers>();
     services.AddHostedService<CleanupCovers>();
@@ -185,6 +187,39 @@ public class Startup(IConfiguration configuration)
     });
   }
 
+  /// <summary>
+  /// Configures the rate limits, which protect the server from clients sending too many requests.
+  /// </summary>
+  /// <param name="services">Services of the application.</param>
+  internal static void ConfigureRateLimits(IServiceCollection services)
+  {
+    static string Partition(HttpContext context) => context.User.FindFirst("sub")?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
+
+    services.AddRateLimiter(options =>
+    {
+      options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+      options.OnRejected = (context, _) =>
+      {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+          context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+        }
+
+        return ValueTask.CompletedTask;
+      };
+      options.AddPolicy(RateLimits.Favorites, context => RateLimitPartition.GetFixedWindowLimiter(Partition(context), _ => new FixedWindowRateLimiterOptions
+      {
+        PermitLimit = 300,
+        Window = TimeSpan.FromMinutes(1),
+      }));
+      options.AddPolicy(RateLimits.FavoritesReset, context => RateLimitPartition.GetFixedWindowLimiter(Partition(context), _ => new FixedWindowRateLimiterOptions
+      {
+        PermitLimit = 10,
+        Window = TimeSpan.FromHours(1),
+      }));
+    });
+  }
+
   internal void ConfigureAuth(IServiceCollection services)
   {
     services.AddHttpClient<IAuthorizationClient, AuthorizationClient>(c =>
@@ -270,6 +305,7 @@ public class Startup(IConfiguration configuration)
     app.UseCors();
     app.UseAuthentication();
     app.UseAuthorization();
+    app.UseRateLimiter();
 
     app.UseEndpoints(endpoints =>
     {
@@ -308,6 +344,7 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<SqlShareRuleRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlShareQueryRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlShareLinkRepository>().AsImplementedInterfaces();
+    cBuilder.RegisterType<SqlFavoriteRepository>().AsImplementedInterfaces();
     cBuilder.RegisterInstance((Configuration.GetSection(ShareOptions.Section).Get<ShareOptions>() ?? new ShareOptions()).LoadShareStyling());
     cBuilder.RegisterType<SharePages>().SingleInstance();
     cBuilder.RegisterType<ShareLinkRevoker>().AsImplementedInterfaces();
