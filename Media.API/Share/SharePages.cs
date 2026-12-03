@@ -18,21 +18,21 @@ public class SharePages(ShareStyling styling)
 {
   private static readonly Dictionary<string, string[]> Texts = new()
   {
-    ["downloadTitle"] = ["Your download is ready", "Ihr Download ist bereit", "Ваша загрузка готова"],
-    ["downloadCount"] = ["Recordings: {n}", "Aufnahmen: {n}", "Записей: {n}"],
-    ["downloadText"] = ["A single recording is downloaded as audio file, several recordings as ZIP archive.", "Eine einzelne Aufnahme wird als Audiodatei geladen, mehrere Aufnahmen als ZIP-Archiv.", "Одна запись скачивается как аудиофайл, несколько записей как ZIP-архив."],
-    ["downloadSingleUse"] = ["This is a single-use link. It becomes invalid after the download.", "Das ist ein Einmal-Link. Er wird nach dem Download ungültig.", "Это одноразовая ссылка. После загрузки она станет недействительной."],
-    ["downloadMultiUse"] = ["The link can be used several times until it expires.", "Der Link kann bis zum Ablauf mehrfach verwendet werden.", "Ссылку можно использовать несколько раз до истечения срока."],
-    ["downloadValidUntil"] = ["Valid until {date} ({left})", "Gültig bis {date} ({left})", "Действительна до {date} ({left})"],
-    ["listenSingleUse"] = ["Listening uses up this single-use link. Afterwards the recordings can only be played on this page as long as it stays open, and they can no longer be downloaded.", "Das Anhören verbraucht diesen Einmal-Link. Danach können die Aufnahmen nur noch auf dieser Seite abgespielt werden, solange sie geöffnet bleibt, und nicht mehr heruntergeladen werden.", "Прослушивание использует эту одноразовую ссылку. После этого записи можно слушать только на этой странице, пока она открыта, а скачать их уже нельзя."],
-    ["track"] = ["Recording {n}", "Aufnahme {n}", "Запись {n}"],
-    ["listen"] = ["Listen", "Anhören", "Слушать"],
-    ["download"] = ["Download", "Herunterladen", "Скачать"],
-    ["invalidTitle"] = ["This link is no longer valid", "Dieser Link ist nicht mehr gültig", "Эта ссылка больше недействительна"],
-    ["invalidText"] = ["The link has expired or was already used. Please ask the sender for a new link.", "Der Link ist abgelaufen oder wurde bereits verwendet. Bitten Sie den Absender um einen neuen Link.", "Срок действия ссылки истёк или она уже использована. Попросите отправителя прислать новую ссылку."],
-    ["openTitle"] = ["Opening {app}", "{app} wird geöffnet", "Открывается {app}"],
-    ["openText"] = ["If the app does not open, press the button. The app must be installed and set up for this server.", "Falls sich die App nicht öffnet, tippen Sie auf die Schaltfläche. Die App muss installiert und für diesen Server eingerichtet sein.", "Если приложение не открылось, нажмите кнопку. Приложение должно быть установлено и настроено для этого сервера."],
-    ["open"] = ["Open app", "App öffnen", "Открыть приложение"],
+    ["downloadTitle"] = ["Your download is ready", "Ihr Download ist bereit", "Ваша загрузка готова", "Ваше завантаження готове"],
+    ["downloadCount"] = ["Recordings: {n}", "Aufnahmen: {n}", "Записей: {n}", "Записів: {n}"],
+    ["downloadText"] = ["A single recording is downloaded as audio file, several recordings as ZIP archive.", "Eine einzelne Aufnahme wird als Audiodatei geladen, mehrere Aufnahmen als ZIP-Archiv.", "Одна запись скачивается как аудиофайл, несколько записей как ZIP-архив.", "Один запис завантажується як аудіофайл, кілька записів — як ZIP-архів."],
+    ["downloadSingleUse"] = ["This is a single-use link. It becomes invalid after the download.", "Das ist ein Einmal-Link. Er wird nach dem Download ungültig.", "Это одноразовая ссылка. После загрузки она станет недействительной.", "Це одноразове посилання. Після завантаження воно стане недійсним."],
+    ["downloadMultiUse"] = ["The link can be used several times until it expires.", "Der Link kann bis zum Ablauf mehrfach verwendet werden.", "Ссылку можно использовать несколько раз до истечения срока.", "Посилання можна використовувати кілька разів до завершення терміну дії."],
+    ["downloadValidUntil"] = ["Valid until {date} ({left})", "Gültig bis {date} ({left})", "Действительна до {date} ({left})", "Дійсне до {date} ({left})"],
+    ["listenSingleUse"] = ["Listening uses up this single-use link. Afterwards the recordings can only be played on this page as long as it stays open, and they can no longer be downloaded.", "Das Anhören verbraucht diesen Einmal-Link. Danach können die Aufnahmen nur noch auf dieser Seite abgespielt werden, solange sie geöffnet bleibt, und nicht mehr heruntergeladen werden.", "Прослушивание использует эту одноразовую ссылку. После этого записи можно слушать только на этой странице, пока она открыта, а скачать их уже нельзя.", "Прослуховування використовує це одноразове посилання. Після цього записи можна слухати лише на цій сторінці, доки вона відкрита, і завантажити їх уже не можна."],
+    ["track"] = ["Recording {n}", "Aufnahme {n}", "Запись {n}", "Запис {n}"],
+    ["listen"] = ["Listen", "Anhören", "Слушать", "Слухати"],
+    ["download"] = ["Download", "Herunterladen", "Скачать", "Завантажити"],
+    ["invalidTitle"] = ["This link is no longer valid", "Dieser Link ist nicht mehr gültig", "Эта ссылка больше недействительна", "Це посилання більше не дійсне"],
+    ["invalidText"] = ["The link has expired or was already used. Please ask the sender for a new link.", "Der Link ist abgelaufen oder wurde bereits verwendet. Bitten Sie den Absender um einen neuen Link.", "Срок действия ссылки истёк или она уже использована. Попросите отправителя прислать новую ссылку.", "Термін дії посилання минув або його вже використано. Попросіть відправника надіслати нове посилання."],
+    ["openTitle"] = ["Opening {app}", "{app} wird geöffnet", "Открывается {app}", "Відкривається {app}"],
+    ["openText"] = ["If the app does not open, press the button. The app must be installed and set up for this server.", "Falls sich die App nicht öffnet, tippen Sie auf die Schaltfläche. Die App muss installiert und für diesen Server eingerichtet sein.", "Если приложение не открылось, нажмите кнопку. Приложение должно быть установлено и настроено для этого сервера.", "Якщо застосунок не відкрився, натисніть кнопку. Застосунок має бути встановлений і налаштований для цього сервера."],
+    ["open"] = ["Open app", "App öffnen", "Открыть приложение", "Відкрити застосунок"],
   };
 
   private const string Page = """
@@ -47,30 +47,30 @@ public class SharePages(ShareStyling styling)
     <title>@@APP@@</title>
     <style>
     @@COLORS@@
-    :root{--wkd-space-1:4px;--wkd-space-2:8px;--wkd-space-3:12px;--wkd-space-4:16px;--wkd-space-6:24px;--wkd-space-8:32px;
-    --wkd-sys-shape-corner-extra-small:4px;--wkd-sys-shape-corner-medium:12px;--wkd-sys-shape-corner-large:16px;--wkd-sys-shape-corner-extra-large:28px;--wkd-sys-shape-corner-full:9999px;
+    :root{--wkd-space-1:.25rem;--wkd-space-2:.5rem;--wkd-space-3:.75rem;--wkd-space-4:1rem;--wkd-space-6:1.5rem;--wkd-space-8:2rem;
+    --wkd-sys-shape-corner-extra-small:.25rem;--wkd-sys-shape-corner-medium:.75rem;--wkd-sys-shape-corner-large:1rem;--wkd-sys-shape-corner-extra-large:1.75rem;--wkd-sys-shape-corner-full:999rem;
     --wkd-sys-state-hover-state-layer-opacity:.08;--wkd-sys-state-focus-state-layer-opacity:.1;--wkd-sys-state-pressed-state-layer-opacity:.1;
     --wkd-spring-fast:cubic-bezier(.34,1.56,.64,1)}
     *{box-sizing:border-box}
     [hidden]{display:none!important}
     body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:var(--wkd-space-6) var(--wkd-space-4);font:400 1rem/1.5rem Roboto,"Roboto Flex",system-ui,-apple-system,sans-serif;color:var(--wkd-sys-color-on-surface);background:var(--wkd-sys-color-surface)}
-    main{width:100%;max-width:480px;padding:var(--wkd-space-8) var(--wkd-space-6) var(--wkd-space-6);text-align:center;background:var(--wkd-sys-color-surface-container-highest);border-radius:var(--wkd-sys-shape-corner-extra-large)}
-    .eq{display:flex;align-items:flex-end;justify-content:center;gap:6px;height:56px;margin:0 auto var(--wkd-space-6)}
-    .eq i{width:10px;border-radius:5px;background:var(--wkd-sys-color-primary);animation:eq 1.1s ease-in-out infinite}
-    .eq i:nth-child(1){height:28px;animation-delay:-.9s}.eq i:nth-child(2){height:52px;animation-delay:-.6s}.eq i:nth-child(3){height:38px;animation-delay:-.3s}.eq i:nth-child(4){height:48px;animation-delay:-.75s}.eq i:nth-child(5){height:24px;animation-delay:-.15s}
+    main{width:100%;max-width:30rem;padding:var(--wkd-space-8) var(--wkd-space-6) var(--wkd-space-6);text-align:center;background:var(--wkd-sys-color-surface-container-highest);border-radius:var(--wkd-sys-shape-corner-extra-large)}
+    .eq{display:flex;align-items:flex-end;justify-content:center;gap:.375rem;height:3.5rem;margin:0 auto var(--wkd-space-6)}
+    .eq i{width:.625rem;border-radius:.3125rem;background:var(--wkd-sys-color-primary);animation:eq 1.1s ease-in-out infinite}
+    .eq i:nth-child(1){height:1.75rem;animation-delay:-.9s}.eq i:nth-child(2){height:3.25rem;animation-delay:-.6s}.eq i:nth-child(3){height:2.375rem;animation-delay:-.3s}.eq i:nth-child(4){height:3rem;animation-delay:-.75s}.eq i:nth-child(5){height:1.5rem;animation-delay:-.15s}
     .eq.still i{animation:none}
     @keyframes eq{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
     h1{margin:0 0 var(--wkd-space-3);font-size:1.5rem;font-weight:400;line-height:2rem}
     p{margin:0 0 var(--wkd-space-3);color:var(--wkd-sys-color-on-surface-variant)}
     p.validity{font-size:.875rem;line-height:1.25rem}
-    .count{display:inline-block;margin:var(--wkd-space-1) 0 var(--wkd-space-4);padding:6px var(--wkd-space-4);border-radius:var(--wkd-sys-shape-corner-full);font-size:.875rem;font-weight:500;line-height:1.25rem;color:var(--wkd-sys-color-on-primary-container);background:var(--wkd-sys-color-primary-container)}
+    .count{display:inline-block;margin:var(--wkd-space-1) 0 var(--wkd-space-4);padding:.375rem var(--wkd-space-4);border-radius:var(--wkd-sys-shape-corner-full);font-size:.875rem;font-weight:500;line-height:1.25rem;color:var(--wkd-sys-color-on-primary-container);background:var(--wkd-sys-color-primary-container)}
     a.button,button{position:relative;display:inline-block;margin:var(--wkd-space-2) 0 var(--wkd-space-4);padding:var(--wkd-space-3) var(--wkd-space-6);border:0;border-radius:var(--wkd-sys-shape-corner-full);overflow:hidden;font:inherit;font-size:.875rem;font-weight:500;line-height:1.25rem;color:var(--wkd-sys-color-on-primary);text-decoration:none;cursor:pointer;background:var(--wkd-sys-color-primary);transition:border-radius .25s var(--wkd-spring-fast)}
     a.button::after,button::after{content:"";position:absolute;inset:0;background:currentColor;opacity:0;transition:opacity .15s linear;pointer-events:none}
     a.button:hover::after,button:hover::after{opacity:var(--wkd-sys-state-hover-state-layer-opacity)}
     a.button:focus-visible::after,button:focus-visible::after{opacity:var(--wkd-sys-state-focus-state-layer-opacity)}
     a.button:active::after,button:active::after{opacity:var(--wkd-sys-state-pressed-state-layer-opacity)}
     a.button:active,.actions button:active{border-radius:var(--wkd-sys-shape-corner-medium)}
-    a.button:focus-visible,button:focus-visible{outline:2px solid var(--wkd-sys-color-primary);outline-offset:2px}
+    a.button:focus-visible,button:focus-visible{outline:.125rem solid var(--wkd-sys-color-primary);outline-offset:.125rem}
     button.tonal{color:var(--wkd-sys-color-on-primary-container);background:var(--wkd-sys-color-primary-container)}
     .actions{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--wkd-space-2);margin:var(--wkd-space-2) 0 var(--wkd-space-4)}
     .actions form,.actions button{margin:0}
@@ -84,7 +84,7 @@ public class SharePages(ShareStyling styling)
     body.listening ol.tracks{flex:1 1 auto;min-height:10rem;overflow-y:auto;overscroll-behavior:contain}
     #player .bar{padding:var(--wkd-space-3) 0}
     audio{display:block;width:100%}
-    ol.tracks{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none;border-radius:var(--wkd-sys-shape-corner-large)}
+    ol.tracks{display:flex;flex-direction:column;gap:.125rem;margin:0;padding:0;list-style:none;border-radius:var(--wkd-sys-shape-corner-large)}
     ol.tracks li{flex-shrink:0}
     ol.tracks button{display:flex;align-items:center;gap:var(--wkd-space-3);width:100%;margin:0;padding:var(--wkd-space-3) var(--wkd-space-4);border-radius:var(--wkd-sys-shape-corner-extra-small);text-align:left;font-size:1rem;font-weight:400;line-height:1.5rem;color:var(--wkd-sys-color-on-surface);background:var(--wkd-sys-color-surface)}
     ol.tracks li:first-child button{border-top-left-radius:var(--wkd-sys-shape-corner-large);border-top-right-radius:var(--wkd-sys-shape-corner-large)}
@@ -94,9 +94,9 @@ public class SharePages(ShareStyling styling)
     ol.tracks .title,ol.tracks .artist{display:block}
     ol.tracks .artist{font-size:.875rem;font-weight:400;line-height:1.25rem;color:var(--wkd-sys-color-on-surface-variant)}
     ol.tracks button[aria-current] .artist{color:inherit}
-    ol.tracks .eq{display:none;gap:2px;height:16px;margin:0}
-    ol.tracks .eq i{width:3px;border-radius:2px;background:currentColor}
-    ol.tracks .eq i:nth-child(1){height:10px}ol.tracks .eq i:nth-child(2){height:16px}ol.tracks .eq i:nth-child(3){height:12px}
+    ol.tracks .eq{display:none;gap:.125rem;height:1rem;margin:0}
+    ol.tracks .eq i{width:.1875rem;border-radius:.125rem;background:currentColor}
+    ol.tracks .eq i:nth-child(1){height:.625rem}ol.tracks .eq i:nth-child(2){height:1rem}ol.tracks .eq i:nth-child(3){height:.75rem}
     ol.tracks button[aria-current] .eq{display:flex}
     #player:not(.playing) ol.tracks .eq i{animation:none}
     footer{margin-top:var(--wkd-space-4);font-size:.6875rem;font-weight:500;line-height:1rem;letter-spacing:.08em;text-transform:uppercase;color:var(--wkd-sys-color-on-surface-variant)}
@@ -253,7 +253,7 @@ public class SharePages(ShareStyling styling)
 
   private string Create(string body, string script, bool still)
   {
-    var languages = new[] { "en", "de", "ru" };
+    var languages = new[] { "en", "de", "ru", "uk" };
     var texts = languages
       .Select((language, index) => (language, texts: Texts.ToDictionary(t => t.Key, t => t.Value[index])))
       .ToDictionary(l => l.language, l => l.texts);
