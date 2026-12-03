@@ -220,7 +220,7 @@ public class SharePages(ShareStyling styling)
     };
     """;
 
-  private string Player(int count, bool singleUse, string? token)
+  private static string Player(int count, bool singleUse, string? token)
   {
     if (token == null)
     {

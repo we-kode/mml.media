@@ -14,4 +14,9 @@ public static class RateLimits
   /// Limits how often a client deletes its favorites from the server.
   /// </summary>
   public const string FavoritesReset = "FavoritesReset";
+
+  /// <summary>
+  /// Limits how often a client reports plays for the statistics.
+  /// </summary>
+  public const string Statistics = "Statistics";
 }

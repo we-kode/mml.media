@@ -29,6 +29,14 @@ namespace Media.DBContext
     public DbSet<FavoriteList> FavoriteLists { get; set; } = null!;
     public DbSet<FavoriteEntry> FavoriteEntries { get; set; } = null!;
     public DbSet<FavoriteState> FavoriteStates { get; set; } = null!;
+    public DbSet<StatsRecordDaily> StatsRecordDaily { get; set; } = null!;
+    public DbSet<StatsLivestreamDaily> StatsLivestreamDaily { get; set; } = null!;
+    public DbSet<StatsHourly> StatsHourly { get; set; } = null!;
+    public DbSet<StatsDaily> StatsDaily { get; set; } = null!;
+    public DbSet<StatsRecordYearly> StatsRecordYearly { get; set; } = null!;
+    public DbSet<StatsLivestreamYearly> StatsLivestreamYearly { get; set; } = null!;
+    public DbSet<StatsHeatmapYearly> StatsHeatmapYearly { get; set; } = null!;
+    public DbSet<StatsMonthYearly> StatsMonthYearly { get; set; } = null!;
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.UseSnakeCaseNamingConvention();
 
@@ -215,6 +223,15 @@ namespace Media.DBContext
        .Entity<FederationInvitation>()
        .HasIndex(i => i.CodeHash)
        .IsUnique();
+
+      modelBuilder.Entity<StatsRecordDaily>().HasKey(s => new { s.Day, s.RecordId });
+      modelBuilder.Entity<StatsLivestreamDaily>().HasKey(s => new { s.Day, s.LivestreamId });
+      modelBuilder.Entity<StatsHourly>().HasKey(s => s.HourUtc);
+      modelBuilder.Entity<StatsDaily>().HasKey(s => s.Day);
+      modelBuilder.Entity<StatsRecordYearly>().HasKey(s => new { s.Year, s.RecordId });
+      modelBuilder.Entity<StatsLivestreamYearly>().HasKey(s => new { s.Year, s.LivestreamId });
+      modelBuilder.Entity<StatsHeatmapYearly>().HasKey(s => new { s.Year, s.Weekday, s.Hour });
+      modelBuilder.Entity<StatsMonthYearly>().HasKey(s => new { s.Year, s.Month, s.Weekday });
     }
   }
 }
