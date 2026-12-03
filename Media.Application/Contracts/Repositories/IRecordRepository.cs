@@ -38,6 +38,13 @@ public interface IRecordRepository
   bool IsInGroup(Guid id, IEnumerable<Guid> clientGroups);
 
   /// <summary>
+  /// Returns the ids of the records, which exist and are in one of the groups.
+  /// </summary>
+  /// <param name="ids">Ids of the records to be checked.</param>
+  /// <param name="clientGroups">List of groups.</param>
+  Task<IList<Guid>> InGroups(IEnumerable<Guid> ids, IList<Guid> clientGroups);
+
+  /// <summary>
   /// Loads list of records.
   /// </summary>
   /// <param name="filter">Records will be filtered by given filter</param>

@@ -562,6 +562,17 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     return context.Records.Any(rec => rec.RecordId == id && rec.Groups.Any(g => groups.Contains(g.GroupId)));
   }
 
+  public async Task<IList<Guid>> InGroups(IEnumerable<Guid> ids, IList<Guid> clientGroups)
+  {
+    using var context = contextFactory();
+    var recordIds = ids.Distinct().ToList();
+    return await context.Records
+      .Where(rec => recordIds.Contains(rec.RecordId) && rec.Groups.Any(g => clientGroups.Contains(g.GroupId)))
+      .Select(rec => rec.RecordId)
+      .ToListAsync()
+      .ConfigureAwait(false);
+  }
+
   public IList<Guid> GetExistingIds(IEnumerable<Guid> ids)
   {
     using var context = contextFactory();

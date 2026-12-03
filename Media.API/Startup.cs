@@ -71,6 +71,10 @@ public class Startup(IConfiguration configuration)
     services.AddHostedService<MigrateCovers>();
     services.AddHostedService<CleanupCovers>();
     services.AddHostedService<CleanupNotifications>();
+    services.AddSingleton<ListenerCounter>();
+    services.AddSingleton<PlayBuffer>();
+    services.AddScoped<PlayReportService>();
+    services.AddHostedService<StatisticsWorker>();
     services.AddOptions<ShareOptions>().Bind(Configuration.GetSection(ShareOptions.Section)).ValidateDataAnnotations().ValidateOnStart();
     services.AddHostedService<CleanupShareLinks>();
     services.AddSingleton<ShareLinkRevocationQueue>();
@@ -217,6 +221,11 @@ public class Startup(IConfiguration configuration)
         PermitLimit = 10,
         Window = TimeSpan.FromHours(1),
       }));
+      options.AddPolicy(RateLimits.Statistics, context => RateLimitPartition.GetFixedWindowLimiter(Partition(context), _ => new FixedWindowRateLimiterOptions
+      {
+        PermitLimit = 60,
+        Window = TimeSpan.FromMinutes(1),
+      }));
     });
   }
 
@@ -345,6 +354,8 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<SqlShareQueryRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlShareLinkRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlFavoriteRepository>().AsImplementedInterfaces();
+    cBuilder.RegisterType<SqlStatisticsRepository>().AsImplementedInterfaces();
+    cBuilder.RegisterType<SqlStatisticsEvaluationRepository>().AsImplementedInterfaces();
     cBuilder.RegisterInstance((Configuration.GetSection(ShareOptions.Section).Get<ShareOptions>() ?? new ShareOptions()).LoadShareStyling());
     cBuilder.RegisterType<SharePages>().SingleInstance();
     cBuilder.RegisterType<ShareLinkRevoker>().AsImplementedInterfaces();

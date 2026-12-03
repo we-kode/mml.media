@@ -1148,6 +1148,230 @@ namespace Media.DBContext.Migrations
                     b.ToTable("share_rules", "public");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.StatsDaily", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<int>("ActiveListeners")
+                        .HasColumnType("integer")
+                        .HasColumnName("active_listeners");
+
+                    b.HasKey("Day")
+                        .HasName("pk_stats_daily");
+
+                    b.ToTable("stats_daily", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsHeatmapYearly", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.Property<int>("Weekday")
+                        .HasColumnType("integer")
+                        .HasColumnName("weekday");
+
+                    b.Property<int>("Hour")
+                        .HasColumnType("integer")
+                        .HasColumnName("hour");
+
+                    b.Property<long>("ListenedSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listened_seconds");
+
+                    b.Property<int>("ListeningHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("listening_hours");
+
+                    b.Property<int>("Plays")
+                        .HasColumnType("integer")
+                        .HasColumnName("plays");
+
+                    b.Property<long>("SumListeners")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sum_listeners");
+
+                    b.HasKey("Year", "Weekday", "Hour")
+                        .HasName("pk_stats_heatmap_yearly");
+
+                    b.ToTable("stats_heatmap_yearly", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsHourly", b =>
+                {
+                    b.Property<DateTime>("HourUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hour_utc");
+
+                    b.Property<long>("ListenedSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listened_seconds");
+
+                    b.Property<int>("Listeners")
+                        .HasColumnType("integer")
+                        .HasColumnName("listeners");
+
+                    b.Property<int>("Plays")
+                        .HasColumnType("integer")
+                        .HasColumnName("plays");
+
+                    b.HasKey("HourUtc")
+                        .HasName("pk_stats_hourly");
+
+                    b.ToTable("stats_hourly", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsLivestreamDaily", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<Guid>("LivestreamId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("livestream_id");
+
+                    b.Property<long>("ListenedSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listened_seconds");
+
+                    b.Property<int>("Starts")
+                        .HasColumnType("integer")
+                        .HasColumnName("starts");
+
+                    b.HasKey("Day", "LivestreamId")
+                        .HasName("pk_stats_livestream_daily");
+
+                    b.ToTable("stats_livestream_daily", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsLivestreamYearly", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.Property<Guid>("LivestreamId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("livestream_id");
+
+                    b.Property<long>("ListenedSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listened_seconds");
+
+                    b.Property<int>("Starts")
+                        .HasColumnType("integer")
+                        .HasColumnName("starts");
+
+                    b.HasKey("Year", "LivestreamId")
+                        .HasName("pk_stats_livestream_yearly");
+
+                    b.ToTable("stats_livestream_yearly", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsMonthYearly", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("integer")
+                        .HasColumnName("month");
+
+                    b.Property<int>("Weekday")
+                        .HasColumnType("integer")
+                        .HasColumnName("weekday");
+
+                    b.Property<long>("ListenedSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listened_seconds");
+
+                    b.Property<int>("ListeningDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("listening_days");
+
+                    b.Property<int>("Plays")
+                        .HasColumnType("integer")
+                        .HasColumnName("plays");
+
+                    b.Property<long>("SumActiveListeners")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sum_active_listeners");
+
+                    b.HasKey("Year", "Month", "Weekday")
+                        .HasName("pk_stats_month_yearly");
+
+                    b.ToTable("stats_month_yearly", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsRecordDaily", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<int>("CompletedPlays")
+                        .HasColumnType("integer")
+                        .HasColumnName("completed_plays");
+
+                    b.Property<long>("ListenedSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listened_seconds");
+
+                    b.Property<int>("Plays")
+                        .HasColumnType("integer")
+                        .HasColumnName("plays");
+
+                    b.Property<int>("Skips")
+                        .HasColumnType("integer")
+                        .HasColumnName("skips");
+
+                    b.HasKey("Day", "RecordId")
+                        .HasName("pk_stats_record_daily");
+
+                    b.ToTable("stats_record_daily", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsRecordYearly", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<int>("CompletedPlays")
+                        .HasColumnType("integer")
+                        .HasColumnName("completed_plays");
+
+                    b.Property<long>("ListenedSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listened_seconds");
+
+                    b.Property<int>("Plays")
+                        .HasColumnType("integer")
+                        .HasColumnName("plays");
+
+                    b.Property<int>("Skips")
+                        .HasColumnType("integer")
+                        .HasColumnName("skips");
+
+                    b.HasKey("Year", "RecordId")
+                        .HasName("pk_stats_record_yearly");
+
+                    b.ToTable("stats_record_yearly", "public");
+                });
+
             modelBuilder.Entity("AlbumFederationRule", b =>
                 {
                     b.HasOne("Media.DBContext.Models.Album", null)
