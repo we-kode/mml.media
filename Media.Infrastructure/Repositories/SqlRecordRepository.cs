@@ -29,7 +29,8 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
 
     query = query
       .OrderByDescending(rec => rec.Date.Date)
-      .ThenBy(rec => rec.Date);
+      .ThenBy(rec => rec.Date)
+      .ThenBy(rec => rec.RecordId);
 
     var count = query.Count();
     var records = query
@@ -259,7 +260,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     var previousId = actual.PreviousId;
     if (!previousId.HasValue && repeat)
     {
-      return MapModel(query.OrderByDescending(r => r.Date.Date).ThenBy(r => r.Date).LastOrDefault());
+      return MapModel(query.OrderByDescending(r => r.Date.Date).ThenBy(r => r.Date).ThenBy(r => r.RecordId).LastOrDefault());
     }
 
     return MapModel(query.FirstOrDefault(rec => rec.RecordId == previousId));
@@ -269,8 +270,8 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
   {
     var selectQuery = @"SELECT 
                   rec.*, a.name as artist_name, al.album_name as album_name, g.name as genre_name, l.name as language_name,
-                  LEAD(rec.record_id, 1) OVER(ORDER BY Cast(rec.date as Date) DESC, rec.date) as next_id, 
-                  LAG(rec.record_id, 1) OVER(ORDER BY Cast(rec.date as Date) DESC, rec.date) as previous_id
+                  LEAD(rec.record_id, 1) OVER(ORDER BY Cast(rec.date as Date) DESC, rec.date, rec.record_id) as next_id, 
+                  LAG(rec.record_id, 1) OVER(ORDER BY Cast(rec.date as Date) DESC, rec.date, rec.record_id) as previous_id
                   FROM public.records AS rec
                   LEFT JOIN public.artists AS a ON rec.artist_id = a.artist_id
                   LEFT JOIN public.albums AS al ON rec.album_id = al.album_id
@@ -307,7 +308,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     sb.AppendLine(filterAlbumQuery);
     sb.AppendLine(filterAlbumNamesQuery);
     sb.AppendLine(filterLanguageQuery);
-    sb.AppendLine("ORDER BY Cast(rec.date as Date) desc, rec.Date asc");
+    sb.AppendLine("ORDER BY Cast(rec.date as Date) desc, rec.Date asc, rec.record_id asc");
 
     var args = (object[])[
       ..groups,
