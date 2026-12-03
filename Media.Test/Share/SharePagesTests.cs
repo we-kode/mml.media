@@ -29,9 +29,18 @@ public class SharePagesTests : IDisposable
   {
     var page = new SharePages(new ShareStyling()).Download(3, true, new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc));
 
-    Assert.Contains("--wkd-sys-color-primary:#245FA6;", page);
-    Assert.Contains("--wkd-sys-color-primary:#A8C8FF;", page);
+    Assert.Contains("--wkd-sys-color-primary:#0E42A0;", page);
+    Assert.Contains("--wkd-sys-color-primary:#B3C6E8;", page);
     Assert.Contains("<title>Meine Mediathek</title>", page);
+  }
+
+  [Fact]
+  public void Default_ContainsTextsAndTitleInUkrainian()
+  {
+    var page = new SharePages(new ShareStyling()).Invalid();
+
+    Assert.Contains("\"uk\":{\"downloadTitle\":", page);
+    Assert.Contains("\"uk\":\"", page);
   }
 
   [Fact]
@@ -39,7 +48,7 @@ public class SharePagesTests : IDisposable
   {
     var page = new SharePages(new ShareOptions { StylingPath = Path.Combine(folder, "missing.json") }.LoadShareStyling()).Invalid();
 
-    Assert.Contains("--wkd-sys-color-primary:#245FA6;", page);
+    Assert.Contains("--wkd-sys-color-primary:#0E42A0;", page);
     Assert.Contains("<title>Meine Mediathek</title>", page);
   }
 
@@ -52,7 +61,7 @@ public class SharePagesTests : IDisposable
   {
     var page = new SharePages(Load(content)).Download(1, true, DateTime.UtcNow);
 
-    Assert.Contains("--wkd-sys-color-primary:#245FA6;", page);
+    Assert.Contains("--wkd-sys-color-primary:#0E42A0;", page);
     Assert.Contains("<title>Meine Mediathek</title>", page);
   }
 
@@ -73,7 +82,7 @@ public class SharePagesTests : IDisposable
     Assert.Contains("\"de\":\"Meine Mediathek\"", page);
     Assert.Contains("--wkd-sys-color-primary:#112233;", page);
     Assert.Contains("--wkd-sys-color-primary:#AABBCC;", page);
-    Assert.Contains("--wkd-sys-color-surface:#FDFBFF;", page);
+    Assert.Contains("--wkd-sys-color-surface:#F8F9FC;", page);
   }
 
   [Theory]
@@ -85,7 +94,7 @@ public class SharePagesTests : IDisposable
   {
     var page = new SharePages(Load($$"""{ "colors": { "light": { "primary": {{color}} } } }""")).Download(1, true, DateTime.UtcNow);
 
-    Assert.Contains("--wkd-sys-color-primary:#245FA6;", page);
+    Assert.Contains("--wkd-sys-color-primary:#0E42A0;", page);
     Assert.DoesNotContain("alert(1)", page);
   }
 

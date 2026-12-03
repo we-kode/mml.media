@@ -3,8 +3,8 @@ using System.Collections.Generic;
 namespace Media.Application.Models.Options;
 
 /// <summary>
-/// Title and colors of the public share pages, read from the file <c>styling.json</c>. The defaults are the title and the color scheme of
-/// the default mobile app, so the pages look like the app.
+/// Title and colors of the public share pages, read from the file <c>styling.json</c>. The defaults are the title of the default mobile app and
+/// the colors of the WeKoDe design system, which the app uses by default, so the pages look like the app.
 /// </summary>
 public class ShareStyling
 {
@@ -17,6 +17,7 @@ public class ShareStyling
     ["de"] = "Meine Mediathek",
     ["en"] = "My Media Lib",
     ["ru"] = "Моя Медиятека",
+    ["uk"] = "Моя медіатека",
   };
 
   /// <summary>
@@ -29,14 +30,14 @@ public class ShareStyling
   /// </summary>
   public ShareColors Dark { get; set; } = new()
   {
-    Surface = "#1A1C1E",
-    OnSurface = "#E3E2E6",
-    SurfaceContainerHighest = "#43474E",
-    OnSurfaceVariant = "#C4C6CF",
-    Primary = "#A8C8FF",
-    OnPrimary = "#003061",
-    PrimaryContainer = "#004689",
-    OnPrimaryContainer = "#D5E3FF",
-    Outline = "#8E9199",
+    Surface = "#111318",
+    OnSurface = "#E1E2E8",
+    SurfaceContainerHighest = "#33353A",
+    OnSurfaceVariant = "#C3C6CF",
+    Primary = "#B3C6E8",
+    OnPrimary = "#002E69",
+    PrimaryContainer = "#004494",
+    OnPrimaryContainer = "#D8E2FF",
+    Outline = "#8D9199",
   };
 }
