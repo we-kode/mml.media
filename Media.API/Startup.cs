@@ -211,21 +211,14 @@ public class Startup(IConfiguration configuration)
 
         return ValueTask.CompletedTask;
       };
-      options.AddPolicy(RateLimits.Favorites, context => RateLimitPartition.GetFixedWindowLimiter(Partition(context), _ => new FixedWindowRateLimiterOptions
+      foreach (var (name, (permits, window)) in RateLimits.Policies)
       {
-        PermitLimit = 300,
-        Window = TimeSpan.FromMinutes(1),
-      }));
-      options.AddPolicy(RateLimits.FavoritesReset, context => RateLimitPartition.GetFixedWindowLimiter(Partition(context), _ => new FixedWindowRateLimiterOptions
-      {
-        PermitLimit = 10,
-        Window = TimeSpan.FromHours(1),
-      }));
-      options.AddPolicy(RateLimits.Statistics, context => RateLimitPartition.GetFixedWindowLimiter(Partition(context), _ => new FixedWindowRateLimiterOptions
-      {
-        PermitLimit = 60,
-        Window = TimeSpan.FromMinutes(1),
-      }));
+        options.AddPolicy(name, context => RateLimitPartition.GetFixedWindowLimiter(Partition(context), _ => new FixedWindowRateLimiterOptions
+        {
+          PermitLimit = permits,
+          Window = window,
+        }));
+      }
     });
   }
 
@@ -354,6 +347,7 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<SqlShareQueryRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlShareLinkRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlFavoriteRepository>().AsImplementedInterfaces();
+    cBuilder.RegisterType<SqlClientSettingsRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlStatisticsRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlStatisticsEvaluationRepository>().AsImplementedInterfaces();
     cBuilder.RegisterInstance((Configuration.GetSection(ShareOptions.Section).Get<ShareOptions>() ?? new ShareOptions()).LoadShareStyling());

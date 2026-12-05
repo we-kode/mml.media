@@ -29,6 +29,7 @@ namespace Media.DBContext
     public DbSet<FavoriteList> FavoriteLists { get; set; } = null!;
     public DbSet<FavoriteEntry> FavoriteEntries { get; set; } = null!;
     public DbSet<FavoriteState> FavoriteStates { get; set; } = null!;
+    public DbSet<ClientSetting> ClientSettings { get; set; } = null!;
     public DbSet<StatsRecordDaily> StatsRecordDaily { get; set; } = null!;
     public DbSet<StatsLivestreamDaily> StatsLivestreamDaily { get; set; } = null!;
     public DbSet<StatsHourly> StatsHourly { get; set; } = null!;

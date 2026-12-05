@@ -7,9 +7,9 @@ using System.Threading.Tasks;
 namespace Media.API.Services;
 
 /// <summary>
-/// Deletes the favorites of a client from the server after the client was deleted.
+/// Deletes the favorites and the personal settings of a client from the server after the client was deleted.
 /// </summary>
-public class FavoriteCleanupHandler(IFavoriteRepository repository, IAuthorizationClient authClient) : IHandleMessages<ClientStateUpdated>
+public class ClientDataCleanupHandler(IFavoriteRepository favorites, IClientSettingsRepository settings, IAuthorizationClient authClient) : IHandleMessages<ClientStateUpdated>
 {
   public async Task Handle(ClientStateUpdated message)
   {
@@ -25,7 +25,8 @@ public class FavoriteCleanupHandler(IFavoriteRepository repository, IAuthorizati
 
     if (exists == false)
     {
-      await repository.DeleteAll(message.ClientId).ConfigureAwait(false);
+      await favorites.DeleteAll(message.ClientId).ConfigureAwait(false);
+      await settings.Delete(message.ClientId).ConfigureAwait(false);
     }
   }
 }
