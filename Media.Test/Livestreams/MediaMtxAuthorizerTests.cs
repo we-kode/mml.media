@@ -1,6 +1,7 @@
 using Media.API.Services;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Services;
 using Media.Application.Extensions;
 using Media.Application.Models;
 using Media.Application.Models.Options;
@@ -31,6 +32,7 @@ public class MediaMtxAuthorizerTests
   private readonly Mock<ILivestreamRepository> repository = new();
   private readonly Mock<IAccessTokenValidator> tokens = new();
   private readonly Mock<IAuthorizationClient> authClient = new();
+  private readonly Mock<ILivestreamDemand> demand = new();
   private readonly MediaMtxCredentials credentials = new();
   private readonly LivestreamSettings settings;
   private readonly string ip = $"10.1.{Random.Shared.Next(255)}.{Random.Shared.Next(255)}";
@@ -53,8 +55,8 @@ public class MediaMtxAuthorizerTests
     new(new ClaimsIdentity([new Claim(Claims.Subject, subject), new Claim(Claims.Role, role)], "test"));
 
   private Task<(bool Allowed, DateTimeOffset? ExpireAt)> Authorize(string action, string? user = null, string? password = null, string? token = null, string? path = null) =>
-    new MediaMtxAuthorizer(repository.Object, tokens.Object, authClient.Object, credentials, new MediaMtxOptions(), NullLogger<MediaMtxAuthorizer>.Instance, new FixedTime(Now))
-      .Authorize(new MediaMtxAuthRequest { Action = action, User = user, Password = password, Token = token, Path = path ?? MediaMtxAuthorizer.PathOf(id), Ip = ip, Protocol = "webrtc" });
+    new MediaMtxAuthorizer(repository.Object, tokens.Object, authClient.Object, credentials, new MediaMtxOptions(), NullLogger<MediaMtxAuthorizer>.Instance, demand.Object, new FixedTime(Now))
+      .Authorize(new MediaMtxAuthRequest { Action = action, User = user, Password = password, Token = token, Path = path ?? LivestreamPaths.Live(id), Ip = ip, Protocol = "webrtc" });
 
   [Fact]
   public async Task Api_OnlyWithTheApiCredentialsOfMedia()
@@ -125,7 +127,7 @@ public class MediaMtxAuthorizerTests
   [Fact]
   public async Task Read_UpperCaseVariantOfThePath_IsRejected()
   {
-    Assert.False((await Authorize("read", token: "admin-token", path: MediaMtxAuthorizer.PathOf(id).ToUpperInvariant())).Allowed);
+    Assert.False((await Authorize("read", token: "admin-token", path: LivestreamPaths.Live(id).ToUpperInvariant())).Allowed);
   }
 
   [Theory]
@@ -152,23 +154,48 @@ public class MediaMtxAuthorizerTests
   }
 
   [Fact]
+  public async Task Publish_EncodersSendOnlyToThePathOfTheirSourceType()
+  {
+    var ingest = LivestreamPaths.Ingest(id);
+    Assert.False((await Authorize("publish", "source", pushPassword, path: ingest)).Allowed);
+
+    settings.SourceType = LivestreamSourceType.RtspSrtRtmpPush;
+    Assert.True((await Authorize("publish", "source", pushPassword, path: ingest)).Allowed);
+    Assert.False((await Authorize("publish", "source", pushPassword)).Allowed);
+    Assert.False((await Authorize("read", token: "admin-token", path: ingest)).Allowed);
+    Assert.True((await Authorize("read", MediaMtxCredentials.InternalUser, credentials.PathPassword(ingest), path: ingest)).Allowed);
+  }
+
+  [Fact]
+  public async Task Read_OfOnDemandSource_ConnectsTheSource()
+  {
+    settings.SourceType = LivestreamSourceType.HttpPull;
+    settings.Source = new LivestreamSource { Url = "http://10.0.0.8/live", OnDemand = true };
+
+    Assert.True((await Authorize("read", token: "client-token")).Allowed);
+    Assert.False((await Authorize("read", token: "other-token")).Allowed);
+
+    demand.Verify(d => d.Demand(id), Times.Once);
+  }
+
+  [Fact]
   public async Task Internal_CredentialsAreOnlyValidForTheirPath()
   {
-    var path = MediaMtxAuthorizer.PathOf(id);
+    var path = LivestreamPaths.Live(id);
     var other = Guid.NewGuid();
     repository.Setup(r => r.Exists(other)).Returns(true);
     repository.Setup(r => r.Load(other)).Returns(new LivestreamSettings { RecordId = other, SourceType = LivestreamSourceType.WebRtcPush, Enabled = true });
 
     Assert.True((await Authorize("publish", MediaMtxCredentials.InternalUser, credentials.PathPassword(path))).Allowed);
     Assert.True((await Authorize("read", MediaMtxCredentials.InternalUser, credentials.PathPassword(path))).Allowed);
-    Assert.False((await Authorize("publish", MediaMtxCredentials.InternalUser, credentials.PathPassword(path), path: MediaMtxAuthorizer.PathOf(other))).Allowed);
+    Assert.False((await Authorize("publish", MediaMtxCredentials.InternalUser, credentials.PathPassword(path), path: LivestreamPaths.Live(other))).Allowed);
     Assert.False((await Authorize("publish", MediaMtxCredentials.InternalUser, new MediaMtxCredentials().PathPassword(path))).Allowed);
   }
 
   [Fact]
   public async Task InternalCredentials_AreNotLimited()
   {
-    var path = MediaMtxAuthorizer.PathOf(id);
+    var path = LivestreamPaths.Live(id);
     for (var i = 0; i < MediaMtxAuthorizer.RequestsPerMinute; i++)
     {
       await Authorize("read", token: "client-token");

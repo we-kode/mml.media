@@ -37,6 +37,15 @@ public class MediaMtxCredentials
     Convert.ToBase64String(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(path))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
   /// <summary>
+  /// Returns the internal RTSP address of a path with the credentials of the path.
+  /// </summary>
+  /// <param name="rtspUrl">Internal RTSP address of MediaMTX, e.g. rtsp://wekode.mml.mediamtx:8554.</param>
+  /// <param name="path">Name of the path.</param>
+  /// <returns>The address, which Media's own publishers and readers use.</returns>
+  public string InternalUrl(string rtspUrl, string path) =>
+    $"{rtspUrl.TrimEnd('/').Replace("rtsp://", $"rtsp://{InternalUser}:{PathPassword(path)}@", StringComparison.Ordinal)}/{path}";
+
+  /// <summary>
   /// Checks the credentials of an api call.
   /// </summary>
   /// <param name="user">The sent user name.</param>

@@ -1,0 +1,110 @@
+using Media.Application.Constants;
+using Media.Application.Contracts.IO;
+using Media.Application.Contracts.Services;
+using Media.Application.Models;
+using Media.Application.Types;
+using Media.Infrastructure.Services;
+using Microsoft.Extensions.DependencyInjection;
+using System;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Media.API.Services;
+
+/// <summary>
+/// Checks within 10 seconds, whether the source of a livestream can be reached with its credentials and sends a supported format.
+/// </summary>
+public class LivestreamSourceTester(IServiceProvider services, IAudioDevices audioDevices, LivestreamSourceValidator validator)
+{
+  /// <summary>
+  /// Longest duration of a test.
+  /// </summary>
+  public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+  /// <summary>
+  /// Tests a source.
+  /// </summary>
+  /// <param name="type">The source type.</param>
+  /// <param name="source">The settings of the source.</param>
+  /// <param name="secret">The credentials of the source.</param>
+  /// <param name="cancellationToken">Cancels the test.</param>
+  /// <returns>Null, if the source works, otherwise an error code of <see cref="LivestreamErrors"/>.</returns>
+  public async Task<string?> Test(LivestreamSourceType type, LivestreamSource source, LivestreamSecret secret, CancellationToken cancellationToken = default)
+  {
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    timeout.CancelAfter(Timeout);
+    try
+    {
+      return type switch
+      {
+        LivestreamSourceType.LocalInput => audioDevices.List().Any(d => d.Device == source.Device) ? null : LivestreamErrors.UnknownDevice,
+        LivestreamSourceType.HttpPull => await TestHttp(source, secret, timeout.Token).ConfigureAwait(false),
+        LivestreamSourceType.WebRtcPull => await TestWhep(source, secret, timeout.Token).ConfigureAwait(false),
+        LivestreamSourceType.EcgStream => (await services.GetRequiredService<IEcgChannelClient>().List(source.Url!, secret.Token, null, 0, 1, timeout.Token).ConfigureAwait(false)).Error,
+        LivestreamSourceType.RtspSrtPull when source.Url?.StartsWith("rtsp", StringComparison.OrdinalIgnoreCase) == true => await TestTcp(new Uri(source.Url), timeout.Token).ConfigureAwait(false),
+        _ => LivestreamErrors.NotTestable,
+      };
+    }
+    catch (UnauthorizedAccessException)
+    {
+      return LivestreamErrors.SourceUnauthorized;
+    }
+    catch (Exception e) when (e is HttpRequestException or SocketException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+    {
+      return LivestreamErrors.SourceUnreachable;
+    }
+  }
+
+  private async Task<string?> TestHttp(LivestreamSource source, LivestreamSecret secret, CancellationToken cancellationToken)
+  {
+    var url = new Uri(source.Url!);
+    using var response = await services.GetRequiredService<LivestreamSourceClient>().Get(url, source, secret, cancellationToken).ConfigureAwait(false);
+    var mediaType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
+    await using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+    var start = new byte[16];
+    var read = await body.ReadAtLeastAsync(start, start.Length, false, cancellationToken).ConfigureAwait(false);
+    if (url.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) || mediaType.Contains("mpegurl", StringComparison.OrdinalIgnoreCase))
+    {
+      return Encoding.UTF8.GetString(start, 0, read).TrimStart('﻿').StartsWith("#EXTM3U", StringComparison.Ordinal) ? null : LivestreamErrors.InvalidResponse;
+    }
+
+    var supported = mediaType.Length == 0 || mediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) || mediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
+      || mediaType is "application/ogg" or "application/octet-stream";
+    return read > 0 && supported ? null : LivestreamErrors.InvalidResponse;
+  }
+
+  private async Task<string?> TestWhep(LivestreamSource source, LivestreamSecret secret, CancellationToken cancellationToken)
+  {
+    try
+    {
+      using var response = await services.GetRequiredService<LivestreamSourceClient>().Get(new Uri(source.Url!), source, secret, cancellationToken).ConfigureAwait(false);
+      return null;
+    }
+    catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.MethodNotAllowed or HttpStatusCode.BadRequest or HttpStatusCode.UnsupportedMediaType)
+    {
+      // a WHEP endpoint only accepts offers, but answers
+      return null;
+    }
+    catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound)
+    {
+      return LivestreamErrors.InvalidResponse;
+    }
+  }
+
+  private async Task<string?> TestTcp(Uri url, CancellationToken cancellationToken)
+  {
+    if (await validator.ResolveAllowed(url.IdnHost, cancellationToken).ConfigureAwait(false) is not { } address)
+    {
+      return LivestreamErrors.SourceUnreachable;
+    }
+
+    using var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+    await socket.ConnectAsync(address, url.IsDefaultPort || url.Port < 0 ? (url.Scheme == "rtsps" ? 322 : 554) : url.Port, cancellationToken).ConfigureAwait(false);
+    return null;
+  }
+}

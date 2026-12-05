@@ -12,6 +12,7 @@ using Media.API.Sockets;
 using Media.Application.Constants;
 using Media.Application.Consumers;
 using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Repositories;
 using Media.Application.Models.Federation;
 using Media.Application.Models.Options;
 using Media.DBContext;
@@ -21,14 +22,13 @@ using Media.Infrastructure.Services;
 using Messages.Events;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi;
 using OpenIddict.Abstractions;
 using OpenIddict.Validation.AspNetCore;
@@ -37,8 +37,6 @@ using Swashbuckle.AspNetCore.SwaggerGen;
 using System;
 using System.IO;
 using System.Net.Http;
-using System.Net.Http.Headers;
-using System.Text;
 using System.Threading.RateLimiting;
 using System.Threading.Tasks;
 
@@ -59,10 +57,6 @@ public class Startup(IConfiguration configuration)
   private readonly LivestreamOptions livestreamOptions = configuration.GetSection(LivestreamOptions.Section).Get<LivestreamOptions>() ?? new LivestreamOptions();
 
   private readonly MediaMtxOptions mediaMtxOptions = configuration.GetSection(MediaMtxOptions.Section).Get<MediaMtxOptions>() ?? new MediaMtxOptions();
-
-  private LivestreamSourceValidator? livestreamSourceValidator;
-
-  private LivestreamSourceValidator LivestreamSourceValidator => livestreamSourceValidator ??= new LivestreamSourceValidator(livestreamOptions);
 
   // This method gets called by the runtime. Use this method to add services to the container.
   public void ConfigureServices(IServiceCollection services)
@@ -93,40 +87,7 @@ public class Startup(IConfiguration configuration)
     services.AddSingleton<IShareLinkRevocationQueue>(sp => sp.GetRequiredService<ShareLinkRevocationQueue>());
     services.AddHostedService(sp => sp.GetRequiredService<ShareLinkRevocationQueue>());
     ConfigureFederationServices(services);
-    ConfigureLivestreamServices(services);
-  }
-
-  private void ConfigureLivestreamServices(IServiceCollection services)
-  {
-    var keyEncryptor = new LivestreamKeyEncryptor(LivestreamKeyEncryptor.LoadSecret(SecretReader.Read(LivestreamKeyEncryptor.SecretEnv), livestreamOptions.GeneratedKeySecretPath));
-    services.AddSingleton(keyEncryptor);
-    services.AddDataProtection()
-      .SetApplicationName("mml.media")
-      .PersistKeysToFileSystem(new DirectoryInfo(livestreamOptions.KeysPath))
-      .AddKeyManagementOptions(options => options.XmlEncryptor = keyEncryptor);
-    services
-      .AddHttpClient<IEcgChannelClient, EcgChannelClient>(c =>
-      {
-        c.Timeout = TimeSpan.FromSeconds(10);
-        c.MaxResponseContentBufferSize = 256 * 1024;
-      })
-      .ConfigurePrimaryHttpMessageHandler(_ => EcgChannelClient.CreateHandler(LivestreamSourceValidator));
-
-    var mediaMtxCredentials = new MediaMtxCredentials();
-    services.AddSingleton(mediaMtxCredentials);
-    services.AddSingleton(mediaMtxOptions);
-    services
-      .AddHttpClient<IMediaMtxClient, MediaMtxClient>(c =>
-      {
-        c.BaseAddress = new Uri(mediaMtxOptions.ApiUrl.TrimEnd('/') + "/");
-        c.Timeout = TimeSpan.FromSeconds(10);
-        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
-          Convert.ToBase64String(Encoding.UTF8.GetBytes($"{MediaMtxCredentials.ApiUser}:{mediaMtxCredentials.ApiPassword}")));
-      })
-      .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
-    services.AddSingleton<LivestreamReconciler>();
-    services.AddSingleton<ILivestreamReconciler>(sp => sp.GetRequiredService<LivestreamReconciler>());
-    services.AddHostedService(sp => sp.GetRequiredService<LivestreamReconciler>());
+    services.AddLivestreams(livestreamOptions, mediaMtxOptions);
   }
 
   private void ConfigureFederationServices(IServiceCollection services)
@@ -322,9 +283,9 @@ public class Startup(IConfiguration configuration)
   // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
   public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
   {
-    // the internal hook port only answers the authentication requests of MediaMTX
-    app.MapWhen(context => context.Connection.LocalPort == mediaMtxOptions.HookPort, hook => hook.Run(MediaMtxAuthEndpoint.Handle));
+    app.UseLivestreamInternalPorts(mediaMtxOptions);
     app.UseForwardedHeaders();
+    app.UseLivestreamIngest();
     app.UseTransientFailureHandling();
     app.UseApiKeyValidation();
     // Configure the HTTP request pipeline.
@@ -390,11 +351,6 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<SqlRecordsRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlGroupRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlLivestreamRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterInstance(LivestreamSourceValidator).AsImplementedInterfaces().AsSelf();
-    cBuilder.RegisterType<AccessTokenValidator>().AsImplementedInterfaces();
-    cBuilder.RegisterType<MediaMtxAuthorizer>().AsSelf();
-    cBuilder.RegisterType<LivestreamSecretProtector>().AsImplementedInterfaces().SingleInstance();
-    cBuilder.Register(c => new AudioDevices(c.Resolve<IMemoryCache>())).AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<SqlNotificationRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlShareRuleRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlShareQueryRepository>().AsImplementedInterfaces();

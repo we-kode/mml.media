@@ -1,4 +1,5 @@
 using Media.API.Services;
+using Media.Application.Constants;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
 using Media.Application.Extensions;
@@ -12,7 +13,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -43,12 +43,22 @@ public class LivestreamReconciler(
   private IList<LivestreamSettings> livestreams = [];
   private DateTimeOffset nextReconcile = DateTimeOffset.MinValue;
   private volatile bool triggered;
+  private volatile HashSet<string> readyPaths = [];
   private bool reachable = true;
 
   public void Trigger()
   {
     triggered = true;
     wakeUp.Release();
+  }
+
+  public bool IsReady(string path) => readyPaths.Contains(path);
+
+  public override void Dispose()
+  {
+    wakeUp.Dispose();
+    base.Dispose();
+    GC.SuppressFinalize(this);
   }
 
   public LivestreamStatus Status(Guid id) => statuses.GetValueOrDefault(id, new LivestreamStatus(LivestreamState.Offline, 0));
@@ -78,6 +88,7 @@ public class LivestreamReconciler(
           triggered = true;
         }
 
+        readyPaths = [.. paths.Where(p => p.Ready).Select(p => p.Name)];
         UpdateStatuses(paths);
         if (!reachable && active)
         {
@@ -95,6 +106,7 @@ public class LivestreamReconciler(
         }
 
         applied.Clear();
+        readyPaths = [];
         nextReconcile = active ? DateTimeOffset.MinValue : nextReconcile;
         UpdateStatuses([]);
       }
@@ -119,13 +131,12 @@ public class LivestreamReconciler(
     }
 
     var configured = (await client.ListConfiguredPaths(cancellationToken).ConfigureAwait(false))
-      .Where(name => name.StartsWith(MediaMtxAuthorizer.PathPrefix, StringComparison.Ordinal))
+      .Where(name => name.StartsWith(LivestreamPaths.LivePrefix, StringComparison.Ordinal) || name.StartsWith(LivestreamPaths.IngestPrefix, StringComparison.Ordinal))
       .ToHashSet();
     var desired = new HashSet<string>();
     failed.Clear();
     foreach (var livestream in livestreams.Where(l => l.Enabled))
     {
-      var path = MediaMtxAuthorizer.PathOf(livestream.RecordId);
       var configuration = await BuildPath(livestream, cancellationToken).ConfigureAwait(false);
       if (configuration == null)
       {
@@ -133,25 +144,22 @@ public class LivestreamReconciler(
         continue;
       }
 
-      // only a hash of the configuration is kept, because it contains the decrypted credentials of the source
-      var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(configuration.ToJsonString())));
-      if (configured.Contains(path) && applied.GetValueOrDefault(path) == hash)
+      var paths = new List<(string Path, JsonObject Configuration)> { (LivestreamPaths.Live(livestream.RecordId), configuration) };
+      if (livestream.SourceType == LivestreamSourceType.RtspSrtRtmpPush)
       {
-        desired.Add(path);
-        continue;
+        paths.Add((LivestreamPaths.Ingest(livestream.RecordId), new JsonObject { ["source"] = "publisher" }));
       }
 
-      try
+      foreach (var (path, pathConfiguration) in paths)
       {
-        await client.SetPath(path, configuration, cancellationToken).ConfigureAwait(false);
-        applied[path] = hash;
+        if (!await Apply(path, pathConfiguration, configured, cancellationToken).ConfigureAwait(false))
+        {
+          failed.Add(livestream.RecordId);
+          logger.LogWarning("MediaMTX rejected the source of livestream {Id}.", livestream.RecordId);
+          break;
+        }
+
         desired.Add(path);
-      }
-      catch (HttpRequestException e) when (e.StatusCode is { } status && (int)status is >= 400 and < 500)
-      {
-        // the path is removed below, so a stopped or changed source is never played with an old configuration
-        failed.Add(livestream.RecordId);
-        logger.LogWarning("MediaMTX rejected the source of livestream {Id} with {Status}.", livestream.RecordId, (int)status);
       }
     }
 
@@ -159,6 +167,28 @@ public class LivestreamReconciler(
     {
       await client.DeletePath(path, cancellationToken).ConfigureAwait(false);
       applied.Remove(path);
+    }
+  }
+
+  private async Task<bool> Apply(string path, JsonObject configuration, HashSet<string> configured, CancellationToken cancellationToken)
+  {
+    // only a hash of the configuration is kept, because it contains the decrypted credentials of the source
+    var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(configuration.ToJsonString())));
+    if (configured.Contains(path) && applied.GetValueOrDefault(path) == hash)
+    {
+      return true;
+    }
+
+    try
+    {
+      await client.SetPath(path, configuration, cancellationToken).ConfigureAwait(false);
+      applied[path] = hash;
+      return true;
+    }
+    catch (HttpRequestException e) when (e.StatusCode is { } status && (int)status is >= 400 and < 500)
+    {
+      // the path is removed afterwards, so a stopped or changed source is never played with an old configuration
+      return false;
     }
   }
 
@@ -249,7 +279,7 @@ public class LivestreamReconciler(
     var byName = paths.ToDictionary(p => p.Name);
     foreach (var livestream in livestreams)
     {
-      var path = byName.GetValueOrDefault(MediaMtxAuthorizer.PathOf(livestream.RecordId));
+      var path = byName.GetValueOrDefault(LivestreamPaths.Live(livestream.RecordId));
       var state = !livestream.Enabled ? LivestreamState.Stopped
         : failed.Contains(livestream.RecordId) ? LivestreamState.Error
         : path?.Ready == true ? LivestreamState.Online

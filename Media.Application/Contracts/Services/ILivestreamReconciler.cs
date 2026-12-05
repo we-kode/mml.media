@@ -14,6 +14,13 @@ public interface ILivestreamReconciler
   void Trigger();
 
   /// <summary>
+  /// Returns whether a source sends to a path of MediaMTX.
+  /// </summary>
+  /// <param name="path">Name of the path.</param>
+  /// <returns>True, if the path was ready at the last query of MediaMTX.</returns>
+  bool IsReady(string path);
+
+  /// <summary>
   /// Returns the current state of a livestream.
   /// </summary>
   /// <param name="id">Id of the livestream.</param>

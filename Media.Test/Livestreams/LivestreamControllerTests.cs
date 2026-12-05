@@ -38,6 +38,7 @@ public class LivestreamControllerTests
   private readonly Mock<ILivestreamSourceValidator> validator = new();
   private readonly Mock<IEcgChannelClient> ecgClient = new();
   private readonly Mock<ILivestreamReconciler> reconciler = new();
+  private readonly Mock<IAudioDevices> devices = new();
   private readonly LivestreamSecretProtector protector = new(new EphemeralDataProtectionProvider());
   private readonly LivestreamSettings settings;
   private LivestreamSettings? saved;
@@ -74,7 +75,8 @@ public class LivestreamControllerTests
       claims.Add(new Claim(Claims.Role, role));
     }
 
-    return new LivestreamController(repository.Object, authClient.Object, protector, validator.Object, Mock.Of<IAudioDevices>(), ecgClient.Object, reconciler.Object)
+    return new LivestreamController(repository.Object, authClient.Object, protector, validator.Object, Mock.Of<IAudioDevices>(), ecgClient.Object, reconciler.Object,
+      new LivestreamSourceTester(Mock.Of<IServiceProvider>(), devices.Object, new Media.Infrastructure.Services.LivestreamSourceValidator(new LivestreamOptions())))
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) } },
     };
@@ -280,6 +282,32 @@ public class LivestreamControllerTests
     repository.Verify(r => r.Update(It.IsAny<LivestreamSettings>(), It.IsAny<string?>()), Times.Never);
   }
 
+  [Theory]
+  [InlineData("hw:1,0", null)]
+  [InlineData("hw:9,0", LivestreamErrors.UnknownDevice)]
+  public async Task Test_SoundCard_ChecksTheDevice(string device, string? code)
+  {
+    devices.Setup(d => d.List()).Returns([new AudioDevice("hw:1,0", "USB", 2)]);
+    var request = Request(null);
+    request.SourceType = LivestreamSourceType.LocalInput;
+    request.Source = new LivestreamSource { Device = device, Inputs = [1] };
+
+    var result = Assert.IsType<OkObjectResult>(await Create().Test(request, CancellationToken.None));
+
+    Assert.Equal(code, JsonSerializer.SerializeToElement(result.Value).GetProperty("code").GetString());
+  }
+
+  [Fact]
+  public async Task Test_EncoderSendingToMml_IsNotTestable()
+  {
+    var request = Request(null);
+    request.SourceType = LivestreamSourceType.IcecastPush;
+
+    var result = Assert.IsType<OkObjectResult>(await Create().Test(request, CancellationToken.None));
+
+    Assert.Equal(LivestreamErrors.NotTestable, JsonSerializer.SerializeToElement(result.Value).GetProperty("code").GetString());
+  }
+
   [Fact]
   public async Task PushCredentials_ForPullSource_IsRejected()
   {
@@ -344,6 +372,7 @@ public class LivestreamControllerTests
   [InlineData(nameof(LivestreamController.RemovePushCredentials))]
   [InlineData(nameof(LivestreamController.Devices))]
   [InlineData(nameof(LivestreamController.EcgChannels))]
+  [InlineData(nameof(LivestreamController.Test))]
   public void AdminActions_RequireTheAdminRole(string action)
   {
     var policies = typeof(LivestreamController).GetMethod(action)!.GetCustomAttributes<AuthorizeAttribute>().Select(a => a.Policy);

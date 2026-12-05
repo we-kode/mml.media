@@ -36,6 +36,16 @@ public static class LivestreamErrors
   public const string InvalidTokenName = "INVALID_TOKEN_NAME";
 
   /// <summary>
+  /// The sound card is not passed into the container.
+  /// </summary>
+  public const string UnknownDevice = "UNKNOWN_DEVICE";
+
+  /// <summary>
+  /// The source can not be checked in advance, e.g. a SRT source, a virtual sound card or an encoder sending to MML.
+  /// </summary>
+  public const string NotTestable = "NOT_TESTABLE";
+
+  /// <summary>
   /// The source type does not receive from encoders.
   /// </summary>
   public const string NoPushSource = "NO_PUSH_SOURCE";

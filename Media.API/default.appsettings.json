@@ -49,6 +49,8 @@
     "ApiUrl": "http://wekode.mml.mediamtx:9997",
     "Host": "wekode.mml.mediamtx",
     "HookPort": 5053,
+    "RtspUrl": "rtsp://wekode.mml.mediamtx:8554",
+    "HlsProxyPort": 5054,
     "StatusIntervalSeconds": 1,
     "ReconcileIntervalSeconds": 30,
     "MaxSessionHours": 24

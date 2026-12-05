@@ -1,5 +1,6 @@
 using Media.API.HostedServices;
 using Media.API.Services;
+using Media.Application.Constants;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
 using Media.Application.Models;
@@ -161,16 +162,16 @@ public class LivestreamReconcilerTests
   {
     var enabled = Add(LivestreamSourceType.WebRtcPush);
     var stopped = Add(LivestreamSourceType.WebRtcPush, enabled: false);
-    configured.AddRange([MediaMtxAuthorizer.PathOf(stopped.RecordId), "live/unknown", "other"]);
+    configured.AddRange([LivestreamPaths.Live(stopped.RecordId), "live/unknown", "other"]);
     var reconciler = Create();
 
     await reconciler.Reconcile(cancellationToken: TestContext.Current.CancellationToken);
 
-    Assert.Equal([MediaMtxAuthorizer.PathOf(enabled.RecordId)], set.Keys);
-    Assert.Equal([MediaMtxAuthorizer.PathOf(stopped.RecordId), "live/unknown"], deleted);
+    Assert.Equal([LivestreamPaths.Live(enabled.RecordId)], set.Keys);
+    Assert.Equal([LivestreamPaths.Live(stopped.RecordId), "live/unknown"], deleted);
 
     configured.Clear();
-    configured.Add(MediaMtxAuthorizer.PathOf(enabled.RecordId));
+    configured.Add(LivestreamPaths.Live(enabled.RecordId));
     set.Clear();
     await reconciler.Reconcile(cancellationToken: TestContext.Current.CancellationToken);
     Assert.Empty(set);
@@ -182,15 +183,15 @@ public class LivestreamReconcilerTests
     var rejected = Add(LivestreamSourceType.WebRtcPull, "http://10.0.0.8/whep");
     var working = Add(LivestreamSourceType.WebRtcPush);
     var stopped = Add(LivestreamSourceType.WebRtcPush, enabled: false);
-    configured.AddRange([MediaMtxAuthorizer.PathOf(rejected.RecordId), MediaMtxAuthorizer.PathOf(stopped.RecordId)]);
-    client.Setup(c => c.SetPath(MediaMtxAuthorizer.PathOf(rejected.RecordId), It.IsAny<JsonObject>(), It.IsAny<CancellationToken>()))
+    configured.AddRange([LivestreamPaths.Live(rejected.RecordId), LivestreamPaths.Live(stopped.RecordId)]);
+    client.Setup(c => c.SetPath(LivestreamPaths.Live(rejected.RecordId), It.IsAny<JsonObject>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new System.Net.Http.HttpRequestException("rejected", null, HttpStatusCode.BadRequest));
     var reconciler = Create();
 
     await reconciler.Reconcile(cancellationToken: TestContext.Current.CancellationToken);
 
-    Assert.Contains(MediaMtxAuthorizer.PathOf(working.RecordId), set.Keys);
-    Assert.Equal([MediaMtxAuthorizer.PathOf(rejected.RecordId), MediaMtxAuthorizer.PathOf(stopped.RecordId)], deleted);
+    Assert.Contains(LivestreamPaths.Live(working.RecordId), set.Keys);
+    Assert.Equal([LivestreamPaths.Live(rejected.RecordId), LivestreamPaths.Live(stopped.RecordId)], deleted);
   }
 
   [Fact]
@@ -213,14 +214,14 @@ public class LivestreamReconcilerTests
 
     await reconciler.Reconcile(cancellationToken: TestContext.Current.CancellationToken);
 
-    Assert.Equal([MediaMtxAuthorizer.PathOf(livestream.RecordId)], set.Keys);
+    Assert.Equal([LivestreamPaths.Live(livestream.RecordId)], set.Keys);
   }
 
   [Fact]
   public async Task Reconcile_ChangedSource_ReplacesThePath()
   {
     var livestream = Add(LivestreamSourceType.WebRtcPull, "http://10.0.0.8/whep");
-    configured.Add(MediaMtxAuthorizer.PathOf(livestream.RecordId));
+    configured.Add(LivestreamPaths.Live(livestream.RecordId));
     var reconciler = Create();
     await reconciler.Reconcile(cancellationToken: TestContext.Current.CancellationToken);
     set.Clear();
@@ -240,7 +241,7 @@ public class LivestreamReconcilerTests
     standby.Source.OnDemand = true;
     var stopped = Add(LivestreamSourceType.WebRtcPush, enabled: false);
     var error = Add(LivestreamSourceType.WebRtcPull, "http://127.0.0.1/whep");
-    client.Setup(c => c.ListPaths(It.IsAny<CancellationToken>())).ReturnsAsync([new MediaMtxPath(MediaMtxAuthorizer.PathOf(online.RecordId), true, 3)]);
+    client.Setup(c => c.ListPaths(It.IsAny<CancellationToken>())).ReturnsAsync([new MediaMtxPath(LivestreamPaths.Live(online.RecordId), true, 3)]);
     var reconciler = Create();
     using var stop = new CancellationTokenSource();
 
@@ -266,7 +267,7 @@ public class LivestreamReconcilerTests
     await Task.Delay(1500, TestContext.Current.CancellationToken);
     await reconciler.StopAsync(CancellationToken.None);
 
-    client.Verify(c => c.SetPath(MediaMtxAuthorizer.PathOf(livestream.RecordId), It.IsAny<JsonObject>(), It.IsAny<CancellationToken>()), Times.AtLeast(2));
+    client.Verify(c => c.SetPath(LivestreamPaths.Live(livestream.RecordId), It.IsAny<JsonObject>(), It.IsAny<CancellationToken>()), Times.AtLeast(2));
   }
 
   [Fact]
@@ -288,7 +289,7 @@ public class LivestreamReconcilerTests
   public async Task Trigger_AfterStoppingTheLastLivestream_RemovesItsPath()
   {
     var livestream = Add(LivestreamSourceType.WebRtcPush);
-    configured.Add(MediaMtxAuthorizer.PathOf(livestream.RecordId));
+    configured.Add(LivestreamPaths.Live(livestream.RecordId));
     var reconciler = Create();
     await reconciler.StartAsync(CancellationToken.None);
     await Task.Delay(300, TestContext.Current.CancellationToken);
@@ -298,7 +299,7 @@ public class LivestreamReconcilerTests
     await Task.Delay(300, TestContext.Current.CancellationToken);
     await reconciler.StopAsync(CancellationToken.None);
 
-    Assert.Contains(MediaMtxAuthorizer.PathOf(livestream.RecordId), deleted);
+    Assert.Contains(LivestreamPaths.Live(livestream.RecordId), deleted);
   }
 
   [Fact]

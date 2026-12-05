@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using System;
+using System.Net;
 
 namespace Media.API
 {
@@ -28,8 +29,11 @@ namespace Media.API
     /// </summary>
     public static int HookPort(IConfiguration configuration)
     {
-      return (configuration.GetSection(MediaMtxOptions.Section).Get<MediaMtxOptions>() ?? new MediaMtxOptions()).HookPort;
+      return MediaMtx(configuration).HookPort;
     }
+
+    private static MediaMtxOptions MediaMtx(IConfiguration configuration) =>
+      configuration.GetSection(MediaMtxOptions.Section).Get<MediaMtxOptions>() ?? new MediaMtxOptions();
 
     public static void Main(string[] args)
     {
@@ -64,6 +68,8 @@ namespace Media.API
               });
               // internal port, on which only MediaMTX authenticates readers and publishers. The reverse proxy never forwards to it.
               options.ListenAnyIP(HookPort(config));
+              // loopback port, on which ffmpeg reads HLS sources with credentials through Media
+              options.Listen(IPAddress.Loopback, MediaMtx(config).HlsProxyPort);
             });
           });
     }

@@ -16,6 +16,11 @@ public class MediaMtxOptions
   public string ApiUrl { get; set; } = "http://wekode.mml.mediamtx:9997";
 
   /// <summary>
+  /// Internal RTSP address of MediaMTX, to which the publishers of Media send.
+  /// </summary>
+  public string RtspUrl { get; set; } = "rtsp://wekode.mml.mediamtx:8554";
+
+  /// <summary>
   /// Host name of MediaMTX in the internal network. Only requests from its addresses reach the authentication of MediaMTX.
   /// </summary>
   public string Host { get; set; } = "wekode.mml.mediamtx";
@@ -24,6 +29,11 @@ public class MediaMtxOptions
   /// Internal http port, on which MediaMTX asks Media to authenticate readers and publishers. The reverse proxy never forwards to it.
   /// </summary>
   public int HookPort { get; set; } = 5053;
+
+  /// <summary>
+  /// Port on the loopback address, on which ffmpeg reads HLS sources through Media.
+  /// </summary>
+  public int HlsProxyPort { get; set; } = 5054;
 
   /// <summary>
   /// Seconds between two status queries of the livestreams.

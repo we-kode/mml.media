@@ -33,7 +33,8 @@ public class LivestreamController(
   ILivestreamSourceValidator validator,
   IAudioDevices audioDevices,
   IEcgChannelClient ecgClient,
-  ILivestreamReconciler reconciler) : ControllerBase
+  ILivestreamReconciler reconciler,
+  LivestreamSourceTester tester) : ControllerBase
 {
   /// <summary>
   /// Tells clients, that the server plays livestreams with WebRTC and HLS and where. Servers before 4.1.0 answer with 404.
@@ -164,18 +165,10 @@ public class LivestreamController(
       return Error(error);
     }
 
-    var keepSecret = !request.RemoveSecret && existing != null && existing.SourceType == type && SameHost(existing.Source.Url, source.Url);
-    var storedSecret = keepSecret ? repository.LoadProtectedSecret(existing!.RecordId) : null;
+    var storedSecret = StoredSecret(request, existing, type, source);
     if (type.IsPull() && !secret.IsEmpty)
     {
-      var current = storedSecret == null ? null : protector.Unprotect(storedSecret);
-      storedSecret = protector.Protect(new LivestreamSecret
-      {
-        Username = Coalesce(secret.Username, current?.Username),
-        Password = Coalesce(secret.Password, current?.Password),
-        Token = Coalesce(secret.Token, current?.Token),
-        Query = Coalesce(secret.Query, current?.Query),
-      });
+      storedSecret = protector.Protect(Merge(secret, storedSecret == null ? null : protector.Unprotect(storedSecret)));
     }
 
     await repository.Update(new LivestreamSettings
@@ -311,6 +304,56 @@ public class LivestreamController(
     var (channels, loadError) = await ecgClient.List(url, apiKey, filter, Math.Max(skip, 0), Math.Clamp(take, 1, Application.Constants.List.Take), cancellationToken).ConfigureAwait(false);
     return loadError == null ? Ok(channels) : Error(loadError, StatusCodes.Status502BadGateway);
   }
+
+  /// <summary>
+  /// Checks within 10 seconds, whether a source can be reached with its credentials and sends a supported format. Empty credentials use the stored
+  /// credentials of the livestream, if the source type and host are unchanged.
+  /// </summary>
+  /// <param name="request">The source to check, like when it is stored.</param>
+  /// <param name="cancellationToken">Cancels the check.</param>
+  /// <returns>The error code or null in <c>code</c>, if the source works.</returns>
+  /// <response code="400">If the source is invalid. The response contains the error code.</response>
+  /// <response code="404">If livestream does not exists.</response>
+  [HttpPost("test")]
+  [ProducesResponseType(StatusCodes.Status400BadRequest)]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  public async Task<IActionResult> Test([FromBody] LivestreamChangeRequest request, CancellationToken cancellationToken)
+  {
+    if (request.RecordId.HasValue && !repository.Exists(request.RecordId.Value))
+    {
+      return NotFound();
+    }
+
+    var existing = request.RecordId.HasValue ? repository.Load(request.RecordId.Value) : null;
+    if (ToSource(request, existing) is not var (type, source, secret, _))
+    {
+      return Error(LivestreamErrors.InvalidUrl);
+    }
+
+    var error = await validator.Validate(type, source, cancellationToken).ConfigureAwait(false);
+    if (error != null)
+    {
+      return Error(error);
+    }
+
+    var stored = StoredSecret(request, existing, type, source);
+    var code = await tester.Test(type, source, Merge(secret, stored == null ? null : protector.Unprotect(stored)), cancellationToken).ConfigureAwait(false);
+    return Ok(new { code });
+  }
+
+  private string? StoredSecret(LivestreamChangeRequest request, LivestreamSettings? existing, LivestreamSourceType type, LivestreamSource source) =>
+    !request.RemoveSecret && existing != null && existing.SourceType == type && SameHost(existing.Source.Url, source.Url)
+      ? repository.LoadProtectedSecret(existing.RecordId)
+      : null;
+
+  private static LivestreamSecret Merge(LivestreamSecret secret, LivestreamSecret? current) => new()
+  {
+    Username = Coalesce(secret.Username, current?.Username),
+    Password = Coalesce(secret.Password, current?.Password),
+    Token = Coalesce(secret.Token, current?.Token),
+    Query = Coalesce(secret.Query, current?.Query),
+  };
 
   private async Task<IActionResult> SetEnabled(Guid id, bool enabled)
   {
