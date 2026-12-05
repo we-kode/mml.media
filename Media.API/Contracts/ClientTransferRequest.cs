@@ -1,17 +1,17 @@
 namespace Media.API.Contracts;
 
 /// <summary>
-/// Request to copy the favorites of one client to another client.
+/// Request to copy the data of one client to another client, e.g. when a device is replaced.
 /// </summary>
-public class FavoriteTransferRequest
+public class ClientTransferRequest
 {
   /// <summary>
-  /// Id of the client, whose favorites are copied.
+  /// Id of the client, whose data is copied.
   /// </summary>
   public string SourceClientId { get; set; } = string.Empty;
 
   /// <summary>
-  /// Id of the client, who receives the favorites.
+  /// Id of the client, who receives the data.
   /// </summary>
   public string TargetClientId { get; set; } = string.Empty;
 }

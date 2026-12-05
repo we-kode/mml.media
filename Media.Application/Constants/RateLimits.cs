@@ -1,7 +1,10 @@
+using System;
+using System.Collections.Generic;
+
 namespace Media.Application.Constants;
 
 /// <summary>
-/// Names of the rate limiting policies.
+/// Names and limits of the rate limiting policies.
 /// </summary>
 public static class RateLimits
 {
@@ -19,4 +22,20 @@ public static class RateLimits
   /// Limits how often a client reports plays for the statistics.
   /// </summary>
   public const string Statistics = "Statistics";
+
+  /// <summary>
+  /// Limits the requests of a client for its personal settings.
+  /// </summary>
+  public const string ClientSettings = "ClientSettings";
+
+  /// <summary>
+  /// Number of requests a client may send within the time window of each policy.
+  /// </summary>
+  public static readonly IReadOnlyDictionary<string, (int Permits, TimeSpan Window)> Policies = new Dictionary<string, (int, TimeSpan)>
+  {
+    [Favorites] = (300, TimeSpan.FromMinutes(1)),
+    [FavoritesReset] = (10, TimeSpan.FromHours(1)),
+    [Statistics] = (60, TimeSpan.FromMinutes(1)),
+    [ClientSettings] = (30, TimeSpan.FromMinutes(1)),
+  };
 }

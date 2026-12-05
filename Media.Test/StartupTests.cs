@@ -1,4 +1,5 @@
 using Media.API;
+using Media.Application.Constants;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Reflection;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -15,6 +17,15 @@ namespace Media.Test;
 
 public class StartupTests
 {
+  [Fact]
+  public void RateLimits_EveryPolicyHasLimits()
+  {
+    var names = typeof(RateLimits).GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!);
+
+    Assert.Equal(names.Order(), RateLimits.Policies.Keys.Order());
+    Assert.All(RateLimits.Policies.Values, limit => Assert.True(limit.Permits > 0 && limit.Window > TimeSpan.Zero));
+  }
+
   [Fact]
   public void ConfigureAuth_SendsApiClientCredentialsWithOpenIddictValidationRequests()
   {

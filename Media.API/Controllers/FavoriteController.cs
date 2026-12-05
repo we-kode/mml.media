@@ -116,7 +116,7 @@ public class FavoriteController(IFavoriteRepository repository) : ControllerBase
   [HttpPost("transfer")]
   [Authorize(Policy = Roles.Admin)]
   [DisableRateLimiting]
-  public async Task<IActionResult> Transfer([FromBody] FavoriteTransferRequest request)
+  public async Task<IActionResult> Transfer([FromBody] ClientTransferRequest request)
   {
     if (string.IsNullOrWhiteSpace(request.SourceClientId) || string.IsNullOrWhiteSpace(request.TargetClientId) || request.SourceClientId == request.TargetClientId)
     {

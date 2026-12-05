@@ -242,13 +242,32 @@ public class SqlFavoriteRepository(Func<ApplicationDBContext> contextFactory) : 
         break;
       }
 
-      freeEntries -= await context.Database.ExecuteSqlInterpolatedAsync($@"
-        INSERT INTO public.favorite_entries (client_id, list_id, record_id, checksum, title)
-        SELECT {targetClientId}, {target}, record_id, checksum, title FROM public.favorite_entries
-        WHERE client_id = {sourceClientId} AND list_id = {source}
-        ORDER BY record_id
-        LIMIT {freeEntries}
-        ON CONFLICT DO NOTHING").ConfigureAwait(false);
+      var existing = await context.FavoriteEntries
+        .Where(e => e.ClientId == targetClientId && e.ListId == target)
+        .Select(e => e.RecordId)
+        .ToHashSetAsync()
+        .ConfigureAwait(false);
+      var copies = (await context.FavoriteEntries
+        .Where(e => e.ClientId == sourceClientId && e.ListId == source)
+        .OrderBy(e => e.RecordId)
+        .Select(e => new { e.RecordId, e.Checksum, e.Title })
+        .ToListAsync()
+        .ConfigureAwait(false))
+        .Where(e => !existing.Contains(e.RecordId))
+        .Take(freeEntries)
+        .ToList();
+      context.FavoriteEntries.AddRange(copies.Select(e => new DBFavoriteEntry
+      {
+        ClientId = targetClientId,
+        ListId = target,
+        RecordId = e.RecordId,
+        Checksum = e.Checksum,
+        Title = e.Title,
+      }));
+      freeEntries -= copies.Count;
+
+      // lists with the same name share the target, so its entries must be saved before the next list is copied.
+      await context.SaveChangesAsync().ConfigureAwait(false);
     }
 
     var state = await context.FavoriteStates.FirstOrDefaultAsync(s => s.ClientId == targetClientId).ConfigureAwait(false);

@@ -147,7 +147,7 @@ public class FavoriteControllerTests
   [InlineData("same", "same")]
   public async Task Transfer_InvalidClientsAreRejected(string source, string target)
   {
-    var result = await Create().Transfer(new FavoriteTransferRequest { SourceClientId = source, TargetClientId = target });
+    var result = await Create().Transfer(new ClientTransferRequest { SourceClientId = source, TargetClientId = target });
 
     Assert.IsType<BadRequestResult>(result);
     repository.Verify(r => r.Transfer(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
@@ -156,7 +156,7 @@ public class FavoriteControllerTests
   [Fact]
   public async Task Transfer_CopiesFavorites()
   {
-    var result = await Create().Transfer(new FavoriteTransferRequest { SourceClientId = "old", TargetClientId = "new" });
+    var result = await Create().Transfer(new ClientTransferRequest { SourceClientId = "old", TargetClientId = "new" });
 
     Assert.IsType<OkResult>(result);
     repository.Verify(r => r.Transfer("old", "new"), Times.Once);

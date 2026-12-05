@@ -300,6 +300,27 @@ namespace Media.DBContext.Migrations
                     b.ToTable("artists", "public");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.ClientSetting", b =>
+                {
+                    b.Property<string>("ClientId")
+                        .HasColumnType("text")
+                        .HasColumnName("client_id");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
+
+                    b.Property<long>("TransferRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("transfer_revision");
+
+                    b.HasKey("ClientId")
+                        .HasName("pk_client_settings");
+
+                    b.ToTable("client_settings", "public");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.FavoriteEntry", b =>
                 {
                     b.Property<string>("ClientId")

@@ -184,6 +184,21 @@ public sealed class SqlFavoriteRepositoryTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task Transfer_MergesSourceListsWithTheSameName()
+  {
+    RequireDatabase();
+    var first = Guid.NewGuid();
+    var second = Guid.NewGuid();
+    var (a, b, c) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+    await repository.Apply("old", [Upsert(first, "Same"), Add(first, a), Add(first, b), Upsert(second, "Same"), Add(second, b), Add(second, c)]);
+
+    Assert.Equal(2, await repository.Transfer("old", "new"));
+
+    var list = Assert.Single(repository.Lists("new", 0, 10).Items);
+    Assert.Equal(new[] { a, b, c }.Order(), Records("new", list.Id));
+  }
+
+  [Fact]
   public async Task Transfer_NothingToCopyKeepsRevision()
   {
     RequireDatabase();
