@@ -37,6 +37,8 @@ using Swashbuckle.AspNetCore.SwaggerGen;
 using System;
 using System.IO;
 using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Threading.RateLimiting;
 using System.Threading.Tasks;
 
@@ -55,6 +57,8 @@ public class Startup(IConfiguration configuration)
     .UseIssuerAsDefault(configuration["OpenId:Issuer"]);
 
   private readonly LivestreamOptions livestreamOptions = configuration.GetSection(LivestreamOptions.Section).Get<LivestreamOptions>() ?? new LivestreamOptions();
+
+  private readonly MediaMtxOptions mediaMtxOptions = configuration.GetSection(MediaMtxOptions.Section).Get<MediaMtxOptions>() ?? new MediaMtxOptions();
 
   private LivestreamSourceValidator? livestreamSourceValidator;
 
@@ -94,7 +98,7 @@ public class Startup(IConfiguration configuration)
 
   private void ConfigureLivestreamServices(IServiceCollection services)
   {
-    var keyEncryptor = new LivestreamKeyEncryptor(SecretReader.Read(LivestreamKeyEncryptor.SecretEnv));
+    var keyEncryptor = new LivestreamKeyEncryptor(LivestreamKeyEncryptor.LoadSecret(SecretReader.Read(LivestreamKeyEncryptor.SecretEnv), livestreamOptions.GeneratedKeySecretPath));
     services.AddSingleton(keyEncryptor);
     services.AddDataProtection()
       .SetApplicationName("mml.media")
@@ -107,6 +111,22 @@ public class Startup(IConfiguration configuration)
         c.MaxResponseContentBufferSize = 256 * 1024;
       })
       .ConfigurePrimaryHttpMessageHandler(_ => EcgChannelClient.CreateHandler(LivestreamSourceValidator));
+
+    var mediaMtxCredentials = new MediaMtxCredentials();
+    services.AddSingleton(mediaMtxCredentials);
+    services.AddSingleton(mediaMtxOptions);
+    services
+      .AddHttpClient<IMediaMtxClient, MediaMtxClient>(c =>
+      {
+        c.BaseAddress = new Uri(mediaMtxOptions.ApiUrl.TrimEnd('/') + "/");
+        c.Timeout = TimeSpan.FromSeconds(10);
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
+          Convert.ToBase64String(Encoding.UTF8.GetBytes($"{MediaMtxCredentials.ApiUser}:{mediaMtxCredentials.ApiPassword}")));
+      })
+      .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+    services.AddSingleton<LivestreamReconciler>();
+    services.AddSingleton<ILivestreamReconciler>(sp => sp.GetRequiredService<LivestreamReconciler>());
+    services.AddHostedService(sp => sp.GetRequiredService<LivestreamReconciler>());
   }
 
   private void ConfigureFederationServices(IServiceCollection services)
@@ -302,6 +322,8 @@ public class Startup(IConfiguration configuration)
   // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
   public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
   {
+    // the internal hook port only answers the authentication requests of MediaMTX
+    app.MapWhen(context => context.Connection.LocalPort == mediaMtxOptions.HookPort, hook => hook.Run(MediaMtxAuthEndpoint.Handle));
     app.UseForwardedHeaders();
     app.UseTransientFailureHandling();
     app.UseApiKeyValidation();
@@ -368,7 +390,9 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<SqlRecordsRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlGroupRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlLivestreamRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterInstance(LivestreamSourceValidator).AsImplementedInterfaces();
+    cBuilder.RegisterInstance(LivestreamSourceValidator).AsImplementedInterfaces().AsSelf();
+    cBuilder.RegisterType<AccessTokenValidator>().AsImplementedInterfaces();
+    cBuilder.RegisterType<MediaMtxAuthorizer>().AsSelf();
     cBuilder.RegisterType<LivestreamSecretProtector>().AsImplementedInterfaces().SingleInstance();
     cBuilder.Register(c => new AudioDevices(c.Resolve<IMemoryCache>())).AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<SqlNotificationRepository>().AsImplementedInterfaces();

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.DataProtection.XmlEncryption;
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml.Linq;
@@ -9,7 +10,7 @@ namespace Media.API.Services;
 
 /// <summary>
 /// Encrypts the data protection keys of livestream credentials with AES-GCM and a key derived from the secret
-/// <c>LIVESTREAM_KEY_SECRET</c>, before they are stored in the keys folder. The secret is required, the service does not start without it.
+/// <c>LIVESTREAM_KEY_SECRET</c>, before they are stored in the keys folder. Without configured secret one is created on the first start.
 /// </summary>
 public class LivestreamKeyEncryptor : IXmlEncryptor, IXmlDecryptor
 {
@@ -38,11 +39,54 @@ public class LivestreamKeyEncryptor : IXmlEncryptor, IXmlDecryptor
     if (secret == null || secret.Length < MinSecretLength)
     {
       throw new InvalidOperationException(
-        $"{SecretEnv}_FILE is not configured or its secret is shorter than {MinSecretLength} characters. The secret encrypts the keys of the credentials of livestream sources and is required. "
-        + "Create it, e.g. with 'openssl rand -base64 32 > livestream.secret', and set LIVESTREAM_KEY_SECRET_FILE in the .env file. See the setup of the media service in the documentation.");
+        $"The secret of {SecretEnv}_FILE is shorter than {MinSecretLength} characters. The secret encrypts the keys of the credentials of livestream sources. "
+        + "Create it, e.g. with 'openssl rand -base64 32 > livestream.secret', or remove LIVESTREAM_KEY_SECRET_FILE from the .env file to let the service create one. See the setup of the media service in the documentation.");
     }
 
     key = HKDF.DeriveKey(HashAlgorithmName.SHA256, Encoding.UTF8.GetBytes(secret), 32, info: KeyInfo);
+  }
+
+  /// <summary>
+  /// Returns the configured secret or the secret created on the first start. The created secret is stored in its own file,
+  /// which must be in another folder than the keys and can only be read by the service.
+  /// </summary>
+  /// <param name="configured">The secret of LIVESTREAM_KEY_SECRET_FILE or null, if none is configured.</param>
+  /// <param name="generatedPath">The file of the created secret.</param>
+  /// <returns>The secret.</returns>
+  /// <exception cref="InvalidOperationException">If no secret is configured and the folder of the created secret does not exist or is not writable.</exception>
+  public static string LoadSecret(string? configured, string generatedPath)
+  {
+    if (!string.IsNullOrEmpty(configured))
+    {
+      return configured;
+    }
+
+    if (File.Exists(generatedPath) && File.ReadAllText(generatedPath).Trim() is { Length: > 0 } stored)
+    {
+      return stored;
+    }
+
+    var secret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    try
+    {
+      var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+      if (!OperatingSystem.IsWindows())
+      {
+        options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+      }
+
+      using var writer = new StreamWriter(generatedPath, options);
+      writer.Write(secret);
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+      throw new InvalidOperationException(
+        $"No {SecretEnv}_FILE is configured and the secret can not be created in '{generatedPath}': {e.Message} "
+        + "Mount a folder writable by the service user there or set LIVESTREAM_KEY_SECRET_FILE. See the setup of the media service in the documentation.", e);
+    }
+
+    Console.WriteLine($"Created the secret of the livestream credentials in '{generatedPath}'. Back up this folder separated from MEDIA_SECRETS_PATH and the database.");
+    return secret;
   }
 
   /// <summary>

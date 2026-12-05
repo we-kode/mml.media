@@ -14,10 +14,7 @@ public static class LivestreamPushSecret
   /// </summary>
   public const string Username = "source";
 
-  private const string Algorithm = "pbkdf2-sha512";
-  private const int Iterations = 210_000;
-  private const int SaltSize = 16;
-  private const int HashSize = 64;
+  private const string Algorithm = "sha256";
 
   /// <summary>
   /// Generates a random password with 192 bits.
@@ -26,16 +23,12 @@ public static class LivestreamPushSecret
   public static string Generate() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)).Replace('+', '-').Replace('/', '_');
 
   /// <summary>
-  /// Hashes the password with a random salt.
+  /// Hashes the password. A fast hash is sufficient, because the passwords are random with 192 bits and can not be guessed,
+  /// and it keeps the check of every attempt to send cheap.
   /// </summary>
   /// <param name="password">The password to hash.</param>
-  /// <returns>The hash including algorithm, iterations and salt.</returns>
-  public static string Hash(string password)
-  {
-    var salt = RandomNumberGenerator.GetBytes(SaltSize);
-    var hash = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, Iterations, HashAlgorithmName.SHA512, HashSize);
-    return $"{Algorithm}${Iterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
-  }
+  /// <returns>The hash including the algorithm.</returns>
+  public static string Hash(string password) => $"{Algorithm}${Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(password)))}";
 
   /// <summary>
   /// Checks the password against a hash created with <see cref="Hash"/> in constant time.
@@ -45,18 +38,14 @@ public static class LivestreamPushSecret
   /// <returns>True, if the password matches the hash.</returns>
   public static bool Verify(string? password, string? storedHash)
   {
-    var parts = storedHash?.Split('$');
-    if (string.IsNullOrEmpty(password) || parts is not [Algorithm, var iterationText, var saltText, var hashText]
-      || !int.TryParse(iterationText, out var iterations) || iterations < 1 || iterations > 10 * Iterations)
+    if (string.IsNullOrEmpty(password) || storedHash?.Split('$') is not [Algorithm, var hashText])
     {
       return false;
     }
 
     try
     {
-      var expected = Convert.FromBase64String(hashText);
-      var actual = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), Convert.FromBase64String(saltText), iterations, HashAlgorithmName.SHA512, expected.Length);
-      return expected.Length == HashSize && CryptographicOperations.FixedTimeEquals(actual, expected);
+      return CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(password)), Convert.FromBase64String(hashText));
     }
     catch (FormatException)
     {

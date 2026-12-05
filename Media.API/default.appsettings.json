@@ -40,9 +40,18 @@
   },
   "Livestreams": {
     "KeysPath": "/secrets/livestreams",
+    "GeneratedKeySecretPath": "/livestream-key/livestream.secret",
     "DeniedHosts": [ "localhost", "*.localhost", "wekode.mml.*" ],
     "AllowedHosts": [],
     "DenyOwnNetworks": true
+  },
+  "MediaMtx": {
+    "ApiUrl": "http://wekode.mml.mediamtx:9997",
+    "Host": "wekode.mml.mediamtx",
+    "HookPort": 5053,
+    "StatusIntervalSeconds": 1,
+    "ReconcileIntervalSeconds": 30,
+    "MaxSessionHours": 24
   },
   "Federation": {
     "PublicUrl": "",

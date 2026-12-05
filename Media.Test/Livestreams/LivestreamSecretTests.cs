@@ -78,6 +78,35 @@ public class LivestreamSecretTests
   }
 
   [Fact]
+  public void LoadSecret_WithoutConfiguredSecret_CreatesItOnceAndReusesIt()
+  {
+    var folder = Directory.CreateTempSubdirectory("livestream-key").FullName;
+    try
+    {
+      var path = Path.Combine(folder, "livestream.secret");
+
+      var created = LivestreamKeyEncryptor.LoadSecret(null, path);
+
+      Assert.True(created.Length >= LivestreamKeyEncryptor.MinSecretLength);
+      Assert.Equal(created, File.ReadAllText(path));
+      Assert.Equal(created, LivestreamKeyEncryptor.LoadSecret("", path));
+      Assert.Equal("configured secret value", LivestreamKeyEncryptor.LoadSecret("configured secret value", path));
+    }
+    finally
+    {
+      Directory.Delete(folder, true);
+    }
+  }
+
+  [Fact]
+  public void LoadSecret_WithoutFolder_PreventsTheStart()
+  {
+    var error = Assert.Throws<InvalidOperationException>(() => LivestreamKeyEncryptor.LoadSecret(null, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString(), "livestream.secret")));
+
+    Assert.Contains("LIVESTREAM_KEY_SECRET_FILE", error.Message);
+  }
+
+  [Fact]
   public void PushSecret_VerifiesOnlyTheHashedPassword()
   {
     var password = LivestreamPushSecret.Generate();
@@ -86,7 +115,6 @@ public class LivestreamSecretTests
     Assert.Equal(32, password.Length);
     Assert.Matches("^[A-Za-z0-9_-]+$", password);
     Assert.DoesNotContain(password, hash);
-    Assert.NotEqual(hash, LivestreamPushSecret.Hash(password));
     Assert.True(LivestreamPushSecret.Verify(password, hash));
     Assert.False(LivestreamPushSecret.Verify(password + "x", hash));
     Assert.False(LivestreamPushSecret.Verify(null, hash));
@@ -94,29 +122,29 @@ public class LivestreamSecretTests
   }
 
   [Theory]
-  [InlineData("pbkdf2-sha512$210000$AAAA")]
-  [InlineData("md5$1$AAAA$AAAA")]
-  [InlineData("pbkdf2-sha512$abc$AAAA$AAAA")]
-  [InlineData("pbkdf2-sha512$99999999$AAAA$AAAA")]
-  [InlineData("pbkdf2-sha512$1000$no base64$AAAA")]
-  [InlineData("pbkdf2-sha256$210000$AAAA$AAAA")]
+  [InlineData("sha256")]
+  [InlineData("sha256$no base64")]
+  [InlineData("sha256$AAAA$AAAA")]
+  [InlineData("md5$AAAA")]
+  [InlineData("pbkdf2-sha512$210000$AAAA$AAAA")]
   public void PushSecret_RejectsMalformedHashes(string hash)
   {
     Assert.False(LivestreamPushSecret.Verify("password", hash));
   }
 
   [Theory]
-  [InlineData("https://user:pass@radio.example/live?token=abc&format=mp3", "https://radio.example/live?format=mp3", "user", "pass", "abc", "token")]
-  [InlineData("rtsp://cam.example:554/stream", "rtsp://cam.example:554/stream", null, null, null, null)]
-  [InlineData("srt://encoder.example:9000?streamid=live&passphrase=very%20secret", "srt://encoder.example:9000/?streamid=live", null, null, "very secret", "passphrase")]
-  [InlineData("http://user@radio.example/live?ApiKey=1&key=2", "http://radio.example/live", "user", null, "1", "ApiKey")]
-  public void SplitCredentials_MovesCredentialsOutOfTheUrl(string url, string expectedUrl, string? username, string? password, string? token, string? queryName)
+  [InlineData("https://user:pass@radio.example/live?token=abc&format=mp3", "https://radio.example/live?format=mp3", "user", "pass", "token=abc")]
+  [InlineData("rtsp://cam.example:554/stream", "rtsp://cam.example:554/stream", null, null, null)]
+  [InlineData("srt://encoder.example:9000?streamid=live&passphrase=very%20secret", "srt://encoder.example:9000/?streamid=live", null, null, "passphrase=very%20secret")]
+  [InlineData("http://user@radio.example/live?ApiKey=1&key=2", "http://radio.example/live", "user", null, "ApiKey=1&key=2")]
+  [InlineData("https://cdn.example/live.m3u8?X-Amz-Signature=s&X-Amz-Credential=c&jwt=j&sig=g&quality=hd", "https://cdn.example/live.m3u8?quality=hd", null, null, "X-Amz-Signature=s&X-Amz-Credential=c&jwt=j&sig=g")]
+  public void SplitCredentials_MovesCredentialsOutOfTheUrl(string url, string expectedUrl, string? username, string? password, string? query)
   {
     var (source, secret) = LivestreamSourceExtensions.SplitCredentials(url)!.Value;
 
     Assert.Equal(expectedUrl, source.Url);
-    Assert.Equal(queryName, source.QueryName);
-    Assert.Equal((username, password, token), (secret.Username, secret.Password, secret.Token));
+    Assert.Null(source.QueryName);
+    Assert.Equal((username, password, query), (secret.Username, secret.Password, secret.Query));
   }
 
   [Theory]

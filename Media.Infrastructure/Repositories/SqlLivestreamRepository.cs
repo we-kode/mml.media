@@ -121,7 +121,23 @@ public class SqlLivestreamRepository(Func<ApplicationDBContext> contextFactory, 
   public LivestreamSettings Load(Guid id)
   {
     using var context = _contextFactory();
-    var item = context.Livestreams.Include(stream => stream.Groups).First(stream => stream.RecordId == id);
+    return Map(context.Livestreams.Include(stream => stream.Groups).First(stream => stream.RecordId == id));
+  }
+
+  public IList<LivestreamSettings> LoadAll()
+  {
+    using var context = _contextFactory();
+    return [.. context.Livestreams.Include(stream => stream.Groups).AsEnumerable().Select(Map)];
+  }
+
+  public string? LoadPushSecretHash(Guid id)
+  {
+    using var context = _contextFactory();
+    return context.Livestreams.Where(stream => stream.RecordId == id).Select(stream => stream.PushSecretHash).FirstOrDefault();
+  }
+
+  private static LivestreamSettings Map(DBContext.Models.Livestream item)
+  {
     return new LivestreamSettings
     {
       Groups = [.. item.Groups.Select(g => new Group(g.GroupId, g.Name, g.IsDefault))],

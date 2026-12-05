@@ -67,40 +67,54 @@ public partial class LivestreamSourceValidator(LivestreamOptions options, Func<I
 
   /// <summary>
   /// Checks the host name against the configured host lists and all its addresses with <see cref="IsAllowedAddress"/>.
-  /// A host, which can not be resolved, is allowed, because the source may be offline.
+  /// A host, which can not be resolved, is allowed when it is stored, because the source may be offline.
   /// </summary>
   /// <param name="host">The host name or address.</param>
   /// <param name="cancellationToken">Cancels the name resolution.</param>
   /// <returns>True, if sources may use the host.</returns>
   public async Task<bool> IsAllowedHost(string host, CancellationToken cancellationToken = default)
   {
+    var addresses = await Resolve(host, cancellationToken).ConfigureAwait(false);
+    return addresses != null && (addresses.Length == 0 || addresses.All(IsAllowedAddress));
+  }
+
+  /// <summary>
+  /// Resolves the host right before a connection and returns an address, which may be connected instead of the host name.
+  /// Using the returned address prevents, that a changed name resolution reaches a forbidden address.
+  /// </summary>
+  /// <param name="host">The host name or address.</param>
+  /// <param name="cancellationToken">Cancels the name resolution.</param>
+  /// <returns>An allowed address or null, if the host is not allowed or can not be resolved.</returns>
+  public async Task<IPAddress?> ResolveAllowed(string host, CancellationToken cancellationToken = default)
+  {
+    var addresses = await Resolve(host, cancellationToken).ConfigureAwait(false);
+    return addresses is { Length: > 0 } && addresses.All(IsAllowedAddress) ? addresses[0] : null;
+  }
+
+  private async Task<IPAddress[]?> Resolve(string host, CancellationToken cancellationToken)
+  {
     host = host.Trim('[', ']').TrimEnd('.').ToLowerInvariant();
     if (options.DeniedHosts.Any(pattern => Matches(host, pattern))
       || (options.AllowedHosts.Count > 0 && !options.AllowedHosts.Any(pattern => Matches(host, pattern))))
     {
-      return false;
+      return null;
     }
 
-    IPAddress[] addresses;
     if (IPAddress.TryParse(host, out var address))
     {
-      addresses = [address];
-    }
-    else
-    {
-      using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-      timeout.CancelAfter(ResolveTimeout);
-      try
-      {
-        addresses = await Dns.GetHostAddressesAsync(host, timeout.Token).ConfigureAwait(false);
-      }
-      catch (Exception e) when (e is SocketException || (e is OperationCanceledException && !cancellationToken.IsCancellationRequested))
-      {
-        return true;
-      }
+      return [address];
     }
 
-    return addresses.All(IsAllowedAddress);
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    timeout.CancelAfter(ResolveTimeout);
+    try
+    {
+      return await Dns.GetHostAddressesAsync(host, timeout.Token).ConfigureAwait(false);
+    }
+    catch (Exception e) when (e is SocketException || (e is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+    {
+      return [];
+    }
   }
 
   /// <summary>

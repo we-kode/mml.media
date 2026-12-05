@@ -32,8 +32,16 @@ public class LivestreamController(
   ILivestreamSecretProtector protector,
   ILivestreamSourceValidator validator,
   IAudioDevices audioDevices,
-  IEcgChannelClient ecgClient) : ControllerBase
+  IEcgChannelClient ecgClient,
+  ILivestreamReconciler reconciler) : ControllerBase
 {
+  /// <summary>
+  /// Tells clients, that the server plays livestreams with WebRTC and HLS and where. Servers before 4.1.0 answer with 404.
+  /// </summary>
+  /// <returns>The paths for playing livestreams.</returns>
+  [HttpGet("capabilities")]
+  public IActionResult Capabilities() => Ok(new { whep = LivestreamPaths.Whep, hls = LivestreamPaths.Hls });
+
   /// <summary>
   /// Loads a list of existing livestreams.
   /// </summary>
@@ -62,6 +70,7 @@ public class LivestreamController(
       await repository.Delete(id).ConfigureAwait(false);
     }
 
+    reconciler.Trigger();
     return Ok();
   }
 
@@ -165,6 +174,7 @@ public class LivestreamController(
         Username = Coalesce(secret.Username, current?.Username),
         Password = Coalesce(secret.Password, current?.Password),
         Token = Coalesce(secret.Token, current?.Token),
+        Query = Coalesce(secret.Query, current?.Query),
       });
     }
 
@@ -179,6 +189,7 @@ public class LivestreamController(
       Migrated = migrated,
       Groups = request.Groups,
     }, type.IsPull() ? storedSecret : null).ConfigureAwait(false);
+    reconciler.Trigger();
     return Ok();
   }
 
@@ -276,9 +287,9 @@ public class LivestreamController(
   public async Task<IActionResult> EcgChannels(
     [FromBody] EcgChannelsRequest request,
     [FromQuery] string? filter,
-    CancellationToken cancellationToken,
     [FromQuery] int skip = Application.Constants.List.Skip,
-    [FromQuery] int take = Application.Constants.List.Take)
+    [FromQuery] int take = Application.Constants.List.Take,
+    CancellationToken cancellationToken = default)
   {
     var url = request.Url.Trim();
     var error = await validator.Validate(LivestreamSourceType.WebRtcPull, new LivestreamSource { Url = url }, cancellationToken).ConfigureAwait(false);
@@ -309,6 +320,7 @@ public class LivestreamController(
     }
 
     await repository.SetEnabled(id, enabled).ConfigureAwait(false);
+    reconciler.Trigger();
     return Ok();
   }
 
@@ -352,10 +364,11 @@ public class LivestreamController(
       source.OnDemand = requested.OnDemand;
       source.Channel = type == LivestreamSourceType.EcgStream ? requested.Channel?.Trim() : null;
       source.HeaderName = string.IsNullOrWhiteSpace(requested.HeaderName) ? null : requested.HeaderName.Trim();
-      source.QueryName ??= string.IsNullOrWhiteSpace(requested.QueryName) ? null : requested.QueryName.Trim();
+      source.QueryName = string.IsNullOrWhiteSpace(requested.QueryName) ? null : requested.QueryName.Trim();
       secret.Username = Coalesce(secret.Username, split.Value.Secret.Username);
       secret.Password = Coalesce(secret.Password, split.Value.Secret.Password);
       secret.Token = Coalesce(secret.Token, split.Value.Secret.Token);
+      secret.Query = Coalesce(secret.Query, split.Value.Secret.Query);
     }
 
     return (type, source, secret, false);

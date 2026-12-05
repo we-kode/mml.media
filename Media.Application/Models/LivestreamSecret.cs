@@ -23,8 +23,13 @@ public class LivestreamSecret
   public string? Token { get; set; }
 
   /// <summary>
+  /// Query parameters of the source url, which contain credentials, e.g. token=…&amp;sig=…. They are appended to the url, when the source is connected.
+  /// </summary>
+  public string? Query { get; set; }
+
+  /// <summary>
   /// Whether no credential is set.
   /// </summary>
   [JsonIgnore]
-  public bool IsEmpty => string.IsNullOrEmpty(Username) && string.IsNullOrEmpty(Password) && string.IsNullOrEmpty(Token);
+  public bool IsEmpty => string.IsNullOrEmpty(Username) && string.IsNullOrEmpty(Password) && string.IsNullOrEmpty(Token) && string.IsNullOrEmpty(Query);
 }

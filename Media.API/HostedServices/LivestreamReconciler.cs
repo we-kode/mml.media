@@ -1,0 +1,269 @@
+using Media.API.Services;
+using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Services;
+using Media.Application.Extensions;
+using Media.Application.Models;
+using Media.Application.Models.Options;
+using Media.Application.Types;
+using Media.Infrastructure.Services;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Media.API.HostedServices;
+
+/// <summary>
+/// Creates, changes and removes the paths of MediaMTX according to the livestreams and queries their state every second.
+/// Credentials of sources are decrypted only to configure MediaMTX and are never stored outside the database. After a restart of MediaMTX
+/// the paths are created again at the next comparison.
+/// </summary>
+public class LivestreamReconciler(
+  ILivestreamRepository repository,
+  IMediaMtxClient client,
+  ILivestreamSecretProtector protector,
+  LivestreamSourceValidator validator,
+  MediaMtxOptions options,
+  ILogger<LivestreamReconciler> logger) : BackgroundService, ILivestreamReconciler
+{
+  private readonly SemaphoreSlim wakeUp = new(0);
+  private readonly ConcurrentDictionary<Guid, LivestreamStatus> statuses = new();
+  private readonly Dictionary<string, string> applied = [];
+  private readonly HashSet<Guid> failed = [];
+  private IList<LivestreamSettings> livestreams = [];
+  private DateTimeOffset nextReconcile = DateTimeOffset.MinValue;
+  private volatile bool triggered;
+  private bool reachable = true;
+
+  public void Trigger()
+  {
+    triggered = true;
+    wakeUp.Release();
+  }
+
+  public LivestreamStatus Status(Guid id) => statuses.GetValueOrDefault(id, new LivestreamStatus(LivestreamState.Offline, 0));
+
+  protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+  {
+    while (!stoppingToken.IsCancellationRequested)
+    {
+      var active = false;
+      try
+      {
+        var forced = triggered;
+        if (forced || DateTimeOffset.UtcNow >= nextReconcile)
+        {
+          triggered = false;
+          nextReconcile = DateTimeOffset.UtcNow.AddSeconds(options.ReconcileIntervalSeconds);
+          await Reconcile(forced, stoppingToken).ConfigureAwait(false);
+        }
+
+        // without started livestreams MediaMTX is not queried at all, it may even not be deployed
+        active = livestreams.Any(l => l.Enabled);
+        var paths = active ? await client.ListPaths(stoppingToken).ConfigureAwait(false) : [];
+        if (applied.Keys.Except(paths.Select(p => p.Name)).Any())
+        {
+          // MediaMTX lost configured paths, e.g. after a restart
+          applied.Clear();
+          triggered = true;
+        }
+
+        UpdateStatuses(paths);
+        if (!reachable && active)
+        {
+          reachable = true;
+          logger.LogInformation("MediaMTX is reachable again.");
+        }
+      }
+      catch (Exception e) when (e is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+      {
+        active = livestreams.Any(l => l.Enabled);
+        if (reachable && active)
+        {
+          reachable = false;
+          logger.LogWarning("MediaMTX is not reachable: {Error}. Livestreams are offline until it is reachable again.", e.GetType().Name);
+        }
+
+        applied.Clear();
+        nextReconcile = active ? DateTimeOffset.MinValue : nextReconcile;
+        UpdateStatuses([]);
+      }
+
+      var wait = active ? TimeSpan.FromSeconds(options.StatusIntervalSeconds) : TimeSpan.FromSeconds(options.ReconcileIntervalSeconds);
+      await wakeUp.WaitAsync(wait, stoppingToken).ConfigureAwait(false);
+    }
+  }
+
+  /// <summary>
+  /// Compares the livestreams with the paths of MediaMTX and applies the differences.
+  /// </summary>
+  /// <param name="forced">Compares even if no livestream is started, e.g. to remove the path of a stopped livestream.</param>
+  /// <param name="cancellationToken">Cancels the comparison.</param>
+  public async Task Reconcile(bool forced = true, CancellationToken cancellationToken = default)
+  {
+    livestreams = repository.LoadAll();
+    if (!forced && applied.Count == 0 && !livestreams.Any(l => l.Enabled))
+    {
+      failed.Clear();
+      return;
+    }
+
+    var configured = (await client.ListConfiguredPaths(cancellationToken).ConfigureAwait(false))
+      .Where(name => name.StartsWith(MediaMtxAuthorizer.PathPrefix, StringComparison.Ordinal))
+      .ToHashSet();
+    var desired = new HashSet<string>();
+    failed.Clear();
+    foreach (var livestream in livestreams.Where(l => l.Enabled))
+    {
+      var path = MediaMtxAuthorizer.PathOf(livestream.RecordId);
+      var configuration = await BuildPath(livestream, cancellationToken).ConfigureAwait(false);
+      if (configuration == null)
+      {
+        failed.Add(livestream.RecordId);
+        continue;
+      }
+
+      // only a hash of the configuration is kept, because it contains the decrypted credentials of the source
+      var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(configuration.ToJsonString())));
+      if (configured.Contains(path) && applied.GetValueOrDefault(path) == hash)
+      {
+        desired.Add(path);
+        continue;
+      }
+
+      try
+      {
+        await client.SetPath(path, configuration, cancellationToken).ConfigureAwait(false);
+        applied[path] = hash;
+        desired.Add(path);
+      }
+      catch (HttpRequestException e) when (e.StatusCode is { } status && (int)status is >= 400 and < 500)
+      {
+        // the path is removed below, so a stopped or changed source is never played with an old configuration
+        failed.Add(livestream.RecordId);
+        logger.LogWarning("MediaMTX rejected the source of livestream {Id} with {Status}.", livestream.RecordId, (int)status);
+      }
+    }
+
+    foreach (var path in configured.Where(path => !desired.Contains(path)))
+    {
+      await client.DeletePath(path, cancellationToken).ConfigureAwait(false);
+      applied.Remove(path);
+    }
+  }
+
+  /// <summary>
+  /// Builds the configuration of the path of a livestream. Hosts of pulled sources are checked again and, if possible, replaced by the checked address.
+  /// </summary>
+  /// <param name="livestream">The livestream.</param>
+  /// <param name="cancellationToken">Cancels the name resolution.</param>
+  /// <returns>The configuration or null, if the source can not be used.</returns>
+  internal async Task<JsonObject?> BuildPath(LivestreamSettings livestream, CancellationToken cancellationToken = default)
+  {
+    var type = livestream.SourceType;
+    if (!type.IsPull() || type == LivestreamSourceType.HttpPull)
+    {
+      return new JsonObject { ["source"] = "publisher" };
+    }
+
+    var secret = new LivestreamSecret();
+    var protectedSecret = livestream.HasSecret ? repository.LoadProtectedSecret(livestream.RecordId) : null;
+    if (protectedSecret != null)
+    {
+      if (protector.Unprotect(protectedSecret) is not { } decrypted)
+      {
+        logger.LogWarning("The credentials of livestream {Id} can not be decrypted. Enter them again.", livestream.RecordId);
+        return null;
+      }
+
+      secret = decrypted;
+    }
+
+    var url = type == LivestreamSourceType.EcgStream
+      ? $"{livestream.Source.Url?.TrimEnd('/')}/whep/{Uri.EscapeDataString(livestream.Source.Channel ?? string.Empty)}"
+      : livestream.Source.Url;
+    if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+    {
+      return null;
+    }
+
+    var tls = uri.Scheme is "https" or "rtsps";
+    var address = await validator.ResolveAllowed(uri.IdnHost, cancellationToken).ConfigureAwait(false);
+    if (address == null)
+    {
+      logger.LogWarning("The source of livestream {Id} is not reachable or not allowed.", livestream.RecordId);
+      return null;
+    }
+
+    var builder = new UriBuilder(uri);
+    if (!tls)
+    {
+      builder.Host = address.AddressFamily == AddressFamily.InterNetworkV6 ? $"[{address}]" : address.ToString();
+    }
+
+    var configuration = new JsonObject { ["sourceOnDemand"] = livestream.Source.OnDemand };
+    builder.Query = JoinQuery(builder.Query, secret.Query);
+    if (type == LivestreamSourceType.RtspSrtPull)
+    {
+      if (uri.Scheme == "srt")
+      {
+        builder.Query = JoinQuery(builder.Query, secret.Password == null ? null : $"passphrase={Uri.EscapeDataString(secret.Password)}");
+      }
+      else
+      {
+        builder.UserName = Uri.EscapeDataString(secret.Username ?? string.Empty);
+        builder.Password = Uri.EscapeDataString(secret.Password ?? string.Empty);
+        configuration["rtspTransport"] = "tcp";
+      }
+
+      if (livestream.Source.QueryName != null && secret.Token != null)
+      {
+        builder.Query = JoinQuery(builder.Query, $"{Uri.EscapeDataString(livestream.Source.QueryName)}={Uri.EscapeDataString(secret.Token)}");
+      }
+    }
+    else
+    {
+      builder.Scheme = tls ? "wheps" : "whep";
+      if (!string.IsNullOrEmpty(secret.Token))
+      {
+        configuration["whepBearerToken"] = secret.Token;
+      }
+    }
+
+    configuration["source"] = builder.Uri.AbsoluteUri;
+    return configuration;
+  }
+
+  private void UpdateStatuses(IList<MediaMtxPath> paths)
+  {
+    var byName = paths.ToDictionary(p => p.Name);
+    foreach (var livestream in livestreams)
+    {
+      var path = byName.GetValueOrDefault(MediaMtxAuthorizer.PathOf(livestream.RecordId));
+      var state = !livestream.Enabled ? LivestreamState.Stopped
+        : failed.Contains(livestream.RecordId) ? LivestreamState.Error
+        : path?.Ready == true ? LivestreamState.Online
+        : reachable && livestream.SourceType.IsPull() && livestream.Source.OnDemand ? LivestreamState.Standby
+        : LivestreamState.Offline;
+      statuses[livestream.RecordId] = new LivestreamStatus(state, path?.Readers ?? 0);
+    }
+
+    foreach (var removed in statuses.Keys.Except(livestreams.Select(l => l.RecordId)))
+    {
+      statuses.TryRemove(removed, out _);
+    }
+  }
+
+  private static string JoinQuery(string query, string? parameter) =>
+    string.IsNullOrEmpty(parameter) ? query.TrimStart('?') : string.Join('&', new[] { query.TrimStart('?'), parameter }.Where(p => p.Length > 0));
+}

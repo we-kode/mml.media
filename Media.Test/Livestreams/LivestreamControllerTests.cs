@@ -37,6 +37,7 @@ public class LivestreamControllerTests
   private readonly Mock<IAuthorizationClient> authClient = new();
   private readonly Mock<ILivestreamSourceValidator> validator = new();
   private readonly Mock<IEcgChannelClient> ecgClient = new();
+  private readonly Mock<ILivestreamReconciler> reconciler = new();
   private readonly LivestreamSecretProtector protector = new(new EphemeralDataProtectionProvider());
   private readonly LivestreamSettings settings;
   private LivestreamSettings? saved;
@@ -73,7 +74,7 @@ public class LivestreamControllerTests
       claims.Add(new Claim(Claims.Role, role));
     }
 
-    return new LivestreamController(repository.Object, authClient.Object, protector, validator.Object, Mock.Of<IAudioDevices>(), ecgClient.Object)
+    return new LivestreamController(repository.Object, authClient.Object, protector, validator.Object, Mock.Of<IAudioDevices>(), ecgClient.Object, reconciler.Object)
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) } },
     };
@@ -135,13 +136,12 @@ public class LivestreamControllerTests
 
     Assert.Equal(LivestreamSourceType.HttpPull, saved!.SourceType);
     Assert.Equal("https://radio.example/live?format=mp3", saved.Source.Url);
-    Assert.Equal("token", saved.Source.QueryName);
     Assert.True(saved.Source.OnDemand);
     Assert.True(saved.Migrated);
     Assert.True(saved.Enabled);
     Assert.DoesNotContain("pa$s", savedSecret);
     var secret = SavedSecret()!;
-    Assert.Equal(("radio", "pa$s", "abc"), (secret.Username, secret.Password, secret.Token));
+    Assert.Equal(("radio", "pa$s", "token=abc"), (secret.Username, secret.Password, secret.Query));
   }
 
   [Fact]
@@ -320,7 +320,7 @@ public class LivestreamControllerTests
     repository.Setup(r => r.LoadProtectedSecret(id)).Returns(protector.Protect(new LivestreamSecret { Token = "stored-token" }));
     ecgClient.Setup(c => c.List(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync((new EcgChannels(), null));
 
-    await Create().EcgChannels(new EcgChannelsRequest { Url = url, RecordId = id }, null, CancellationToken.None);
+    await Create().EcgChannels(new EcgChannelsRequest { Url = url, RecordId = id }, null, cancellationToken: CancellationToken.None);
 
     ecgClient.Verify(c => c.List(url, expectedKey, null, 0, Application.Constants.List.Take, It.IsAny<CancellationToken>()));
   }
@@ -330,7 +330,7 @@ public class LivestreamControllerTests
   {
     ecgClient.Setup(c => c.List(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync((null, LivestreamErrors.SourceUnauthorized));
 
-    var result = Assert.IsType<ObjectResult>(await Create().EcgChannels(new EcgChannelsRequest { Url = "http://ecg.example" }, null, CancellationToken.None));
+    var result = Assert.IsType<ObjectResult>(await Create().EcgChannels(new EcgChannelsRequest { Url = "http://ecg.example" }, null, cancellationToken: CancellationToken.None));
 
     Assert.Equal(StatusCodes.Status502BadGateway, result.StatusCode);
     Assert.Equal(LivestreamErrors.SourceUnauthorized, Code(result));

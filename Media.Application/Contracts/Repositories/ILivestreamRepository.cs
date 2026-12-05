@@ -71,6 +71,19 @@ public interface ILivestreamRepository
   LivestreamSettings Load(Guid id);
 
   /// <summary>
+  /// Loads the settings of all livestreams.
+  /// </summary>
+  /// <returns>The settings of all livestreams.</returns>
+  IList<LivestreamSettings> LoadAll();
+
+  /// <summary>
+  /// Loads the salted hash of the credentials for sending to one livestream.
+  /// </summary>
+  /// <param name="id">Id of the livestream.</param>
+  /// <returns>The hash or null, if the livestream does not exist or has no credentials for sending.</returns>
+  string? LoadPushSecretHash(Guid id);
+
+  /// <summary>
   /// Loads the encrypted credentials of the source of one livestream.
   /// </summary>
   /// <param name="id">Id of the livestream.</param>
