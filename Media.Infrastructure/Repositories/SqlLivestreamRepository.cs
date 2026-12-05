@@ -99,12 +99,13 @@ public class SqlLivestreamRepository(Func<ApplicationDBContext> contextFactory, 
     }
 
     var count = query.Count();
-    var items = query
+    var page = query
       .OrderBy(elem => elem.Title)
       .Skip(skip)
-      .Take(take)
-      .Select(elem => new Livestream { RecordId = elem.RecordId, Title = elem.Title, Groups = elem.Groups.Select(g => new Group(g.GroupId, g.Name, g.IsDefault)).ToList() })
-      .ToList();
+      .Take(take);
+    var items = filterByGroups
+      ? page.Select(elem => new Livestream { RecordId = elem.RecordId, Title = elem.Title }).ToList()
+      : page.Select(elem => new Livestream { RecordId = elem.RecordId, Title = elem.Title, Groups = elem.Groups.Select(g => new Group(g.GroupId, g.Name, g.IsDefault)).ToList() }).ToList();
 
     return new Livestreams
     {

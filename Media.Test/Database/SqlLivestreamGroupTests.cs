@@ -74,6 +74,27 @@ public sealed class SqlLivestreamGroupTests : IAsyncLifetime
   }
 
   [Fact]
+  public void List_ForClientsHidesTheGroups()
+  {
+    RequireDatabase();
+
+    var stream = Assert.Single(repository.List(null, true, [group], 0, 10).Items);
+
+    Assert.Equal("Radio", stream.Title);
+    Assert.Empty(stream.Groups);
+  }
+
+  [Fact]
+  public void List_ForAdminsContainsTheGroups()
+  {
+    RequireDatabase();
+
+    var stream = Assert.Single(repository.List(null, false, [], 0, 10).Items);
+
+    Assert.Equal("Group", Assert.Single(stream.Groups).Name);
+  }
+
+  [Fact]
   public async Task InGroups_ReturnsTheStreamsInTheGroups()
   {
     RequireDatabase();

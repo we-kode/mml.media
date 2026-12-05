@@ -85,21 +85,36 @@ public class LivestreamController(ILivestreamRepository repository, IAuthorizati
 
 
   /// <summary>
-  /// Loads one existing livestream.
+  /// Loads one existing livestream. Admins receive the full <see cref="LivestreamSettings"/>, clients only the public <see cref="Livestream"/> fields of a livestream in one of their groups.
   /// </summary>
   /// <param name="id">id of the livestream to be loaded.</param>
-  /// <returns><see cref="Record"/> of given id</returns>
+  /// <returns><see cref="LivestreamSettings"/> for admins, <see cref="Livestream"/> for clients.</returns>
   /// <response code="404">If livestream does not exist.</response>
+  /// <response code="403">If livestream is not in group of client.</response>
   [HttpGet("{id:Guid}")]
+  [ProducesResponseType<LivestreamSettings>(StatusCodes.Status200OK)]
+  [ProducesResponseType(StatusCodes.Status403Forbidden)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  public ActionResult<LivestreamSettings> Get(Guid id)
+  public async Task<IActionResult> Get(Guid id)
   {
     if (!repository.Exists(id))
     {
       return NotFound();
     }
 
-    return repository.Load(id);
+    var settings = repository.Load(id);
+    if (HttpContext.IsAdmin())
+    {
+      return Ok(settings);
+    }
+
+    var clientGroups = await HttpContext.ClientGroups(authClient);
+    if (!repository.IsInGroup(id, clientGroups))
+    {
+      return Forbid();
+    }
+
+    return Ok(new Livestream { RecordId = settings.RecordId, Title = settings.Title });
   }
 
   /// <summary>

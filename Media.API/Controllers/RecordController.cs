@@ -50,7 +50,9 @@ public class RecordController(
   {
     var isAdmin = HttpContext.IsAdmin();
     var clientGroups = await HttpContext.ClientGroups(authClient);
-    return recordRepository.List(filter, tagFilter.Map(), !isAdmin, clientGroups, skip, take);
+    var records = recordRepository.List(filter, tagFilter.Map(), !isAdmin, clientGroups, skip, take);
+    HideGroups(records.Items);
+    return records;
   }
 
   /// <summary>
@@ -188,7 +190,9 @@ public class RecordController(
       return Forbid();
     }
 
-    return recordRepository.GetRecord(id);
+    var record = recordRepository.GetRecord(id);
+    HideGroups([record]);
+    return record;
   }
 
   /// <summary>
@@ -226,7 +230,22 @@ public class RecordController(
   public async Task<ActionResult<List<Record>>> Check([FromBody] List<string> checksums)
   {
     var clientGroups = await HttpContext.ClientGroups(authClient);
-    return recordRepository.GetRecords(checksums, clientGroups);
+    var records = recordRepository.GetRecords(checksums, clientGroups);
+    HideGroups(records);
+    return records;
+  }
+
+  private void HideGroups(IEnumerable<Record> records)
+  {
+    if (HttpContext.IsAdmin())
+    {
+      return;
+    }
+
+    foreach (var record in records)
+    {
+      record.Groups = [];
+    }
   }
 
   /// <summary>

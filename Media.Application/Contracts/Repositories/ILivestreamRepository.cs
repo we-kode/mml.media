@@ -55,7 +55,7 @@ public interface ILivestreamRepository
   /// Loads list of livestreams.
   /// </summary>
   /// <param name="filter">Streams will be filtered by given filter.</param>
-  /// <param name="filterByGroups">True if records will be filtered by groups.</param>
+  /// <param name="filterByGroups">True if the streams will be filtered by groups and returned without their groups.</param>
   /// <param name="clientGroups">List of groups for which the stream will be loaded.</param>
   /// <param name="skip">Elements to be skipped. default <see cref="List.Skip"/></param>
   /// <param name="take">Elements to be loaded in one chunk. Default <see cref="List.Take"/></param>
