@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Media.Application.Types;
+using System;
 using System.Collections.Generic;
 
 namespace Media.Application.Models;
@@ -14,6 +15,11 @@ public class Livestream
   /// Name to be displayed.
   /// </summary>
   public string Title { get; set; } = string.Empty;
+
+  /// <summary>
+  /// Whether the livestream sends audio only or video with audio.
+  /// </summary>
+  public LivestreamKind Kind { get; set; }
 
   /// <summary>
   /// List of groups the livestream is assigned to.

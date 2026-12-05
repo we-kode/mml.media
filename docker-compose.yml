@@ -15,6 +15,7 @@ services:
       INSTANCE: ${INSTANCE}
       FEDERATION_KEY_SECRET: ${FEDERATION_KEY_SECRET:-}
       FEDERATION_KEY_SECRET_FILE: /run/secrets/federation_key_secret
+      LIVESTREAM_KEY_SECRET_FILE: /run/secrets/livestream_key_secret
     volumes:
       - ${VOL_CERTS}:/etc/ssl/certs:ro,z
       - ${VOL_RECORDS}:/records:Z
@@ -22,6 +23,8 @@ services:
       - ${MEDIA_SECRETS_PATH:-./secrets}:/secrets
       # optional secret file, /dev/null if not configured
       - ${FEDERATION_KEY_SECRET_FILE:-/dev/null}:/run/secrets/federation_key_secret:ro
+      # required secret file of the livestream credentials, the service does not start with /dev/null
+      - ${LIVESTREAM_KEY_SECRET_FILE:-/dev/null}:/run/secrets/livestream_key_secret:ro
       - /etc/localtime:/etc/localtime:ro
     networks:
       - wekode.mml

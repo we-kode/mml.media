@@ -38,6 +38,12 @@
     "MaxRecordsPerLink": 200,
     "StylingPath": "/configs/styling.json"
   },
+  "Livestreams": {
+    "KeysPath": "/secrets/livestreams",
+    "DeniedHosts": [ "localhost", "*.localhost", "wekode.mml.*" ],
+    "AllowedHosts": [],
+    "DenyOwnNetworks": true
+  },
   "Federation": {
     "PublicUrl": "",
     "AllowPrivateNetworks": false,

@@ -70,17 +70,31 @@ public interface ILivestreamRepository
   /// <returns><see cref="LivestreamSettings"/></returns>
   LivestreamSettings Load(Guid id);
 
-
   /// <summary>
-  /// Loads the livestream and streams it.
+  /// Loads the encrypted credentials of the source of one livestream.
   /// </summary>
-  /// <param name="id">Id of the livestream to be loaded.</param>
-  /// <returns>Stream of the Livestream endpoint</returns>
-  string Stream(Guid id);
+  /// <param name="id">Id of the livestream.</param>
+  /// <returns>The encrypted credentials or null, if none are stored.</returns>
+  string? LoadProtectedSecret(Guid id);
 
   /// <summary>
-  /// Updates or creates a stream entry.
+  /// Updates or creates a stream entry. The credentials for sending are removed, if the source type does not receive from encoders.
   /// </summary>
   /// <param name="value">Settings to be stored.</param>
-  Task Update(LivestreamSettings value);
+  /// <param name="protectedSecret">Encrypted credentials of the source or null to remove them.</param>
+  Task Update(LivestreamSettings value, string? protectedSecret);
+
+  /// <summary>
+  /// Starts or stops a livestream.
+  /// </summary>
+  /// <param name="id">Id of the livestream.</param>
+  /// <param name="enabled">True to start, false to stop the livestream.</param>
+  Task SetEnabled(Guid id, bool enabled);
+
+  /// <summary>
+  /// Stores or removes the credentials for sending to a livestream.
+  /// </summary>
+  /// <param name="id">Id of the livestream.</param>
+  /// <param name="hash">Salted hash of the credentials or null to remove them.</param>
+  Task SetPushSecretHash(Guid id, string? hash);
 }

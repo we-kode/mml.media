@@ -21,9 +21,11 @@ using Media.Infrastructure.Services;
 using Messages.Events;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -51,6 +53,12 @@ public class Startup(IConfiguration configuration)
 
   private readonly FederationOptions federationOptions = (configuration.GetSection("Federation").Get<FederationOptions>() ?? new FederationOptions())
     .UseIssuerAsDefault(configuration["OpenId:Issuer"]);
+
+  private readonly LivestreamOptions livestreamOptions = configuration.GetSection(LivestreamOptions.Section).Get<LivestreamOptions>() ?? new LivestreamOptions();
+
+  private LivestreamSourceValidator? livestreamSourceValidator;
+
+  private LivestreamSourceValidator LivestreamSourceValidator => livestreamSourceValidator ??= new LivestreamSourceValidator(livestreamOptions);
 
   // This method gets called by the runtime. Use this method to add services to the container.
   public void ConfigureServices(IServiceCollection services)
@@ -81,6 +89,24 @@ public class Startup(IConfiguration configuration)
     services.AddSingleton<IShareLinkRevocationQueue>(sp => sp.GetRequiredService<ShareLinkRevocationQueue>());
     services.AddHostedService(sp => sp.GetRequiredService<ShareLinkRevocationQueue>());
     ConfigureFederationServices(services);
+    ConfigureLivestreamServices(services);
+  }
+
+  private void ConfigureLivestreamServices(IServiceCollection services)
+  {
+    var keyEncryptor = new LivestreamKeyEncryptor(SecretReader.Read(LivestreamKeyEncryptor.SecretEnv));
+    services.AddSingleton(keyEncryptor);
+    services.AddDataProtection()
+      .SetApplicationName("mml.media")
+      .PersistKeysToFileSystem(new DirectoryInfo(livestreamOptions.KeysPath))
+      .AddKeyManagementOptions(options => options.XmlEncryptor = keyEncryptor);
+    services
+      .AddHttpClient<IEcgChannelClient, EcgChannelClient>(c =>
+      {
+        c.Timeout = TimeSpan.FromSeconds(10);
+        c.MaxResponseContentBufferSize = 256 * 1024;
+      })
+      .ConfigurePrimaryHttpMessageHandler(_ => EcgChannelClient.CreateHandler(LivestreamSourceValidator));
   }
 
   private void ConfigureFederationServices(IServiceCollection services)
@@ -342,6 +368,9 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<SqlRecordsRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlGroupRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlLivestreamRepository>().AsImplementedInterfaces();
+    cBuilder.RegisterInstance(LivestreamSourceValidator).AsImplementedInterfaces();
+    cBuilder.RegisterType<LivestreamSecretProtector>().AsImplementedInterfaces().SingleInstance();
+    cBuilder.Register(c => new AudioDevices(c.Resolve<IMemoryCache>())).AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<SqlNotificationRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlShareRuleRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlShareQueryRepository>().AsImplementedInterfaces();

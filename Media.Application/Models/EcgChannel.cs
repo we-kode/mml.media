@@ -1,0 +1,10 @@
+namespace Media.Application.Models;
+
+/// <summary>
+/// Public information of a channel of an ecg stream instance.
+/// </summary>
+/// <param name="Id">Id of the channel.</param>
+/// <param name="Name">Name of the channel.</param>
+/// <param name="Language">Language of the channel.</param>
+/// <param name="Live">Whether the channel sends at the moment.</param>
+public record EcgChannel(string Id, string Name, string? Language, bool Live);

@@ -780,18 +780,39 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("text")
                         .HasColumnName("cover");
 
-                    b.Property<int>("ProviderType")
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<int>("Kind")
                         .HasColumnType("integer")
-                        .HasColumnName("provider_type");
+                        .HasColumnName("kind");
+
+                    b.Property<bool>("Migrated")
+                        .HasColumnType("boolean")
+                        .HasColumnName("migrated");
+
+                    b.Property<string>("ProtectedSecret")
+                        .HasColumnType("text")
+                        .HasColumnName("protected_secret");
+
+                    b.Property<string>("PushSecretHash")
+                        .HasColumnType("text")
+                        .HasColumnName("push_secret_hash");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("source");
+
+                    b.Property<int>("SourceType")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_type");
 
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("title");
-
-                    b.Property<string>("Url")
-                        .HasColumnType("text")
-                        .HasColumnName("url");
 
                     b.HasKey("RecordId")
                         .HasName("pk_livestreams");
