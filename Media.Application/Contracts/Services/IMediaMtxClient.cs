@@ -39,4 +39,12 @@ public interface IMediaMtxClient
   /// <param name="name">Name of the path.</param>
   /// <param name="cancellationToken">Cancels the request.</param>
   Task DeletePath(string name, CancellationToken cancellationToken = default);
+
+  /// <summary>
+  /// Disconnects a listener. A session, which already ended, is ignored.
+  /// </summary>
+  /// <param name="type">Type of the session, <see cref="MediaMtxReader.WebRtc"/> or <see cref="MediaMtxReader.Hls"/>.</param>
+  /// <param name="id">Id of the session.</param>
+  /// <param name="cancellationToken">Cancels the request.</param>
+  Task Kick(string type, string id, CancellationToken cancellationToken = default);
 }

@@ -1,5 +1,6 @@
 using Media.Application.Contracts.Services;
 using Media.Application.Models;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -22,7 +23,7 @@ public class MediaMtxClient(HttpClient client) : IMediaMtxClient
     [.. (await ListPages("v3/paths/list", cancellationToken).ConfigureAwait(false)).Select(item => new MediaMtxPath(
       (string?)item["name"] ?? string.Empty,
       (bool?)item["available"] ?? (bool?)item["ready"] ?? false,
-      (int?)item["readerCount"] ?? (item["readers"] as JsonArray)?.Count ?? 0))];
+      [.. (item["readers"] as JsonArray ?? []).OfType<JsonNode>().Select(reader => new MediaMtxReader((string?)reader["type"] ?? string.Empty, (string?)reader["id"] ?? string.Empty))]))];
 
   public async Task<IList<string>> ListConfiguredPaths(CancellationToken cancellationToken = default) =>
     [.. (await ListPages("v3/config/paths/list", cancellationToken).ConfigureAwait(false)).Select(item => (string?)item["name"] ?? string.Empty)];
@@ -46,6 +47,21 @@ public class MediaMtxClient(HttpClient client) : IMediaMtxClient
     if (response.StatusCode != HttpStatusCode.NotFound)
     {
       EnsureSuccess(response, "delete");
+    }
+  }
+
+  public async Task Kick(string type, string id, CancellationToken cancellationToken = default)
+  {
+    var sessions = type switch
+    {
+      MediaMtxReader.WebRtc => "webrtcsessions",
+      MediaMtxReader.Hls => "hlssessions",
+      _ => throw new ArgumentException($"Sessions of type {type} can not be kicked.", nameof(type)),
+    };
+    using var response = await client.PostAsync($"v3/{sessions}/kick/{Uri.EscapeDataString(id)}", null, cancellationToken).ConfigureAwait(false);
+    if (response.StatusCode != HttpStatusCode.NotFound)
+    {
+      EnsureSuccess(response, "kick");
     }
   }
 

@@ -11,7 +11,7 @@ public enum LivestreamState
   Stopped = 0,
 
   /// <summary>
-  /// Started, but the source sends nothing.
+  /// Started, but the source sends nothing for a while.
   /// </summary>
   Offline = 1,
 
@@ -29,4 +29,14 @@ public enum LivestreamState
   /// The source can not be used, e.g. because its credentials can not be decrypted or its address is not allowed.
   /// </summary>
   Error = 4,
+
+  /// <summary>
+  /// Started recently and the source did not send yet.
+  /// </summary>
+  Connecting = 5,
+
+  /// <summary>
+  /// The source sent and stopped a short time ago, it often comes back.
+  /// </summary>
+  SourceLost = 6,
 }

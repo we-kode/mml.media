@@ -191,6 +191,18 @@ public class StatisticsController(
     Evaluate(from, to, yearly, repository.Timeline);
 
   /// <summary>
+  /// Returns the usage of the livestreams in the period: listeners at the same time, share of HLS, listening sessions and availability.
+  /// </summary>
+  /// <param name="from">First day of the period.</param>
+  /// <param name="to">Last day of the period.</param>
+  /// <param name="yearly">Whether the whole years of the period are evaluated.</param>
+  /// <response code="400">If the period is invalid or too long.</response>
+  [HttpGet("livestreams")]
+  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  public ActionResult<IList<StatisticsLivestreamUsage>> Livestreams([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] bool yearly = false) =>
+    Evaluate(from, to, yearly, repository.Livestreams);
+
+  /// <summary>
   /// Returns the records which were not played in the period, newest first.
   /// </summary>
   /// <param name="from">First day of the period.</param>

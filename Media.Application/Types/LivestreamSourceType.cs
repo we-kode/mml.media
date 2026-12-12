@@ -21,9 +21,9 @@ public enum LivestreamSourceType
   VirtualInput = 2,
 
   /// <summary>
-  /// Channel of an ecg stream instance, which is pulled with WHEP.
+  /// Channel of a channel server, which lists its channels at <c>GET /api/v1/channels</c> and sends each of them with WHEP at <c>/whep/{channel}</c>.
   /// </summary>
-  EcgStream = 3,
+  ChannelServer = 3,
 
   /// <summary>
   /// WebRTC source, which is pulled with WHEP.

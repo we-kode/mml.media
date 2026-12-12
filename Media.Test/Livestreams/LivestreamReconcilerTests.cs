@@ -32,6 +32,9 @@ public class LivestreamReconcilerTests
   private readonly List<string> configured = [];
   private readonly Dictionary<string, JsonObject> set = [];
   private readonly List<string> deleted = [];
+  private readonly Mock<ILivestreamNotifier> notifier = new();
+  private readonly LivestreamSessions sessions = new(new MediaMtxOptions());
+  private static readonly DateTimeOffset Now = new(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
 
   public LivestreamReconcilerTests()
   {
@@ -52,7 +55,12 @@ public class LivestreamReconcilerTests
     protector,
     new LivestreamSourceValidator(options, () => [(IPAddress.Parse("172.18.0.5"), 16)]),
     new MediaMtxOptions(),
+    notifier.Object,
+    sessions,
     NullLogger<LivestreamReconciler>.Instance);
+
+  private static MediaMtxPath Path(LivestreamSettings livestream, bool ready, params MediaMtxReader[] readers) =>
+    new(LivestreamPaths.Live(livestream.RecordId), ready, readers);
 
   private LivestreamSettings Add(LivestreamSourceType type, string? url = null, LivestreamSecret? secret = null, bool enabled = true, string? channel = null)
   {
@@ -87,9 +95,9 @@ public class LivestreamReconcilerTests
   }
 
   [Fact]
-  public async Task BuildPath_EcgStream_UsesWhepWithApiKeyAndCheckedAddress()
+  public async Task BuildPath_ChannelServer_UsesWhepWithApiKeyAndCheckedAddress()
   {
-    var configuration = (await Build(Add(LivestreamSourceType.EcgStream, "http://10.0.0.8:3000/", new LivestreamSecret { Token = "key" }, channel: "de")))!;
+    var configuration = (await Build(Add(LivestreamSourceType.ChannelServer, "http://10.0.0.8:3000/", new LivestreamSecret { Token = "key" }, channel: "de")))!;
 
     Assert.Equal("whep://10.0.0.8:3000/whep/de", (string?)configuration["source"]);
     Assert.Equal("key", (string?)configuration["whepBearerToken"]);
@@ -241,19 +249,93 @@ public class LivestreamReconcilerTests
     standby.Source.OnDemand = true;
     var stopped = Add(LivestreamSourceType.WebRtcPush, enabled: false);
     var error = Add(LivestreamSourceType.WebRtcPull, "http://127.0.0.1/whep");
-    client.Setup(c => c.ListPaths(It.IsAny<CancellationToken>())).ReturnsAsync([new MediaMtxPath(LivestreamPaths.Live(online.RecordId), true, 3)]);
+    var publisherError = Add(LivestreamSourceType.LocalInput);
+    client.Setup(c => c.ListPaths(It.IsAny<CancellationToken>())).ReturnsAsync(
+      [Path(online, true, new(MediaMtxReader.WebRtc, "a"), new(MediaMtxReader.Hls, "b"), new("rtspSession", "c"))]);
     var reconciler = Create();
+    reconciler.SetPublisherFailed(publisherError.RecordId, true);
     using var stop = new CancellationTokenSource();
 
     await reconciler.StartAsync(stop.Token);
     await Task.Delay(300, TestContext.Current.CancellationToken);
     await reconciler.StopAsync(CancellationToken.None);
 
-    Assert.Equal(new LivestreamStatus(LivestreamState.Online, 3), reconciler.Status(online.RecordId));
-    Assert.Equal(LivestreamState.Offline, reconciler.Status(offline.RecordId).State);
+    Assert.Equal(new LivestreamStatus(LivestreamState.Online, 2, 1), reconciler.Status(online.RecordId));
+    Assert.Equal(LivestreamState.Connecting, reconciler.Status(offline.RecordId).State);
     Assert.Equal(LivestreamState.Standby, reconciler.Status(standby.RecordId).State);
     Assert.Equal(LivestreamState.Stopped, reconciler.Status(stopped.RecordId).State);
     Assert.Equal(LivestreamState.Error, reconciler.Status(error.RecordId).State);
+    Assert.Equal(LivestreamState.Error, reconciler.Status(publisherError.RecordId).State);
+  }
+
+  [Fact]
+  public async Task Status_ConnectingAndLostSources_BecomeOfflineAfterTheGrace()
+  {
+    var livestream = Add(LivestreamSourceType.WebRtcPush);
+    var reconciler = Create();
+    await reconciler.Reconcile(cancellationToken: TestContext.Current.CancellationToken);
+    var states = new List<LivestreamState>();
+    void Update(bool ready, TimeSpan after)
+    {
+      reconciler.UpdateStatuses(ready ? [Path(livestream, true)] : [], Now + after);
+      states.Add(reconciler.Status(livestream.RecordId).State);
+    }
+
+    Update(false, TimeSpan.Zero);
+    Update(false, LivestreamReconciler.StateGrace);
+    Update(true, TimeSpan.FromMinutes(1));
+    Update(false, TimeSpan.FromMinutes(2));
+    Update(false, TimeSpan.FromMinutes(2) + LivestreamReconciler.StateGrace);
+    Update(true, TimeSpan.FromMinutes(3));
+
+    Assert.Equal([LivestreamState.Connecting, LivestreamState.Offline, LivestreamState.Online, LivestreamState.SourceLost, LivestreamState.Offline, LivestreamState.Online], states);
+  }
+
+  [Fact]
+  public async Task Status_Changes_AreSentOnlyWhenTheyChange()
+  {
+    var group = Guid.NewGuid();
+    var livestream = Add(LivestreamSourceType.WebRtcPush);
+    livestream.Groups.Add(new Group(group, "group", false));
+    var reconciler = Create();
+    await reconciler.Reconcile(cancellationToken: TestContext.Current.CancellationToken);
+
+    reconciler.UpdateStatuses([Path(livestream, true)], Now);
+    reconciler.UpdateStatuses([Path(livestream, true)], Now.AddSeconds(1));
+    reconciler.UpdateStatuses([Path(livestream, true, new MediaMtxReader(MediaMtxReader.WebRtc, "a"))], Now.AddSeconds(2));
+
+    notifier.Verify(n => n.StatusChanged(livestream.RecordId, It.Is<IEnumerable<Guid>>(g => g.Single() == group), null,
+      new LivestreamStatus(LivestreamState.Online, 0, 0)), Times.Once);
+    notifier.Verify(n => n.StatusChanged(livestream.RecordId, It.IsAny<IEnumerable<Guid>>(), new LivestreamStatus(LivestreamState.Online, 0, 0),
+      new LivestreamStatus(LivestreamState.Online, 1, 0)), Times.Once);
+    notifier.VerifyNoOtherCalls();
+  }
+
+  [Fact]
+  public async Task Sessions_OfClientsWithoutRights_AreKicked()
+  {
+    var group = Guid.NewGuid();
+    var livestream = Add(LivestreamSourceType.WebRtcPush);
+    livestream.Groups.Add(new Group(group, "group", false));
+    var start = DateTimeOffset.UtcNow;
+    sessions.Connect("connection", "client", false, [group], start);
+    Assert.True(sessions.TryAdd("allowed", "webrtc", livestream.RecordId, "client", false, [group], start));
+    Assert.True(sessions.TryAdd("revoked", "hls", livestream.RecordId, "other", false, [group], start));
+    sessions.Connect("connection2", "other", false, [group], start);
+    sessions.SetGroups("other", []);
+    client.Setup(c => c.ListPaths(It.IsAny<CancellationToken>())).ReturnsAsync(
+      [Path(livestream, true, new(MediaMtxReader.WebRtc, "allowed"), new(MediaMtxReader.Hls, "revoked"))]);
+    var kicked = new List<string>();
+    client.Setup(c => c.Kick(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .Callback<string, string, CancellationToken>((type, id, _) => kicked.Add($"{type}:{id}"))
+      .Returns(Task.CompletedTask);
+    var reconciler = Create();
+
+    await reconciler.StartAsync(CancellationToken.None);
+    await Task.Delay(300, TestContext.Current.CancellationToken);
+    await reconciler.StopAsync(CancellationToken.None);
+
+    Assert.Equal([$"{MediaMtxReader.Hls}:revoked"], kicked);
   }
 
   [Fact]

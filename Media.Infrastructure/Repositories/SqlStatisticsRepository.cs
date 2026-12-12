@@ -117,6 +117,44 @@ public class SqlStatisticsRepository(Func<ApplicationDBContext> contextFactory) 
     await context.SaveChangesAsync().ConfigureAwait(false);
   }
 
+  public async Task AddLivestreamUsage(IList<LivestreamHourCounts> hours, IList<LivestreamDayClients> days)
+  {
+    using var context = contextFactory();
+    var rows = hours.ToDictionary(c => (DateTime.SpecifyKind(c.HourUtc, DateTimeKind.Utc), c.LivestreamId), c => new StatsLivestreamHourly
+    {
+      HourUtc = DateTime.SpecifyKind(c.HourUtc, DateTimeKind.Utc),
+      LivestreamId = c.LivestreamId,
+      EnabledMinutes = c.EnabledMinutes,
+      OnlineMinutes = c.OnlineMinutes,
+      ListenerMinutes = c.ListenerMinutes,
+      FallbackMinutes = c.FallbackMinutes,
+      PeakListeners = c.PeakListeners,
+      Clients = c.Clients,
+    });
+    var hourKeys = rows.Keys.Select(k => k.Item1).Distinct().ToList();
+    var ids = rows.Keys.Select(k => k.LivestreamId).Distinct().ToList();
+    AddTo(context.StatsLivestreamHourly, rows, await context.StatsLivestreamHourly
+      .Where(s => hourKeys.Contains(s.HourUtc) && ids.Contains(s.LivestreamId))
+      .ToDictionaryAsync(s => (s.HourUtc, s.LivestreamId))
+      .ConfigureAwait(false), (row, added) =>
+      {
+        row.EnabledMinutes += added.EnabledMinutes;
+        row.OnlineMinutes += added.OnlineMinutes;
+        row.ListenerMinutes += added.ListenerMinutes;
+        row.FallbackMinutes += added.FallbackMinutes;
+        row.PeakListeners = Math.Max(row.PeakListeners, added.PeakListeners);
+        row.Clients = Math.Max(row.Clients, added.Clients);
+      });
+    var dayRows = days.ToDictionary(d => (d.Day, d.LivestreamId), d => new StatsLivestreamDaily { Day = d.Day, LivestreamId = d.LivestreamId, Clients = d.Clients });
+    var dayKeys = dayRows.Keys.Select(k => k.Day).Distinct().ToList();
+    var dayIds = dayRows.Keys.Select(k => k.LivestreamId).Distinct().ToList();
+    AddTo(context.StatsLivestreamDaily, dayRows, await context.StatsLivestreamDaily
+      .Where(s => dayKeys.Contains(s.Day) && dayIds.Contains(s.LivestreamId))
+      .ToDictionaryAsync(s => (s.Day, s.LivestreamId))
+      .ConfigureAwait(false), (row, added) => row.Clients = Math.Max(row.Clients, added.Clients));
+    await context.SaveChangesAsync().ConfigureAwait(false);
+  }
+
   public async Task<int> Rollup(int lastYear)
   {
     using var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
@@ -147,12 +185,26 @@ public class SqlStatisticsRepository(Func<ApplicationDBContext> contextFactory) 
         Skips = (int)c.Skips,
         ListenedSeconds = c.Seconds,
       }));
-      context.StatsLivestreamYearly.AddRange(DailyLivestreamCounts(context, from, to).Select(c => new StatsLivestreamYearly
+      var plays = DailyLivestreamCounts(context, from, to).ToDictionary(c => c.Id);
+      var usage = DailyLivestreamUsage(context, from, to).ToDictionary(c => c.Id);
+      context.StatsLivestreamYearly.AddRange(plays.Keys.Union(usage.Keys).Select(id =>
       {
-        Year = year,
-        LivestreamId = c.Id,
-        Starts = (int)c.Plays,
-        ListenedSeconds = c.Seconds,
+        var played = plays.GetValueOrDefault(id);
+        var used = usage.GetValueOrDefault(id);
+        return new StatsLivestreamYearly
+        {
+          Year = year,
+          LivestreamId = id,
+          Starts = (int)(played?.Plays ?? 0),
+          ListenedSeconds = played?.Seconds ?? 0,
+          EnabledMinutes = (int)(used?.EnabledMinutes ?? 0),
+          OnlineMinutes = (int)(used?.OnlineMinutes ?? 0),
+          ListenerMinutes = used?.ListenerMinutes ?? 0,
+          FallbackMinutes = used?.FallbackMinutes ?? 0,
+          PeakListeners = used?.PeakListeners ?? 0,
+          EnabledDays = (int)(used?.EnabledDays ?? 0),
+          ClientDays = used?.ClientDays ?? 0,
+        };
       }));
       context.StatsHeatmapYearly.AddRange(HourCells(context, from, to).Select(c => { c.Year = year; return c; }));
       context.StatsMonthYearly.AddRange(MonthCells(context, from, to));
@@ -187,6 +239,7 @@ public class SqlStatisticsRepository(Func<ApplicationDBContext> contextFactory) 
       await context.StatsLivestreamDaily.Where(s => s.Day < dayCutoff).ExecuteDeleteAsync().ConfigureAwait(false);
       await context.StatsDaily.Where(s => s.Day < dayCutoff).ExecuteDeleteAsync().ConfigureAwait(false);
       await context.StatsHourly.Where(s => s.HourUtc < hourCutoff).ExecuteDeleteAsync().ConfigureAwait(false);
+      await context.StatsLivestreamHourly.Where(s => s.HourUtc < hourCutoff).ExecuteDeleteAsync().ConfigureAwait(false);
     }
 
     await context.StatsRecordYearly.Where(s => s.Year < firstYear).ExecuteDeleteAsync().ConfigureAwait(false);

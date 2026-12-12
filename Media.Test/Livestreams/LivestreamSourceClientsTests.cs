@@ -58,16 +58,16 @@ public sealed class LivestreamSourceClientsTests : IDisposable
   }
 
   [Fact]
-  public async Task EcgChannels_LoadsAChunkOfFilteredChannelsWithBearerApiKey()
+  public async Task Channels_LoadsAChunkOfFilteredChannelsWithBearerApiKey()
   {
     var handler = new StubHandler(_ => Response(HttpStatusCode.OK, """{"totalCount":250,"items":[{"id":"de","name":"Deutsch","language":"de","live":true}]}"""));
 
-    var (channels, error) = await new EcgChannelClient(new HttpClient(handler)).List("https://ecg.example/base/", "key", "Deutsch & more", 100, 50, TestContext.Current.CancellationToken);
+    var (channels, error) = await new ChannelServerClient(new HttpClient(handler)).List("https://channels.example/base/", "key", "Deutsch & more", 100, 50, TestContext.Current.CancellationToken);
 
     Assert.Null(error);
     Assert.Equal(250, channels!.TotalCount);
     Assert.Equal("Deutsch", Assert.Single(channels.Items).Name);
-    Assert.Equal("https://ecg.example/base/api/v1/channels?filter=Deutsch%20%26%20more&skip=100&take=50", handler.Request!.RequestUri!.AbsoluteUri);
+    Assert.Equal("https://channels.example/base/api/v1/channels?filter=Deutsch%20%26%20more&skip=100&take=50", handler.Request!.RequestUri!.AbsoluteUri);
     Assert.Equal("Bearer key", handler.Request.Headers.Authorization!.ToString());
   }
 
@@ -80,23 +80,23 @@ public sealed class LivestreamSourceClientsTests : IDisposable
   [InlineData(HttpStatusCode.OK, """{"totalCount":1,"items":[{"name":"no id"}]}""", LivestreamErrors.InvalidResponse)]
   [InlineData(HttpStatusCode.OK, """{"totalCount":-1,"items":[]}""", LivestreamErrors.InvalidResponse)]
   [InlineData(HttpStatusCode.OK, """{"totalCount":3,"items":[{"id":"a","name":"a"},{"id":"b","name":"b"},{"id":"c","name":"c"}]}""", LivestreamErrors.InvalidResponse)]
-  public async Task EcgChannels_ReturnsErrorCodes(HttpStatusCode status, string body, string expected)
+  public async Task Channels_ReturnsErrorCodes(HttpStatusCode status, string body, string expected)
   {
-    var (channels, error) = await new EcgChannelClient(new HttpClient(new StubHandler(_ => Response(status, body)))).List("https://ecg.example", null, null, 0, 2, TestContext.Current.CancellationToken);
+    var (channels, error) = await new ChannelServerClient(new HttpClient(new StubHandler(_ => Response(status, body)))).List("https://channels.example", null, null, 0, 2, TestContext.Current.CancellationToken);
 
     Assert.Null(channels);
     Assert.Equal(expected, error);
   }
 
   [Fact]
-  public async Task EcgChannels_NeverConnectsToForbiddenAddresses()
+  public async Task Channels_NeverConnectsToForbiddenAddresses()
   {
     using var listener = new TcpListener(IPAddress.Loopback, 0);
     listener.Start();
     var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-    using var client = new HttpClient(EcgChannelClient.CreateHandler(new LivestreamSourceValidator(new LivestreamOptions())));
+    using var client = new HttpClient(ChannelServerClient.CreateHandler(new LivestreamSourceValidator(new LivestreamOptions())));
 
-    var (_, error) = await new EcgChannelClient(client).List($"http://127.0.0.1:{port}", null, null, 0, 10, TestContext.Current.CancellationToken);
+    var (_, error) = await new ChannelServerClient(client).List($"http://127.0.0.1:{port}", null, null, 0, 10, TestContext.Current.CancellationToken);
 
     Assert.Equal(LivestreamErrors.SourceUnreachable, error);
     Assert.False(listener.Pending());

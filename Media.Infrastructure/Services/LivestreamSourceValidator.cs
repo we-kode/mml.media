@@ -50,7 +50,7 @@ public partial class LivestreamSourceValidator(LivestreamOptions options, Func<I
       return LivestreamErrors.InvalidUrl;
     }
 
-    if (type == LivestreamSourceType.EcgStream && (string.IsNullOrEmpty(source.Channel) || !ChannelPattern().IsMatch(source.Channel)))
+    if (type == LivestreamSourceType.ChannelServer && (string.IsNullOrEmpty(source.Channel) || !ChannelPattern().IsMatch(source.Channel)))
     {
       return LivestreamErrors.InvalidChannel;
     }

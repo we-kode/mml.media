@@ -34,7 +34,7 @@ public class InstanceNameGuardTests
   }
 
   [Theory]
-  [InlineData("ecg.test")]
+  [InlineData("other.test")]
   [InlineData("KST.dev")]
   public void Ensure_RejectsChangedName(string configured)
   {

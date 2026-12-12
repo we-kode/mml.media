@@ -19,12 +19,13 @@ namespace Media.API.HostedServices;
 /// <summary>
 /// Starts and stops the publishers of livestreams, whose source Media connects itself. Sound cards run while their livestream is started,
 /// sources connected on demand while somebody listens and a short time after, and the transcoding of encoders while they send.
-/// A changed source restarts its publisher.
+/// A changed source restarts its publisher. Failures and restarts of the publishers are reported to the state and the admins.
 /// </summary>
 public class LiveChannelManager(
   ILivestreamRepository repository,
   ILivestreamReconciler reconciler,
   LivestreamPublisherFactory factory,
+  ILivestreamNotifier notifier,
   ILoggerFactory loggerFactory,
   Func<LivestreamSettings, LivestreamPublisher>? createPublisher = null) : BackgroundService, ILivestreamDemand
 {
@@ -42,6 +43,7 @@ public class LiveChannelManager(
   private readonly ConcurrentDictionary<Guid, DateTimeOffset> demanded = new();
   private readonly ConcurrentDictionary<Guid, Running> running = new();
   private readonly Dictionary<Guid, DateTimeOffset> lastListener = [];
+  private readonly Dictionary<Guid, (int Restarts, string? LastError)> diagnostics = [];
   private readonly SemaphoreSlim wakeUp = new(0);
   private readonly ILogger logger = loggerFactory.CreateLogger<LiveChannelManager>();
   private Dictionary<Guid, (LivestreamSettings Settings, string Signature)> livestreams = [];
@@ -125,6 +127,34 @@ public class LiveChannelManager(
         running[id] = new Running(publisher, stop, Task.Run(() => publisher.Run(stop.Token), CancellationToken.None), signature);
       }
     }
+
+    Report();
+  }
+
+  private void Report()
+  {
+    foreach (var id in diagnostics.Keys.Where(id => !running.ContainsKey(id)).ToList())
+    {
+      diagnostics.Remove(id);
+      reconciler.SetPublisherFailed(id, false);
+    }
+
+    foreach (var (id, entry) in running)
+    {
+      var publisher = entry.Publisher;
+      reconciler.SetPublisherFailed(id, publisher.Failed);
+      var current = (publisher.RestartsToday, publisher.LastError);
+      if (diagnostics.TryGetValue(id, out var previous) && previous == current)
+      {
+        continue;
+      }
+
+      diagnostics[id] = current;
+      if (current != (0, null))
+      {
+        notifier.DiagnosticsChanged(id, current.RestartsToday, current.LastError);
+      }
+    }
   }
 
   private bool ShallRun(LivestreamSettings livestream, DateTimeOffset now)
@@ -139,7 +169,7 @@ public class LiveChannelManager(
       return true;
     }
 
-    if (reconciler.Status(livestream.RecordId).Readers > 0)
+    if (reconciler.IsPlayed(LivestreamPaths.Live(livestream.RecordId)))
     {
       lastListener[livestream.RecordId] = now;
     }

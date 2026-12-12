@@ -1,6 +1,7 @@
 ﻿using Media.Application.Types;
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace Media.Application.Models;
 
@@ -20,6 +21,23 @@ public class Livestream
   /// Whether the livestream sends audio only or video with audio.
   /// </summary>
   public LivestreamKind Kind { get; set; }
+
+  /// <summary>
+  /// Current state of the livestream.
+  /// </summary>
+  public LivestreamState State { get; set; }
+
+  /// <summary>
+  /// Number of connected listeners. Only sent to admins.
+  /// </summary>
+  [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  public int? Listeners { get; set; }
+
+  /// <summary>
+  /// Number of listeners, who play with HLS instead of WebRTC. Only sent to admins.
+  /// </summary>
+  [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  public int? FallbackListeners { get; set; }
 
   /// <summary>
   /// List of groups the livestream is assigned to.

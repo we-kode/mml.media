@@ -34,6 +34,7 @@ public class MediaMtxAuthorizerTests
   private readonly Mock<IAuthorizationClient> authClient = new();
   private readonly Mock<ILivestreamDemand> demand = new();
   private readonly MediaMtxCredentials credentials = new();
+  private readonly LivestreamSessions sessions = new(new MediaMtxOptions());
   private readonly LivestreamSettings settings;
   private readonly string ip = $"10.1.{Random.Shared.Next(255)}.{Random.Shared.Next(255)}";
 
@@ -54,9 +55,36 @@ public class MediaMtxAuthorizerTests
   private static ClaimsPrincipal User(string subject, string role) =>
     new(new ClaimsIdentity([new Claim(Claims.Subject, subject), new Claim(Claims.Role, role)], "test"));
 
-  private Task<(bool Allowed, DateTimeOffset? ExpireAt)> Authorize(string action, string? user = null, string? password = null, string? token = null, string? path = null) =>
-    new MediaMtxAuthorizer(repository.Object, tokens.Object, authClient.Object, credentials, new MediaMtxOptions(), NullLogger<MediaMtxAuthorizer>.Instance, demand.Object, new FixedTime(Now))
-      .Authorize(new MediaMtxAuthRequest { Action = action, User = user, Password = password, Token = token, Path = path ?? LivestreamPaths.Live(id), Ip = ip, Protocol = "webrtc" });
+  private Task<(bool Allowed, DateTimeOffset? ExpireAt)> Authorize(
+    string action, string? user = null, string? password = null, string? token = null, string? path = null, DateTimeOffset? now = null) =>
+    new MediaMtxAuthorizer(repository.Object, tokens.Object, authClient.Object, credentials, new MediaMtxOptions(), sessions, NullLogger<MediaMtxAuthorizer>.Instance, demand.Object, new FixedTime(now ?? Now))
+      .Authorize(new MediaMtxAuthRequest
+      {
+        Action = action, User = user, Password = password, Token = token, Path = path ?? LivestreamPaths.Live(id), Ip = ip, Protocol = "webrtc", Id = Guid.NewGuid().ToString(),
+      });
+
+  [Fact]
+  public async Task Read_MoreSessionsThanAllowed_RejectsFurtherSessionsOfClientsButNotOfAdmins()
+  {
+    Assert.True((await Authorize("read", token: "client-token")).Allowed);
+    Assert.True((await Authorize("read", token: "client-token")).Allowed);
+    Assert.False((await Authorize("read", token: "client-token")).Allowed);
+    for (var i = 0; i < 5; i++)
+    {
+      Assert.True((await Authorize("read", token: "admin-token")).Allowed);
+    }
+  }
+
+  [Fact]
+  public async Task Read_ClientWithoutHubConnectionAfterTheGrace_IsRejectedUntilItConnects()
+  {
+    Assert.True((await Authorize("read", token: "client-token")).Allowed);
+    var later = Now + LivestreamSessions.LeaseGrace + TimeSpan.FromSeconds(1);
+
+    Assert.False((await Authorize("read", token: "client-token", now: later)).Allowed);
+    sessions.Connect("connection", "client", false, [group], later);
+    Assert.True((await Authorize("read", token: "client-token", now: later)).Allowed);
+  }
 
   [Fact]
   public async Task Api_OnlyWithTheApiCredentialsOfMedia()
@@ -149,7 +177,7 @@ public class MediaMtxAuthorizerTests
     Assert.False((await Authorize("publish", "admin", pushPassword)).Allowed);
     Assert.False((await Authorize("publish", token: "admin-token")).Allowed);
 
-    settings.SourceType = LivestreamSourceType.EcgStream;
+    settings.SourceType = LivestreamSourceType.ChannelServer;
     Assert.False((await Authorize("publish", "source", pushPassword)).Allowed);
   }
 

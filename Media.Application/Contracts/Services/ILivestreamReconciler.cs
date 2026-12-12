@@ -1,5 +1,6 @@
 using Media.Application.Models;
 using System;
+using System.Collections.Generic;
 
 namespace Media.Application.Contracts.Services;
 
@@ -21,9 +22,28 @@ public interface ILivestreamReconciler
   bool IsReady(string path);
 
   /// <summary>
+  /// Returns whether somebody plays a path of MediaMTX, admins included.
+  /// </summary>
+  /// <param name="path">Name of the path.</param>
+  /// <returns>True, if the path had a listener at the last query of MediaMTX.</returns>
+  bool IsPlayed(string path);
+
+  /// <summary>
   /// Returns the current state of a livestream.
   /// </summary>
   /// <param name="id">Id of the livestream.</param>
   /// <returns>The state, which is offline until the first query of MediaMTX.</returns>
   LivestreamStatus Status(Guid id);
+
+  /// <summary>
+  /// Returns the current states of all livestreams.
+  /// </summary>
+  IReadOnlyDictionary<Guid, LivestreamStatus> Statuses { get; }
+
+  /// <summary>
+  /// Reports whether the publisher of Media can not use the source of a livestream, which shows the livestream as error.
+  /// </summary>
+  /// <param name="id">Id of the livestream.</param>
+  /// <param name="failed">Whether the source can not be used.</param>
+  void SetPublisherFailed(Guid id, bool failed);
 }

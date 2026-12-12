@@ -23,6 +23,14 @@ public interface IStatisticsRepository
   Task SetListeners(IList<ListenerCount> counts);
 
   /// <summary>
+  /// Adds the sampled counters of livestreams to the hourly counters and stores the different clients of the days.
+  /// Stored higher peaks of listeners and numbers of clients are kept.
+  /// </summary>
+  /// <param name="hours">Counters per hour and livestream.</param>
+  /// <param name="days">Different clients per day and livestream.</param>
+  Task AddLivestreamUsage(IList<LivestreamHourCounts> hours, IList<LivestreamDayClients> days);
+
+  /// <summary>
   /// Sums the daily counters of all finished years up to the given year, which were not summed up before, into yearly counters.
   /// </summary>
   /// <param name="lastYear">Last year to sum up.</param>

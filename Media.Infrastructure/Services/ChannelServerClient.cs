@@ -15,9 +15,9 @@ using System.Threading.Tasks;
 namespace Media.Infrastructure.Services;
 
 /// <summary>
-/// Loads the channels of an ecg stream instance. The client never follows redirects and only connects to addresses allowed for livestream sources.
+/// Loads the channels of a channel server. The client never follows redirects and only connects to addresses allowed for livestream sources.
 /// </summary>
-public class EcgChannelClient(HttpClient client) : IEcgChannelClient
+public class ChannelServerClient(HttpClient client) : IChannelServerClient
 {
   /// <summary>
   /// Creates the handler of the http client.
@@ -32,7 +32,7 @@ public class EcgChannelClient(HttpClient client) : IEcgChannelClient
     ConnectCallback = (context, cancellationToken) => AllowedAddressConnector.Connect(context, validator.IsAllowedAddress, cancellationToken),
   };
 
-  public async Task<(EcgChannels? Channels, string? Error)> List(string url, string? apiKey, string? filter, int skip, int take, CancellationToken cancellationToken = default)
+  public async Task<(LivestreamChannels? Channels, string? Error)> List(string url, string? apiKey, string? filter, int skip, int take, CancellationToken cancellationToken = default)
   {
     var query = $"api/v1/channels?filter={Uri.EscapeDataString(filter ?? string.Empty)}&skip={skip}&take={take}";
     using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(url.TrimEnd('/') + "/"), query));
@@ -54,7 +54,7 @@ public class EcgChannelClient(HttpClient client) : IEcgChannelClient
         return (null, LivestreamErrors.InvalidResponse);
       }
 
-      var channels = await response.Content.ReadFromJsonAsync<EcgChannels>(cancellationToken).ConfigureAwait(false);
+      var channels = await response.Content.ReadFromJsonAsync<LivestreamChannels>(cancellationToken).ConfigureAwait(false);
       return channels?.Items == null || channels.TotalCount < 0 || channels.Items.Count > take || channels.Items.Any(c => string.IsNullOrEmpty(c.Id))
         ? (null, LivestreamErrors.InvalidResponse)
         : (channels, null);

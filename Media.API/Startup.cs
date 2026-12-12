@@ -322,6 +322,7 @@ public class Startup(IConfiguration configuration)
     {
       endpoints.MapControllers();
       endpoints.MapHub<FederationHub>("/hub/federation");
+      endpoints.MapHub<LivestreamHub>("/hub/livestream", options => options.CloseOnAuthenticationExpiration = true);
     });
   }
 

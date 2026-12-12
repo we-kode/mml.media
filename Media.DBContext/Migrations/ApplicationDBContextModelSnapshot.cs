@@ -1276,6 +1276,10 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("livestream_id");
 
+                    b.Property<int>("Clients")
+                        .HasColumnType("integer")
+                        .HasColumnName("clients");
+
                     b.Property<long>("ListenedSeconds")
                         .HasColumnType("bigint")
                         .HasColumnName("listened_seconds");
@@ -1290,6 +1294,46 @@ namespace Media.DBContext.Migrations
                     b.ToTable("stats_livestream_daily", "public");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.StatsLivestreamHourly", b =>
+                {
+                    b.Property<DateTime>("HourUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hour_utc");
+
+                    b.Property<Guid>("LivestreamId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("livestream_id");
+
+                    b.Property<int>("Clients")
+                        .HasColumnType("integer")
+                        .HasColumnName("clients");
+
+                    b.Property<int>("EnabledMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("enabled_minutes");
+
+                    b.Property<long>("FallbackMinutes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("fallback_minutes");
+
+                    b.Property<long>("ListenerMinutes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listener_minutes");
+
+                    b.Property<int>("OnlineMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("online_minutes");
+
+                    b.Property<int>("PeakListeners")
+                        .HasColumnType("integer")
+                        .HasColumnName("peak_listeners");
+
+                    b.HasKey("HourUtc", "LivestreamId")
+                        .HasName("pk_stats_livestream_hourly");
+
+                    b.ToTable("stats_livestream_hourly", "public");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.StatsLivestreamYearly", b =>
                 {
                     b.Property<int>("Year")
@@ -1300,9 +1344,37 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("livestream_id");
 
+                    b.Property<long>("ClientDays")
+                        .HasColumnType("bigint")
+                        .HasColumnName("client_days");
+
+                    b.Property<int>("EnabledDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("enabled_days");
+
+                    b.Property<int>("EnabledMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("enabled_minutes");
+
+                    b.Property<long>("FallbackMinutes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("fallback_minutes");
+
                     b.Property<long>("ListenedSeconds")
                         .HasColumnType("bigint")
                         .HasColumnName("listened_seconds");
+
+                    b.Property<long>("ListenerMinutes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listener_minutes");
+
+                    b.Property<int>("OnlineMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("online_minutes");
+
+                    b.Property<int>("PeakListeners")
+                        .HasColumnType("integer")
+                        .HasColumnName("peak_listeners");
 
                     b.Property<int>("Starts")
                         .HasColumnType("integer")

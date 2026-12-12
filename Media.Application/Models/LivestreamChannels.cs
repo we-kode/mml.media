@@ -3,9 +3,9 @@ using System.Collections.Generic;
 namespace Media.Application.Models;
 
 /// <summary>
-/// One chunk of the channels of an ecg stream instance.
+/// One chunk of the channels of a channel server.
 /// </summary>
-public class EcgChannels
+public class LivestreamChannels
 {
   /// <summary>
   /// The total count of channels matching the filter.
@@ -15,5 +15,5 @@ public class EcgChannels
   /// <summary>
   /// One chunk of loaded channels.
   /// </summary>
-  public IList<EcgChannel> Items { get; set; } = [];
+  public IList<LivestreamChannel> Items { get; set; } = [];
 }

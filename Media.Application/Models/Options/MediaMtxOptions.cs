@@ -49,4 +49,9 @@ public class MediaMtxOptions
   /// Hours after which a listening session ends at the latest.
   /// </summary>
   public int MaxSessionHours { get; set; } = 24;
+
+  /// <summary>
+  /// Livestreams a client may play at the same time. Further sessions are rejected, admins have no limit.
+  /// </summary>
+  public int MaxSessionsPerClient { get; set; } = 2;
 }

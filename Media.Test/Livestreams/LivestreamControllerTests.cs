@@ -1,5 +1,6 @@
 using Media.API.Contracts;
 using Media.API.Controllers;
+using Media.API.HostedServices;
 using Media.API.Services;
 using Media.Application.Constants;
 using Media.Application.Contracts.IO;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System;
 using System.Collections.Generic;
@@ -36,7 +38,7 @@ public class LivestreamControllerTests
   private readonly Mock<ILivestreamRepository> repository = new();
   private readonly Mock<IAuthorizationClient> authClient = new();
   private readonly Mock<ILivestreamSourceValidator> validator = new();
-  private readonly Mock<IEcgChannelClient> ecgClient = new();
+  private readonly Mock<IChannelServerClient> channelClient = new();
   private readonly Mock<ILivestreamReconciler> reconciler = new();
   private readonly Mock<IAudioDevices> devices = new();
   private readonly LivestreamSecretProtector protector = new(new EphemeralDataProtectionProvider());
@@ -46,6 +48,7 @@ public class LivestreamControllerTests
 
   public LivestreamControllerTests()
   {
+    reconciler.Setup(r => r.Status(It.IsAny<Guid>())).Returns(new LivestreamStatus(LivestreamState.Online, 3, 1));
     settings = new LivestreamSettings
     {
       RecordId = id,
@@ -75,7 +78,8 @@ public class LivestreamControllerTests
       claims.Add(new Claim(Claims.Role, role));
     }
 
-    return new LivestreamController(repository.Object, authClient.Object, protector, validator.Object, Mock.Of<IAudioDevices>(), ecgClient.Object, reconciler.Object,
+    return new LivestreamController(repository.Object, authClient.Object, protector, validator.Object, Mock.Of<IAudioDevices>(), channelClient.Object, reconciler.Object,
+      new LiveChannelManager(repository.Object, reconciler.Object, null!, Mock.Of<ILivestreamNotifier>(), NullLoggerFactory.Instance),
       new LivestreamSourceTester(Mock.Of<IServiceProvider>(), devices.Object, new Media.Infrastructure.Services.LivestreamSourceValidator(new LivestreamOptions())))
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) } },
@@ -342,23 +346,23 @@ public class LivestreamControllerTests
   [Theory]
   [InlineData("http://10.0.0.5:8000", "stored-token")]
   [InlineData("http://other.example", null)]
-  public async Task EcgChannels_UsesStoredApiKeyOnlyForTheSameInstance(string url, string? expectedKey)
+  public async Task Channels_UsesStoredApiKeyOnlyForTheSameInstance(string url, string? expectedKey)
   {
-    settings.SourceType = LivestreamSourceType.EcgStream;
+    settings.SourceType = LivestreamSourceType.ChannelServer;
     repository.Setup(r => r.LoadProtectedSecret(id)).Returns(protector.Protect(new LivestreamSecret { Token = "stored-token" }));
-    ecgClient.Setup(c => c.List(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync((new EcgChannels(), null));
+    channelClient.Setup(c => c.List(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync((new LivestreamChannels(), null));
 
-    await Create().EcgChannels(new EcgChannelsRequest { Url = url, RecordId = id }, null, cancellationToken: CancellationToken.None);
+    await Create().Channels(new LivestreamChannelsRequest { Url = url, RecordId = id }, null, cancellationToken: CancellationToken.None);
 
-    ecgClient.Verify(c => c.List(url, expectedKey, null, 0, Application.Constants.List.Take, It.IsAny<CancellationToken>()));
+    channelClient.Verify(c => c.List(url, expectedKey, null, 0, Application.Constants.List.Take, It.IsAny<CancellationToken>()));
   }
 
   [Fact]
-  public async Task EcgChannels_ReturnsErrorOfTheInstance()
+  public async Task Channels_ReturnsErrorOfTheInstance()
   {
-    ecgClient.Setup(c => c.List(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync((null, LivestreamErrors.SourceUnauthorized));
+    channelClient.Setup(c => c.List(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync((null, LivestreamErrors.SourceUnauthorized));
 
-    var result = Assert.IsType<ObjectResult>(await Create().EcgChannels(new EcgChannelsRequest { Url = "http://ecg.example" }, null, cancellationToken: CancellationToken.None));
+    var result = Assert.IsType<ObjectResult>(await Create().Channels(new LivestreamChannelsRequest { Url = "http://channels.example" }, null, cancellationToken: CancellationToken.None));
 
     Assert.Equal(StatusCodes.Status502BadGateway, result.StatusCode);
     Assert.Equal(LivestreamErrors.SourceUnauthorized, Code(result));
@@ -371,7 +375,7 @@ public class LivestreamControllerTests
   [InlineData(nameof(LivestreamController.PushCredentials))]
   [InlineData(nameof(LivestreamController.RemovePushCredentials))]
   [InlineData(nameof(LivestreamController.Devices))]
-  [InlineData(nameof(LivestreamController.EcgChannels))]
+  [InlineData(nameof(LivestreamController.Channels))]
   [InlineData(nameof(LivestreamController.Test))]
   public void AdminActions_RequireTheAdminRole(string action)
   {

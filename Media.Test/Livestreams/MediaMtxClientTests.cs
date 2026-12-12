@@ -1,5 +1,6 @@
 using Media.API.Services;
 using Media.Application.Contracts.Repositories;
+using Media.Application.Models;
 using Media.Application.Models.Options;
 using Media.Infrastructure.Services;
 using Microsoft.AspNetCore.Http;
@@ -44,16 +45,33 @@ public class MediaMtxClientTests
   }
 
   [Fact]
-  public async Task ListPaths_LoadsAllPagesAndReadsOldAndNewFields()
+  public async Task ListPaths_LoadsAllPagesAndTheReadersWithTheirTypes()
   {
     var (client, handler) = Create(request => request.RequestUri!.Query.Contains("page=0")
-      ? Response(HttpStatusCode.OK, """{"pageCount":2,"items":[{"name":"live/a","ready":true,"readers":[{},{}]}]}""")
+      ? Response(HttpStatusCode.OK, """
+        {"pageCount":2,"items":[{"name":"live/a","ready":true,"readers":[
+          {"type":"webRTCSession","id":"w"},{"type":"hlsSession","id":"h"},{"type":"rtspSession","id":"r"}]}]}
+        """)
       : Response(HttpStatusCode.OK, """{"pageCount":2,"items":[{"name":"live/b","available":false,"readerCount":0}]}"""));
 
     var paths = await client.ListPaths(TestContext.Current.CancellationToken);
 
-    Assert.Equal([("live/a", true, 2), ("live/b", false, 0)], paths.Select(p => (p.Name, p.Ready, p.Readers)));
+    Assert.Equal([("live/a", true, 3), ("live/b", false, 0)], paths.Select(p => (p.Name, p.Ready, p.Readers.Count)));
+    Assert.Equal([true, true, false], paths[0].Readers.Select(r => r.IsListener));
+    Assert.Equal(new MediaMtxReader(MediaMtxReader.WebRtc, "w"), paths[0].Readers[0]);
     Assert.Equal(["GET /v3/paths/list?itemsPerPage=500&page=0", "GET /v3/paths/list?itemsPerPage=500&page=1"], handler.Requests);
+  }
+
+  [Fact]
+  public async Task Kick_EndsWebRtcAndHlsSessionsAndIgnoresEndedOnes()
+  {
+    var (client, handler) = Create(request => Response(request.RequestUri!.AbsolutePath.Contains("hls") ? HttpStatusCode.NotFound : HttpStatusCode.OK));
+
+    await client.Kick(MediaMtxReader.WebRtc, "a", TestContext.Current.CancellationToken);
+    await client.Kick(MediaMtxReader.Hls, "b", TestContext.Current.CancellationToken);
+
+    Assert.Equal(["POST /v3/webrtcsessions/kick/a", "POST /v3/hlssessions/kick/b"], handler.Requests);
+    await Assert.ThrowsAsync<ArgumentException>(() => client.Kick("rtspSession", "c", TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -83,7 +101,8 @@ public class MediaMtxClientTests
     services.AddSingleton<ILogger<MediaMtxAuthorizer>>(NullLogger<MediaMtxAuthorizer>.Instance);
     var credentials = new MediaMtxCredentials();
     services.AddSingleton(credentials);
-    services.AddSingleton(new MediaMtxAuthorizer(Mock.Of<ILivestreamRepository>(), Mock.Of<IAccessTokenValidator>(), Mock.Of<IAuthorizationClient>(), credentials, new MediaMtxOptions(), NullLogger<MediaMtxAuthorizer>.Instance));
+    services.AddSingleton(new MediaMtxAuthorizer(Mock.Of<ILivestreamRepository>(), Mock.Of<IAccessTokenValidator>(), Mock.Of<IAuthorizationClient>(), credentials, new MediaMtxOptions(),
+      new LivestreamSessions(new MediaMtxOptions()), NullLogger<MediaMtxAuthorizer>.Instance));
     var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
     context.Connection.RemoteIpAddress = remote;
     context.Request.Method = method;

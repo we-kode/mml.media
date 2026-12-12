@@ -8,7 +8,7 @@ namespace Media.Application.Models;
 public class LivestreamSource
 {
   /// <summary>
-  /// Address of a pulled source without credentials or the base address of an ecg stream instance.
+  /// Address of a pulled source without credentials or the base address of a channel server.
   /// </summary>
   public string? Url { get; set; }
 
@@ -23,7 +23,7 @@ public class LivestreamSource
   public List<int>? Inputs { get; set; }
 
   /// <summary>
-  /// Id of the channel of an ecg stream instance.
+  /// Id of the channel of a channel server.
   /// </summary>
   public string? Channel { get; set; }
 

@@ -26,7 +26,7 @@ public static class LivestreamErrors
   public const string InvalidInputs = "INVALID_INPUTS";
 
   /// <summary>
-  /// The channel of the ecg stream instance is missing or invalid.
+  /// The channel of the channel server is missing or invalid.
   /// </summary>
   public const string InvalidChannel = "INVALID_CHANNEL";
 

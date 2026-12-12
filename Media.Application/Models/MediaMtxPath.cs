@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Media.Application.Models;
 
 /// <summary>
@@ -5,5 +7,5 @@ namespace Media.Application.Models;
 /// </summary>
 /// <param name="Name">Name of the path, e.g. live/{id}.</param>
 /// <param name="Ready">Whether the source of the path sends.</param>
-/// <param name="Readers">Number of readers of the path.</param>
-public record MediaMtxPath(string Name, bool Ready, int Readers);
+/// <param name="Readers">Sessions reading the path.</param>
+public record MediaMtxPath(string Name, bool Ready, IReadOnlyList<MediaMtxReader> Readers);

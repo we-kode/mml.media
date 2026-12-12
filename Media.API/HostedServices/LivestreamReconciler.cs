@@ -26,7 +26,7 @@ namespace Media.API.HostedServices;
 /// <summary>
 /// Creates, changes and removes the paths of MediaMTX according to the livestreams and queries their state every second.
 /// Credentials of sources are decrypted only to configure MediaMTX and are never stored outside the database. After a restart of MediaMTX
-/// the paths are created again at the next comparison.
+/// the paths are created again at the next comparison. With every query changed states are sent and listeners kicked, who may not listen any more.
 /// </summary>
 public class LivestreamReconciler(
   ILivestreamRepository repository,
@@ -34,8 +34,19 @@ public class LivestreamReconciler(
   ILivestreamSecretProtector protector,
   LivestreamSourceValidator validator,
   MediaMtxOptions options,
-  ILogger<LivestreamReconciler> logger) : BackgroundService, ILivestreamReconciler
+  ILivestreamNotifier notifier,
+  LivestreamSessions sessions,
+  ILogger<LivestreamReconciler> logger,
+  TimeProvider? timeProvider = null) : BackgroundService, ILivestreamReconciler
 {
+  /// <summary>
+  /// Time a started livestream is connecting and a lost source is reported as lost, before the livestream is offline.
+  /// </summary>
+  public static readonly TimeSpan StateGrace = TimeSpan.FromSeconds(30);
+
+  private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
+  private readonly ConcurrentDictionary<Guid, bool> publisherFailures = new();
+  private readonly Dictionary<Guid, Transition> transitions = [];
   private readonly SemaphoreSlim wakeUp = new(0);
   private readonly ConcurrentDictionary<Guid, LivestreamStatus> statuses = new();
   private readonly Dictionary<string, string> applied = [];
@@ -44,7 +55,31 @@ public class LivestreamReconciler(
   private DateTimeOffset nextReconcile = DateTimeOffset.MinValue;
   private volatile bool triggered;
   private volatile HashSet<string> readyPaths = [];
+  private volatile HashSet<string> playedPaths = [];
   private bool reachable = true;
+
+  private sealed class Transition(DateTimeOffset started)
+  {
+    public DateTimeOffset Started { get; } = started;
+
+    public DateTimeOffset? LostAt { get; set; }
+
+    public bool WasOnline { get; set; }
+  }
+
+  public IReadOnlyDictionary<Guid, LivestreamStatus> Statuses => statuses;
+
+  public void SetPublisherFailed(Guid id, bool failed)
+  {
+    if (failed)
+    {
+      publisherFailures[id] = true;
+    }
+    else
+    {
+      publisherFailures.TryRemove(id, out _);
+    }
+  }
 
   public void Trigger()
   {
@@ -54,6 +89,8 @@ public class LivestreamReconciler(
 
   public bool IsReady(string path) => readyPaths.Contains(path);
 
+  public bool IsPlayed(string path) => playedPaths.Contains(path);
+
   public override void Dispose()
   {
     wakeUp.Dispose();
@@ -61,7 +98,7 @@ public class LivestreamReconciler(
     GC.SuppressFinalize(this);
   }
 
-  public LivestreamStatus Status(Guid id) => statuses.GetValueOrDefault(id, new LivestreamStatus(LivestreamState.Offline, 0));
+  public LivestreamStatus Status(Guid id) => statuses.GetValueOrDefault(id, new LivestreamStatus(LivestreamState.Offline, 0, 0));
 
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
@@ -89,7 +126,9 @@ public class LivestreamReconciler(
         }
 
         readyPaths = [.. paths.Where(p => p.Ready).Select(p => p.Name)];
-        UpdateStatuses(paths);
+        playedPaths = [.. paths.Where(p => p.Readers.Any(r => r.IsListener)).Select(p => p.Name)];
+        UpdateStatuses(paths, time.GetUtcNow());
+        await CheckSessions(paths, stoppingToken).ConfigureAwait(false);
         if (!reachable && active)
         {
           reachable = true;
@@ -107,8 +146,9 @@ public class LivestreamReconciler(
 
         applied.Clear();
         readyPaths = [];
+        playedPaths = [];
         nextReconcile = active ? DateTimeOffset.MinValue : nextReconcile;
-        UpdateStatuses([]);
+        UpdateStatuses([], time.GetUtcNow());
       }
 
       var wait = active ? TimeSpan.FromSeconds(options.StatusIntervalSeconds) : TimeSpan.FromSeconds(options.ReconcileIntervalSeconds);
@@ -219,7 +259,7 @@ public class LivestreamReconciler(
       secret = decrypted;
     }
 
-    var url = type == LivestreamSourceType.EcgStream
+    var url = type == LivestreamSourceType.ChannelServer
       ? $"{livestream.Source.Url?.TrimEnd('/')}/whep/{Uri.EscapeDataString(livestream.Source.Channel ?? string.Empty)}"
       : livestream.Source.Url;
     if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
@@ -274,23 +314,101 @@ public class LivestreamReconciler(
     return configuration;
   }
 
-  private void UpdateStatuses(IList<MediaMtxPath> paths)
+  /// <summary>
+  /// Derives the states of the livestreams from the paths of MediaMTX and sends the changes.
+  /// </summary>
+  /// <param name="paths">The paths of MediaMTX.</param>
+  /// <param name="now">The current time.</param>
+  internal void UpdateStatuses(IList<MediaMtxPath> paths, DateTimeOffset now)
   {
     var byName = paths.ToDictionary(p => p.Name);
     foreach (var livestream in livestreams)
     {
-      var path = byName.GetValueOrDefault(LivestreamPaths.Live(livestream.RecordId));
-      var state = !livestream.Enabled ? LivestreamState.Stopped
-        : failed.Contains(livestream.RecordId) ? LivestreamState.Error
-        : path?.Ready == true ? LivestreamState.Online
-        : reachable && livestream.SourceType.IsPull() && livestream.Source.OnDemand ? LivestreamState.Standby
-        : LivestreamState.Offline;
-      statuses[livestream.RecordId] = new LivestreamStatus(state, path?.Readers ?? 0);
+      var id = livestream.RecordId;
+      var path = byName.GetValueOrDefault(LivestreamPaths.Live(id));
+      var (listeners, fallbackListeners) = sessions.CountClients(path?.Readers ?? []);
+      var status = new LivestreamStatus(State(livestream, path?.Ready == true, now), listeners, fallbackListeners);
+      var previous = statuses.GetValueOrDefault(id);
+      statuses[id] = status;
+      if (previous != status)
+      {
+        notifier.StatusChanged(id, livestream.Groups.Select(g => g.Id), previous, status);
+      }
     }
 
     foreach (var removed in statuses.Keys.Except(livestreams.Select(l => l.RecordId)))
     {
       statuses.TryRemove(removed, out _);
+      transitions.Remove(removed);
+    }
+  }
+
+  private LivestreamState State(LivestreamSettings livestream, bool ready, DateTimeOffset now)
+  {
+    var id = livestream.RecordId;
+    if (!livestream.Enabled)
+    {
+      transitions.Remove(id);
+      return LivestreamState.Stopped;
+    }
+
+    if (!transitions.TryGetValue(id, out var transition))
+    {
+      transition = new Transition(now);
+      transitions[id] = transition;
+    }
+
+    if (failed.Contains(id) || publisherFailures.ContainsKey(id))
+    {
+      return LivestreamState.Error;
+    }
+
+    if (ready)
+    {
+      transition.WasOnline = true;
+      transition.LostAt = null;
+      return LivestreamState.Online;
+    }
+
+    if (!reachable)
+    {
+      return LivestreamState.Offline;
+    }
+
+    if (livestream.SourceType.IsPull() && livestream.Source.OnDemand)
+    {
+      return LivestreamState.Standby;
+    }
+
+    if (transition.WasOnline)
+    {
+      transition.LostAt ??= now;
+      return now - transition.LostAt < StateGrace ? LivestreamState.SourceLost : LivestreamState.Offline;
+    }
+
+    return now - transition.Started < StateGrace ? LivestreamState.Connecting : LivestreamState.Offline;
+  }
+
+  private async Task CheckSessions(IList<MediaMtxPath> paths, CancellationToken cancellationToken)
+  {
+    var kick = sessions.Check(time.GetUtcNow(), paths.SelectMany(p => p.Readers), livestreams.ToDictionary(l => l.RecordId));
+    foreach (var reader in kick)
+    {
+      try
+      {
+        await client.Kick(reader.Type, reader.Id, cancellationToken).ConfigureAwait(false);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+          logger.LogInformation("Listening session {Id} was ended, because its client may not listen any more.", reader.Id);
+        }
+      }
+      catch (HttpRequestException e)
+      {
+        if (logger.IsEnabled(LogLevel.Warning))
+        {
+          logger.LogWarning("Listening session {Id} could not be ended: {Error}.", reader.Id, e.Message);
+        }
+      }
     }
   }
 

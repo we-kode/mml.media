@@ -4,12 +4,12 @@ using System.ComponentModel.DataAnnotations;
 namespace Media.API.Contracts;
 
 /// <summary>
-/// Request to load the channels of an ecg stream instance.
+/// Request to load the channels of a channel server.
 /// </summary>
-public class EcgChannelsRequest
+public class LivestreamChannelsRequest
 {
   /// <summary>
-  /// Base address of the ecg stream instance.
+  /// Base address of the channel server.
   /// </summary>
   [Required(ErrorMessageResourceName = nameof(Resources.ValidationMessages.Required), ErrorMessageResourceType = typeof(Resources.ValidationMessages))]
   public string Url { get; set; } = string.Empty;

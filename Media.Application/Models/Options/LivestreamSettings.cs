@@ -59,6 +59,31 @@ namespace Media.Application.Models.Options
     /// </summary>
     public ICollection<Group> Groups { get; set; }
 
+    /// <summary>
+    /// Current state of the livestream. Only sent, never stored.
+    /// </summary>
+    public LivestreamState State { get; set; }
+
+    /// <summary>
+    /// Number of connected listeners. Only sent, never stored.
+    /// </summary>
+    public int Listeners { get; set; }
+
+    /// <summary>
+    /// Number of listeners, who play with HLS instead of WebRTC. Only sent, never stored.
+    /// </summary>
+    public int FallbackListeners { get; set; }
+
+    /// <summary>
+    /// Restarts of the source connected by Media in the last 24 hours. Only sent, never stored.
+    /// </summary>
+    public int Restarts { get; set; }
+
+    /// <summary>
+    /// Last error of the source connected by Media, without credentials. Only sent, never stored.
+    /// </summary>
+    public string? LastError { get; set; }
+
     public LivestreamSettings()
     {
       Groups = [];

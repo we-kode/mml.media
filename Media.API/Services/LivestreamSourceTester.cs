@@ -45,7 +45,7 @@ public class LivestreamSourceTester(IServiceProvider services, IAudioDevices aud
         LivestreamSourceType.LocalInput => audioDevices.List().Any(d => d.Device == source.Device) ? null : LivestreamErrors.UnknownDevice,
         LivestreamSourceType.HttpPull => await TestHttp(source, secret, timeout.Token).ConfigureAwait(false),
         LivestreamSourceType.WebRtcPull => await TestWhep(source, secret, timeout.Token).ConfigureAwait(false),
-        LivestreamSourceType.EcgStream => (await services.GetRequiredService<IEcgChannelClient>().List(source.Url!, secret.Token, null, 0, 1, timeout.Token).ConfigureAwait(false)).Error,
+        LivestreamSourceType.ChannelServer => (await services.GetRequiredService<IChannelServerClient>().List(source.Url!, secret.Token, null, 0, 1, timeout.Token).ConfigureAwait(false)).Error,
         LivestreamSourceType.RtspSrtPull when source.Url?.StartsWith("rtsp", StringComparison.OrdinalIgnoreCase) == true => await TestTcp(new Uri(source.Url), timeout.Token).ConfigureAwait(false),
         _ => LivestreamErrors.NotTestable,
       };

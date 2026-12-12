@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using OpenIddict.Abstractions;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
@@ -19,7 +20,8 @@ namespace Media.API.Services;
 
 /// <summary>
 /// Decides, whether MediaMTX lets a client read or send a livestream or Media call its api.
-/// Readers need a valid access token and must be admins or in a group of the livestream. Publishers need the credentials for sending of the livestream.
+/// Readers need a valid access token and must be admins or in a group of the livestream. Admitted readers are kept in the <see cref="LivestreamSessions"/>,
+/// which limit the sessions per client. Publishers need the credentials for sending of the livestream.
 /// </summary>
 public class MediaMtxAuthorizer(
   ILivestreamRepository repository,
@@ -27,6 +29,7 @@ public class MediaMtxAuthorizer(
   IAuthorizationClient authClient,
   MediaMtxCredentials credentials,
   MediaMtxOptions options,
+  LivestreamSessions sessions,
   ILogger<MediaMtxAuthorizer> logger,
   ILivestreamDemand? demand = null,
   TimeProvider? timeProvider = null)
@@ -118,7 +121,17 @@ public class MediaMtxAuthorizer(
     {
       case "publish":
         return (CanPublish(request, id, settings.SourceType == publishType), null);
-      case "read" when !ingest && await CanRead(request, id, cancellationToken).ConfigureAwait(false):
+      case "read" when !ingest && await CanRead(request, id, cancellationToken).ConfigureAwait(false) is { } reader:
+        if (string.IsNullOrEmpty(request.Id) || !sessions.TryAdd(request.Id, request.Protocol ?? string.Empty, id, reader.ClientId, reader.Admin, reader.Groups, time.GetUtcNow()))
+        {
+          if (logger.IsEnabled(LogLevel.Information))
+          {
+            logger.LogInformation("Listening to livestream {Id} was rejected, because the client plays too many livestreams or holds no livestream hub connection.", id);
+          }
+
+          return (false, null);
+        }
+
         if (settings.SourceType == LivestreamSourceType.HttpPull && settings.Source.OnDemand)
         {
           demand?.Demand(id);
@@ -171,20 +184,26 @@ public class MediaMtxAuthorizer(
     return allowed;
   }
 
-  private async Task<bool> CanRead(MediaMtxAuthRequest request, Guid id, CancellationToken cancellationToken)
+  private async Task<(string ClientId, bool Admin, IReadOnlyCollection<Guid> Groups)?> CanRead(MediaMtxAuthRequest request, Guid id, CancellationToken cancellationToken)
   {
     var token = string.IsNullOrEmpty(request.Token) ? request.Password : request.Token;
     if (string.IsNullOrEmpty(token) || await tokenValidator.Validate(token, cancellationToken).ConfigureAwait(false) is not { } user)
     {
-      return false;
+      return null;
+    }
+
+    var clientId = user.GetClaim(OpenIddictConstants.Claims.Subject);
+    if (string.IsNullOrEmpty(clientId))
+    {
+      return null;
     }
 
     if ((user.GetClaim(OpenIddictConstants.Claims.Role) ?? string.Empty).Contains(Roles.Admin, StringComparison.Ordinal))
     {
-      return true;
+      return (clientId, true, []);
     }
 
-    var clientId = user.GetClaim(OpenIddictConstants.Claims.Subject);
-    return !string.IsNullOrEmpty(clientId) && repository.IsInGroup(id, await authClient.GetGroups(clientId).ConfigureAwait(false) ?? []);
+    var groups = await authClient.GetGroups(clientId).ConfigureAwait(false) ?? [];
+    return repository.IsInGroup(id, groups) ? (clientId, false, groups) : null;
   }
 }

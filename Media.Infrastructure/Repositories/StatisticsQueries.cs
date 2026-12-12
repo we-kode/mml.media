@@ -23,6 +23,11 @@ internal static class StatisticsQueries
   internal sealed record DayCounts(DateOnly Day, long Plays, long Seconds, int Listeners);
 
   /// <summary>
+  /// Summed usage counters of a livestream, sampled every minute.
+  /// </summary>
+  internal sealed record UsageCounts(Guid Id, long EnabledMinutes, long OnlineMinutes, long ListenerMinutes, long FallbackMinutes, int PeakListeners, long EnabledDays, long ClientDays);
+
+  /// <summary>
   /// Reads the rolled up years of the period from the yearly counters and the other days from the daily counters.
   /// </summary>
   internal static List<T> FromSources<T>(
@@ -62,10 +67,60 @@ internal static class StatisticsQueries
       context,
       period,
       (from, to) => context.StatsLivestreamYearly
-        .Where(s => s.Year >= from && s.Year <= to)
+        .Where(s => s.Year >= from && s.Year <= to && s.Starts > 0)
         .GroupBy(s => s.LivestreamId)
         .Select(g => new Counts(g.Key, g.Sum(s => (long)s.Starts), 0, 0, g.Sum(s => s.ListenedSeconds))),
       (from, to) => DailyLivestreamCounts(context, from, to)));
+
+  /// <summary>
+  /// Returns the usage counters per livestream of the period.
+  /// </summary>
+  internal static List<UsageCounts> LivestreamUsage(ApplicationDBContext context, StatisticsPeriod period) =>
+    [.. FromSources(
+      context,
+      period,
+      (from, to) => context.StatsLivestreamYearly
+        .Where(s => s.Year >= from && s.Year <= to)
+        .GroupBy(s => s.LivestreamId)
+        .Select(g => new UsageCounts(g.Key, g.Sum(s => (long)s.EnabledMinutes), g.Sum(s => (long)s.OnlineMinutes), g.Sum(s => s.ListenerMinutes),
+          g.Sum(s => s.FallbackMinutes), g.Max(s => s.PeakListeners), g.Sum(s => (long)s.EnabledDays), g.Sum(s => s.ClientDays))),
+      (from, to) => DailyLivestreamUsage(context, from, to))
+      .GroupBy(c => c.Id)
+      .Select(g => new UsageCounts(g.Key, g.Sum(c => c.EnabledMinutes), g.Sum(c => c.OnlineMinutes), g.Sum(c => c.ListenerMinutes),
+        g.Sum(c => c.FallbackMinutes), g.Max(c => c.PeakListeners), g.Sum(c => c.EnabledDays), g.Sum(c => c.ClientDays)))];
+
+  /// <summary>
+  /// Returns the usage counters per livestream of the days from the hourly counters and the different clients of the days.
+  /// </summary>
+  internal static List<UsageCounts> DailyLivestreamUsage(ApplicationDBContext context, DateOnly from, DateOnly to)
+  {
+    var start = UtcStart(from);
+    var end = UtcStart(to.AddDays(1));
+    var hours = context.StatsLivestreamHourly
+      .Where(s => s.HourUtc >= start && s.HourUtc < end)
+      .Select(s => new { s.LivestreamId, s.HourUtc, s.EnabledMinutes, s.OnlineMinutes, s.ListenerMinutes, s.FallbackMinutes, s.PeakListeners })
+      .AsEnumerable()
+      .GroupBy(s => s.LivestreamId)
+      .ToDictionary(g => g.Key, g => g.ToList());
+    var clients = context.StatsLivestreamDaily
+      .Where(s => s.Day >= from && s.Day <= to && s.Clients > 0)
+      .GroupBy(s => s.LivestreamId)
+      .Select(g => new { Id = g.Key, Clients = g.Sum(s => (long)s.Clients) })
+      .ToDictionary(c => c.Id, c => c.Clients);
+    return [.. hours.Keys.Union(clients.Keys).Select(id =>
+    {
+      var rows = hours.GetValueOrDefault(id) ?? [];
+      return new UsageCounts(
+        id,
+        rows.Sum(s => (long)s.EnabledMinutes),
+        rows.Sum(s => (long)s.OnlineMinutes),
+        rows.Sum(s => s.ListenerMinutes),
+        rows.Sum(s => s.FallbackMinutes),
+        rows.Count > 0 ? rows.Max(s => s.PeakListeners) : 0,
+        rows.Where(s => s.EnabledMinutes > 0).Select(s => LocalDay(DateTime.SpecifyKind(s.HourUtc, DateTimeKind.Utc))).Distinct().Count(),
+        clients.GetValueOrDefault(id));
+    })];
+  }
 
   /// <summary>
   /// Returns the counters per year, month and weekday of the period.
@@ -97,11 +152,11 @@ internal static class StatisticsQueries
       .Select(g => new Counts(g.Key, g.Sum(s => (long)s.Plays), g.Sum(s => (long)s.CompletedPlays), g.Sum(s => (long)s.Skips), g.Sum(s => s.ListenedSeconds)))];
 
   /// <summary>
-  /// Returns the daily counters per livestream of the days.
+  /// Returns the daily counters per livestream of the days with starts.
   /// </summary>
   internal static List<Counts> DailyLivestreamCounts(ApplicationDBContext context, DateOnly from, DateOnly to) =>
     [.. context.StatsLivestreamDaily
-      .Where(s => s.Day >= from && s.Day <= to)
+      .Where(s => s.Day >= from && s.Day <= to && s.Starts > 0)
       .GroupBy(s => s.LivestreamId)
       .Select(g => new Counts(g.Key, g.Sum(s => (long)s.Starts), 0, 0, g.Sum(s => s.ListenedSeconds)))];
 
@@ -116,7 +171,7 @@ internal static class StatisticsQueries
       .Select(g => new { Day = g.Key, Plays = g.Sum(s => (long)s.Plays), Seconds = g.Sum(s => s.ListenedSeconds) })
       .ToList();
     var livestreams = context.StatsLivestreamDaily
-      .Where(s => s.Day >= from && s.Day <= to)
+      .Where(s => s.Day >= from && s.Day <= to && s.Starts > 0)
       .GroupBy(s => s.Day)
       .Select(g => new { Day = g.Key, Plays = g.Sum(s => (long)s.Starts), Seconds = g.Sum(s => s.ListenedSeconds) })
       .ToList();
@@ -179,6 +234,7 @@ internal static class StatisticsQueries
       context.StatsRecordDaily.Min(s => (DateOnly?)s.Day),
       context.StatsLivestreamDaily.Min(s => (DateOnly?)s.Day),
       context.StatsDaily.Min(s => (DateOnly?)s.Day),
+      context.StatsLivestreamHourly.Min(s => (DateTime?)s.HourUtc) is DateTime hour ? LocalDay(DateTime.SpecifyKind(hour, DateTimeKind.Utc)) : null,
     }.Min();
 
   /// <summary>

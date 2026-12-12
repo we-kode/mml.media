@@ -28,4 +28,9 @@ public class StatsLivestreamDaily
   /// Listened time in seconds.
   /// </summary>
   public long ListenedSeconds { get; set; }
+
+  /// <summary>
+  /// Number of different clients, which listened to the livestream on the day. Admins are not counted.
+  /// </summary>
+  public int Clients { get; set; }
 }

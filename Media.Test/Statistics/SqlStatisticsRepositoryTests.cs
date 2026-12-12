@@ -346,6 +346,61 @@ public sealed class SqlStatisticsRepositoryTests : IAsyncLifetime
     Assert.Empty(evaluation.Top(period, StatisticsDimension.Record, StatisticsMetric.Plays, 10));
   }
 
+  private LivestreamHourCounts Hour(DateTime hourUtc, int minutes, int listeners, int fallback, int clients = 0) =>
+    new(hourUtc, livestream)
+    {
+      EnabledMinutes = minutes,
+      OnlineMinutes = minutes - 10,
+      ListenerMinutes = (minutes - 10) * listeners,
+      FallbackMinutes = (minutes - 10) * fallback,
+      PeakListeners = listeners,
+      Clients = clients,
+    };
+
+  [Fact]
+  public async Task Livestreams_SumsTheHoursAndKeepsThePeakAndTheClients()
+  {
+    RequireDatabase();
+    await repository.Add([new PlayReport { LivestreamId = livestream, StartedAt = Noon, ListenedSeconds = 60 }]);
+    await repository.AddLivestreamUsage([Hour(Noon, 30, 4, 1, 3)], [new LivestreamDayClients(Day, livestream, 3)]);
+    await repository.AddLivestreamUsage([Hour(Noon, 30, 2, 0, 2), Hour(Noon.AddHours(1), 60, 1, 1, 1)], [new LivestreamDayClients(Day, livestream, 2)]);
+
+    var usage = Assert.Single(evaluation.Livestreams(Days(Day, Day)));
+
+    Assert.Equal(("Radio", 4, 3.0), (usage.Name, usage.PeakListeners, usage.AverageClientsPerDay));
+    Assert.Equal((20 * 4 + 20 * 2 + 50) / 90.0, usage.AverageListeners, 6);
+    Assert.Equal((20 + 50) / 170.0, usage.FallbackShare, 6);
+    Assert.Equal(170 / 3.0, usage.AverageMinutesPerClient, 6);
+    Assert.Equal(90 / 120.0, usage.Availability, 6);
+    Assert.Equal([(Noon, 4, 3), (Noon.AddHours(1), 1, 1)], usage.Points.Select(p => (p.StartUtc, p.PeakListeners, p.Clients)));
+    Assert.Equal(3, Assert.Single(Assert.Single(evaluation.Livestreams(Days(Day, Day.AddDays(6)))).Points).Clients);
+    Assert.Equal(1, Assert.Single(evaluation.Top(Days(Day, Day), StatisticsDimension.Livestream, StatisticsMetric.Plays, 10)).Plays);
+  }
+
+  [Fact]
+  public async Task Rollup_KeepsTheUsageOfLivestreams()
+  {
+    RequireDatabase();
+    await repository.AddLivestreamUsage(
+      [Hour(Noon, 30, 4, 1, 3), Hour(Noon.AddMonths(1), 60, 1, 1, 1)],
+      [new LivestreamDayClients(Day, livestream, 3), new LivestreamDayClients(Day.AddMonths(1), livestream, 1)]);
+    var period = Years(2025, 2025);
+    var before = evaluation.Livestreams(period);
+
+    Assert.Equal(1, await repository.Rollup(2025));
+    await repository.Cleanup(new DateOnly(2026, 6, 1), 2020);
+
+    using (var context = Context())
+    {
+      Assert.Empty(context.StatsLivestreamHourly);
+      Assert.Empty(context.StatsLivestreamDaily);
+    }
+
+    Assert.Equivalent(before, evaluation.Livestreams(period));
+    Assert.Equal((4, 2.0), (Assert.Single(before).PeakListeners, before[0].AverageClientsPerDay));
+    Assert.Empty(evaluation.Top(period, StatisticsDimension.Livestream, StatisticsMetric.Plays, 10));
+  }
+
   [Fact]
   public async Task Cleanup_KeepsDailyCountersOfYearsNotRolledUp()
   {

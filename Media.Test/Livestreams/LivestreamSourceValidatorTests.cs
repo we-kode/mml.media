@@ -86,9 +86,9 @@ public class LivestreamSourceValidatorTests
   [InlineData(null, LivestreamErrors.InvalidChannel)]
   [InlineData("../admin", LivestreamErrors.InvalidChannel)]
   [InlineData("de-1", null)]
-  public async Task Validate_EcgStreamNeedsAChannel(string? channel, string? error)
+  public async Task Validate_ChannelServerNeedsAChannel(string? channel, string? error)
   {
-    Assert.Equal(error, await Validate(LivestreamSourceType.EcgStream, new LivestreamSource { Url = "https://ecg.example", Channel = channel }));
+    Assert.Equal(error, await Validate(LivestreamSourceType.ChannelServer, new LivestreamSource { Url = "https://channels.example", Channel = channel }));
   }
 
   [Theory]

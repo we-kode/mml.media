@@ -29,6 +29,56 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
     return (firstDay, years.Min());
   }
 
+  public IList<StatisticsLivestreamUsage> Livestreams(StatisticsPeriod period)
+  {
+    using var context = contextFactory();
+    var usage = LivestreamUsage(context, period);
+    var ids = usage.Select(u => u.Id).ToList();
+    var titles = context.Livestreams.Where(l => ids.Contains(l.RecordId)).ToDictionary(l => l.RecordId, l => l.Title);
+    var points = new Dictionary<Guid, List<StatisticsLivestreamPoint>>();
+    if (!period.Yearly)
+    {
+      var start = UtcStart(period.From);
+      var end = UtcStart(period.To.AddDays(1));
+      var hourly = period.To.DayNumber - period.From.DayNumber < 2;
+      var dailyClients = context.StatsLivestreamDaily
+        .Where(s => s.Day >= period.From && s.Day <= period.To && s.Clients > 0 && ids.Contains(s.LivestreamId))
+        .ToDictionary(s => (s.LivestreamId, s.Day), s => s.Clients);
+      points = context.StatsLivestreamHourly
+        .Where(s => s.HourUtc >= start && s.HourUtc < end && ids.Contains(s.LivestreamId))
+        .AsEnumerable()
+        .GroupBy(s => s.LivestreamId)
+        .ToDictionary(g => g.Key, g => g
+          .GroupBy(s => hourly ? DateTime.SpecifyKind(s.HourUtc, DateTimeKind.Utc) : UtcStart(LocalDay(DateTime.SpecifyKind(s.HourUtc, DateTimeKind.Utc))))
+          .OrderBy(p => p.Key)
+          .Select(p => new StatisticsLivestreamPoint
+          {
+            StartUtc = p.Key,
+            PeakListeners = p.Max(s => s.PeakListeners),
+            AverageListeners = Ratio(p.Sum(s => s.ListenerMinutes), p.Sum(s => (long)s.OnlineMinutes)),
+            Clients = hourly ? p.Max(s => s.Clients) : dailyClients.GetValueOrDefault((g.Key, LocalDay(p.Key))),
+          })
+          .ToList());
+    }
+
+    return [.. usage
+      .Select(u => new StatisticsLivestreamUsage
+      {
+        Id = u.Id,
+        Name = titles.GetValueOrDefault(u.Id),
+        PeakListeners = u.PeakListeners,
+        AverageListeners = Ratio(u.ListenerMinutes, u.OnlineMinutes),
+        FallbackShare = Ratio(u.FallbackMinutes, u.ListenerMinutes),
+        AverageClientsPerDay = Ratio(u.ClientDays, u.EnabledDays),
+        AverageMinutesPerClient = Ratio(u.ListenerMinutes, u.ClientDays),
+        Availability = Ratio(u.OnlineMinutes, u.EnabledMinutes),
+        Points = points.GetValueOrDefault(u.Id) ?? [],
+      })
+      .OrderBy(u => u.Name ?? string.Empty, StringComparer.CurrentCultureIgnoreCase)];
+
+    static double Ratio(long value, long total) => total > 0 ? (double)value / total : 0;
+  }
+
   public StatisticsSummary Summary(StatisticsPeriod period)
   {
     using var context = contextFactory();
@@ -310,7 +360,7 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
     };
   }
 
-  private StatisticsKpis Kpis(ApplicationDBContext context, StatisticsPeriod period, int catalogue)
+  private static StatisticsKpis Kpis(ApplicationDBContext context, StatisticsPeriod period, int catalogue)
   {
     var records = RecordCounts(context, period);
     var livestreams = LivestreamCounts(context, period);

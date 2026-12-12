@@ -23,7 +23,7 @@ public static partial class LivestreamSourceExtensions
   /// <param name="type">The source type.</param>
   /// <returns>True for pulled sources.</returns>
   public static bool IsPull(this LivestreamSourceType type) =>
-    type is LivestreamSourceType.HttpPull or LivestreamSourceType.EcgStream or LivestreamSourceType.WebRtcPull or LivestreamSourceType.RtspSrtPull;
+    type is LivestreamSourceType.HttpPull or LivestreamSourceType.ChannelServer or LivestreamSourceType.WebRtcPull or LivestreamSourceType.RtspSrtPull;
 
   /// <summary>
   /// Returns whether encoders send to the livestream.
@@ -48,7 +48,7 @@ public static partial class LivestreamSourceExtensions
   /// <returns>The allowed schemes or an empty list for sources without url.</returns>
   public static string[] AllowedSchemes(this LivestreamSourceType type) => type switch
   {
-    LivestreamSourceType.HttpPull or LivestreamSourceType.EcgStream or LivestreamSourceType.WebRtcPull => ["http", "https"],
+    LivestreamSourceType.HttpPull or LivestreamSourceType.ChannelServer or LivestreamSourceType.WebRtcPull => ["http", "https"],
     LivestreamSourceType.RtspSrtPull => ["rtsp", "rtsps", "srt"],
     _ => [],
   };

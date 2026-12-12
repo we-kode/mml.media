@@ -32,6 +32,7 @@ namespace Media.DBContext
     public DbSet<ClientSetting> ClientSettings { get; set; } = null!;
     public DbSet<StatsRecordDaily> StatsRecordDaily { get; set; } = null!;
     public DbSet<StatsLivestreamDaily> StatsLivestreamDaily { get; set; } = null!;
+    public DbSet<StatsLivestreamHourly> StatsLivestreamHourly { get; set; } = null!;
     public DbSet<StatsHourly> StatsHourly { get; set; } = null!;
     public DbSet<StatsDaily> StatsDaily { get; set; } = null!;
     public DbSet<StatsRecordYearly> StatsRecordYearly { get; set; } = null!;
@@ -228,6 +229,7 @@ namespace Media.DBContext
       modelBuilder.Entity<StatsRecordDaily>().HasKey(s => new { s.Day, s.RecordId });
       modelBuilder.Entity<StatsLivestreamDaily>().HasKey(s => new { s.Day, s.LivestreamId });
       modelBuilder.Entity<StatsHourly>().HasKey(s => s.HourUtc);
+      modelBuilder.Entity<StatsLivestreamHourly>().HasKey(s => new { s.HourUtc, s.LivestreamId });
       modelBuilder.Entity<StatsDaily>().HasKey(s => s.Day);
       modelBuilder.Entity<StatsRecordYearly>().HasKey(s => new { s.Year, s.RecordId });
       modelBuilder.Entity<StatsLivestreamYearly>().HasKey(s => new { s.Year, s.LivestreamId });

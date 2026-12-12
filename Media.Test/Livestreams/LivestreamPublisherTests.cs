@@ -138,7 +138,7 @@ public class LivestreamPublisherTests
 
   [Theory]
   [InlineData(LivestreamSourceType.WebRtcPush)]
-  [InlineData(LivestreamSourceType.EcgStream)]
+  [InlineData(LivestreamSourceType.ChannelServer)]
   [InlineData(LivestreamSourceType.IcecastPush)]
   public void HasPublisher_OnlyForSourcesMediaConnects(LivestreamSourceType type)
   {
@@ -190,14 +190,15 @@ public class LivestreamPublisherTests
   {
     public Mock<ILivestreamRepository> Repository { get; } = new();
     public Mock<ILivestreamReconciler> Reconciler { get; } = new();
+    public Mock<ILivestreamNotifier> Notifier { get; } = new();
     public List<LivestreamSettings> Livestreams { get; } = [];
     public List<Guid> Started { get; } = [];
 
     public LiveChannelManager Create()
     {
       Repository.Setup(r => r.LoadAll()).Returns(() => Livestreams);
-      Reconciler.Setup(r => r.Status(It.IsAny<Guid>())).Returns(new LivestreamStatus(LivestreamState.Standby, 0));
-      return new LiveChannelManager(Repository.Object, Reconciler.Object, null!, NullLoggerFactory.Instance, settings =>
+      Reconciler.Setup(r => r.Status(It.IsAny<Guid>())).Returns(new LivestreamStatus(LivestreamState.Standby, 0, 0));
+      return new LiveChannelManager(Repository.Object, Reconciler.Object, null!, Notifier.Object, NullLoggerFactory.Instance, settings =>
       {
         Started.Add(settings.RecordId);
         return new LivestreamPublisher(settings.RecordId, _ => Task.FromResult<PublisherPlan?>(null), NullLogger.Instance, backoff: (TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)));
@@ -227,6 +228,27 @@ public class LivestreamPublisherTests
     manager.Update(now.AddSeconds(1) + LiveChannelManager.DemandTime, TestContext.Current.CancellationToken);
     Assert.Null(manager.Publisher(onDemand.RecordId));
     Assert.NotNull(manager.Publisher(soundCard.RecordId));
+  }
+
+  [Fact]
+  public void Manager_OnDemandSourcesKeepRunningWhileAnAdminListens()
+  {
+    var setup = new ManagerSetup();
+    var onDemand = new LivestreamSettings { RecordId = Guid.NewGuid(), SourceType = LivestreamSourceType.HttpPull, Enabled = true, Source = new LivestreamSource { OnDemand = true } };
+    setup.Livestreams.Add(onDemand);
+    var manager = setup.Create();
+    var played = true;
+    setup.Reconciler.Setup(r => r.IsPlayed(LivestreamPaths.Live(onDemand.RecordId))).Returns(() => played);
+    var now = DateTimeOffset.UtcNow;
+
+    manager.Demand(onDemand.RecordId);
+    manager.Update(now, TestContext.Current.CancellationToken);
+    manager.Update(now + LiveChannelManager.DemandTime, TestContext.Current.CancellationToken);
+    Assert.NotNull(manager.Publisher(onDemand.RecordId));
+
+    played = false;
+    manager.Update(now + LiveChannelManager.DemandTime + LiveChannelManager.IdleTime, TestContext.Current.CancellationToken);
+    Assert.Null(manager.Publisher(onDemand.RecordId));
   }
 
   [Fact]

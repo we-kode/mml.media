@@ -1,5 +1,6 @@
 using Media.API.Services;
 using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Services;
 using Media.Application.Models.Statistics;
 using Microsoft.Extensions.Hosting;
 using System;
@@ -9,10 +10,17 @@ using System.Threading.Tasks;
 namespace Media.API.HostedServices;
 
 /// <summary>
-/// Adds the buffered plays and the counted listeners to the counters every minute, as the only writer of the counters. Once a day
+/// Adds the buffered plays, the counted listeners and the sampled usage and clients of livestreams to the counters every minute, as the only writer of the counters. Once a day
 /// sums up finished years and deletes counters older than the configured retentions.
 /// </summary>
-public class StatisticsWorker(PlayBuffer buffer, ListenerCounter counter, IStatisticsRepository repository, ISettingRepository settings) : BackgroundService
+public class StatisticsWorker(
+  PlayBuffer buffer,
+  ListenerCounter counter,
+  LivestreamStatistics livestreams,
+  ILivestreamReconciler reconciler,
+  LivestreamSessions sessions,
+  IStatisticsRepository repository,
+  ISettingRepository settings) : BackgroundService
 {
   private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
   private DateOnly maintained;
@@ -66,6 +74,26 @@ public class StatisticsWorker(PlayBuffer buffer, ListenerCounter counter, IStati
       catch
       {
         counter.Retry(counts);
+        throw;
+      }
+
+      var enabled = StatisticsSettings.Enabled(settings.Get(StatisticsSettings.EnabledKey, string.Empty));
+      if (enabled)
+      {
+        livestreams.Sample(nowUtc, reconciler.Statuses, sessions.ListeningClients());
+      }
+
+      var usage = livestreams.Take();
+      try
+      {
+        if (enabled && (usage.Hours.Count > 0 || usage.Days.Count > 0))
+        {
+          await repository.AddLivestreamUsage(usage.Hours, usage.Days).ConfigureAwait(false);
+        }
+      }
+      catch
+      {
+        livestreams.Return(usage);
         throw;
       }
 

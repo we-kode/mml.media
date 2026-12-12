@@ -53,7 +53,8 @@
     "HlsProxyPort": 5054,
     "StatusIntervalSeconds": 1,
     "ReconcileIntervalSeconds": 30,
-    "MaxSessionHours": 24
+    "MaxSessionHours": 24,
+    "MaxSessionsPerClient": 2
   },
   "Federation": {
     "PublicUrl": "",

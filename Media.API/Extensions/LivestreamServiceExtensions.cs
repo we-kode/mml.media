@@ -21,7 +21,7 @@ using System.Threading;
 namespace Media.API.Extensions;
 
 /// <summary>
-/// Registers the livestreams: encrypted credentials of sources, MediaMTX, the publishers of Media and the internal endpoints.
+/// Registers the livestreams: encrypted credentials of sources, MediaMTX, the publishers of Media, the listening sessions, the hub events and the internal endpoints.
 /// </summary>
 public static class LivestreamServiceExtensions
 {
@@ -50,12 +50,12 @@ public static class LivestreamServiceExtensions
     services.AddSingleton<ILivestreamSourceValidator>(validator);
     services.AddSingleton<IAudioDevices>(sp => new AudioDevices(sp.GetRequiredService<IMemoryCache>()));
     services
-      .AddHttpClient<IEcgChannelClient, EcgChannelClient>(c =>
+      .AddHttpClient<IChannelServerClient, ChannelServerClient>(c =>
       {
         c.Timeout = TimeSpan.FromSeconds(10);
         c.MaxResponseContentBufferSize = 256 * 1024;
       })
-      .ConfigurePrimaryHttpMessageHandler(_ => EcgChannelClient.CreateHandler(validator));
+      .ConfigurePrimaryHttpMessageHandler(_ => ChannelServerClient.CreateHandler(validator));
     services
       .AddHttpClient<LivestreamSourceClient>(c => c.Timeout = Timeout.InfiniteTimeSpan)
       .ConfigurePrimaryHttpMessageHandler(_ => LivestreamSourceClient.CreateHandler(validator));
@@ -75,6 +75,8 @@ public static class LivestreamServiceExtensions
       })
       .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
     services.AddTransient<IAccessTokenValidator, AccessTokenValidator>();
+    services.AddSingleton<LivestreamSessions>();
+    services.AddSingleton<LivestreamStatistics>();
     services.AddTransient<MediaMtxAuthorizer>();
     services.AddSingleton<LivestreamReconciler>();
     services.AddSingleton<ILivestreamReconciler>(sp => sp.GetRequiredService<LivestreamReconciler>());
@@ -84,10 +86,13 @@ public static class LivestreamServiceExtensions
     services.AddSingleton(new LivestreamHlsProxy(mediaMtxOptions.HlsProxyPort));
     services.AddSingleton<LivestreamPublisherFactory>();
     services.AddSingleton(sp => new LivestreamLevelReader(credentials, mediaMtxOptions, sp.GetRequiredService<ILogger<LivestreamLevelReader>>()));
+    services.AddSingleton<LivestreamNotifier>();
+    services.AddSingleton<ILivestreamNotifier>(sp => sp.GetRequiredService<LivestreamNotifier>());
     services.AddSingleton(sp => new LiveChannelManager(
       sp.GetRequiredService<ILivestreamRepository>(),
       sp.GetRequiredService<ILivestreamReconciler>(),
       sp.GetRequiredService<LivestreamPublisherFactory>(),
+      sp.GetRequiredService<ILivestreamNotifier>(),
       sp.GetRequiredService<ILoggerFactory>()));
     services.AddSingleton<ILivestreamDemand>(sp => sp.GetRequiredService<LiveChannelManager>());
     services.AddHostedService(sp => sp.GetRequiredService<LiveChannelManager>());

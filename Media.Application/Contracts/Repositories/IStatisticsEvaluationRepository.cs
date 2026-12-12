@@ -18,6 +18,12 @@ public interface IStatisticsEvaluationRepository
   (DateOnly? FirstDay, int? FirstYear) Range();
 
   /// <summary>
+  /// Returns the usage of all livestreams with counters in the period, ordered by name.
+  /// </summary>
+  /// <param name="period">The evaluated period.</param>
+  IList<StatisticsLivestreamUsage> Livestreams(StatisticsPeriod period);
+
+  /// <summary>
   /// Returns the key figures of the period and of the period before.
   /// </summary>
   /// <param name="period">The evaluated period.</param>

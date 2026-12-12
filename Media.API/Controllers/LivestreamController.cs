@@ -1,6 +1,7 @@
 ﻿using Asp.Versioning;
 using Media.API.Contracts;
 using Media.API.Extensions;
+using Media.API.HostedServices;
 using Media.API.Services;
 using Media.Application.Constants;
 using Media.Application.Contracts.IO;
@@ -32,8 +33,9 @@ public class LivestreamController(
   ILivestreamSecretProtector protector,
   ILivestreamSourceValidator validator,
   IAudioDevices audioDevices,
-  IEcgChannelClient ecgClient,
+  IChannelServerClient channelClient,
   ILivestreamReconciler reconciler,
+  LiveChannelManager channels,
   LivestreamSourceTester tester) : ControllerBase
 {
   /// <summary>
@@ -44,7 +46,7 @@ public class LivestreamController(
   public IActionResult Capabilities() => Ok(new { whep = LivestreamPaths.Whep, hls = LivestreamPaths.Hls });
 
   /// <summary>
-  /// Loads a list of existing livestreams.
+  /// Loads a list of existing livestreams with their current state. Admins also receive the numbers of listeners.
   /// </summary>
   /// <param name="filter">Filter request to filter the list</param>
   /// <param name="skip">Offset of the list</param>
@@ -55,7 +57,16 @@ public class LivestreamController(
   {
     var isAdmin = HttpContext.IsAdmin();
     var clientGroups = await HttpContext.ClientGroups(authClient);
-    return repository.List(filter, !isAdmin, clientGroups, skip, take);
+    var livestreams = repository.List(filter, !isAdmin, clientGroups, skip, take);
+    foreach (var livestream in livestreams.Items)
+    {
+      var status = reconciler.Status(livestream.RecordId);
+      livestream.State = status.State;
+      livestream.Listeners = isAdmin ? status.Listeners : null;
+      livestream.FallbackListeners = isAdmin ? status.FallbackListeners : null;
+    }
+
+    return livestreams;
   }
 
   /// <summary>
@@ -84,6 +95,7 @@ public class LivestreamController(
   public IActionResult Assign([FromBody] AssignmentRequest request)
   {
     repository.Assign(request.Items, request.InitGroups, request.Groups);
+    reconciler.Trigger();
     return Ok();
   }
 
@@ -118,8 +130,15 @@ public class LivestreamController(
     }
 
     var settings = repository.Load(id);
+    var status = reconciler.Status(id);
     if (HttpContext.IsAdmin())
     {
+      var publisher = channels.Publisher(id);
+      settings.State = status.State;
+      settings.Listeners = status.Listeners;
+      settings.FallbackListeners = status.FallbackListeners;
+      settings.Restarts = publisher?.RestartsToday ?? 0;
+      settings.LastError = publisher?.LastError;
       return Ok(settings);
     }
 
@@ -129,7 +148,7 @@ public class LivestreamController(
       return Forbid();
     }
 
-    return Ok(new Livestream { RecordId = settings.RecordId, Title = settings.Title, Kind = settings.Kind });
+    return Ok(new Livestream { RecordId = settings.RecordId, Title = settings.Title, Kind = settings.Kind, State = status.State });
   }
 
   /// <summary>
@@ -263,7 +282,7 @@ public class LivestreamController(
   public IList<AudioDevice> Devices() => audioDevices.List();
 
   /// <summary>
-  /// Loads one chunk of the channels of an ecg stream instance.
+  /// Loads one chunk of the channels of a channel server.
   /// </summary>
   /// <param name="request">Address and api key of the instance.</param>
   /// <param name="filter">Text the name of the channels contains.</param>
@@ -272,13 +291,13 @@ public class LivestreamController(
   /// <param name="cancellationToken">Cancels the request.</param>
   /// <response code="400">If the address is invalid or not allowed.</response>
   /// <response code="502">If the instance is not reachable, rejects the api key or answers unexpected. The response contains the error code.</response>
-  [HttpPost("ecg/channels")]
-  [ProducesResponseType<EcgChannels>(StatusCodes.Status200OK)]
+  [HttpPost("channels")]
+  [ProducesResponseType<LivestreamChannels>(StatusCodes.Status200OK)]
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
   [ProducesResponseType(StatusCodes.Status502BadGateway)]
   [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
-  public async Task<IActionResult> EcgChannels(
-    [FromBody] EcgChannelsRequest request,
+  public async Task<IActionResult> Channels(
+    [FromBody] LivestreamChannelsRequest request,
     [FromQuery] string? filter,
     [FromQuery] int skip = Application.Constants.List.Skip,
     [FromQuery] int take = Application.Constants.List.Take,
@@ -296,12 +315,12 @@ public class LivestreamController(
     {
       var settings = repository.Load(request.RecordId.Value);
       var stored = repository.LoadProtectedSecret(settings.RecordId);
-      apiKey = settings.SourceType == LivestreamSourceType.EcgStream && stored != null && SameHost(settings.Source.Url, url)
+      apiKey = settings.SourceType == LivestreamSourceType.ChannelServer && stored != null && SameHost(settings.Source.Url, url)
         ? protector.Unprotect(stored)?.Token
         : null;
     }
 
-    var (channels, loadError) = await ecgClient.List(url, apiKey, filter, Math.Max(skip, 0), Math.Clamp(take, 1, Application.Constants.List.Take), cancellationToken).ConfigureAwait(false);
+    var (channels, loadError) = await channelClient.List(url, apiKey, filter, Math.Max(skip, 0), Math.Clamp(take, 1, Application.Constants.List.Take), cancellationToken).ConfigureAwait(false);
     return loadError == null ? Ok(channels) : Error(loadError, StatusCodes.Status502BadGateway);
   }
 
@@ -405,7 +424,7 @@ public class LivestreamController(
 
       source = split.Value.Source;
       source.OnDemand = requested.OnDemand;
-      source.Channel = type == LivestreamSourceType.EcgStream ? requested.Channel?.Trim() : null;
+      source.Channel = type == LivestreamSourceType.ChannelServer ? requested.Channel?.Trim() : null;
       source.HeaderName = string.IsNullOrWhiteSpace(requested.HeaderName) ? null : requested.HeaderName.Trim();
       source.QueryName = string.IsNullOrWhiteSpace(requested.QueryName) ? null : requested.QueryName.Trim();
       secret.Username = Coalesce(secret.Username, split.Value.Secret.Username);
