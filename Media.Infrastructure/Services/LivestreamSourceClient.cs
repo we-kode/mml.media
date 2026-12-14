@@ -1,5 +1,7 @@
+using Media.Application.Constants;
 using Media.Application.Contracts.Services;
 using Media.Application.Models;
+using Media.Infrastructure.Exceptions;
 using System;
 using System.Net;
 using System.Net.Http;
@@ -72,13 +74,13 @@ public class LivestreamSourceClient(HttpClient client, ILivestreamSourceValidato
         var next = location.IsAbsoluteUri ? location : new Uri(current, location);
         if (redirects >= MaxRedirects)
         {
-          throw new HttpRequestException($"The source redirected more than {MaxRedirects} times.");
+          throw new SourceRequestException(LivestreamTestReasons.TooManyRedirects, $"The source redirected more than {MaxRedirects} times.");
         }
 
         if (next.Scheme != Uri.UriSchemeHttp && next.Scheme != Uri.UriSchemeHttps
           || (validator != null && !await validator.IsAllowedHost(next.IdnHost, cancellationToken).ConfigureAwait(false)))
         {
-          throw new HttpRequestException("The source redirected to a forbidden target.");
+          throw new SourceRequestException(LivestreamTestReasons.ForbiddenTarget, "The source redirected to a forbidden target.");
         }
 
         current = next;

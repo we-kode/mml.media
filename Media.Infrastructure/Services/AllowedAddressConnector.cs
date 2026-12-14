@@ -1,3 +1,5 @@
+using Media.Application.Constants;
+using Media.Infrastructure.Exceptions;
 using System;
 using System.Linq;
 using System.Net;
@@ -27,7 +29,7 @@ public static class AllowedAddressConnector
     var allowed = addresses.Where(isAllowed).ToArray();
     if (allowed.Length == 0)
     {
-      throw new HttpRequestException($"Connections to '{context.DnsEndPoint.Host}' are not allowed.");
+      throw new SourceRequestException(LivestreamTestReasons.ForbiddenTarget, $"Connections to '{context.DnsEndPoint.Host}' are not allowed.");
     }
 
     var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };

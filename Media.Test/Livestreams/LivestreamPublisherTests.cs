@@ -6,6 +6,7 @@ using Media.Application.Contracts.Services;
 using Media.Application.Models;
 using Media.Application.Models.Options;
 using Media.Application.Types;
+using Media.Infrastructure.Exceptions;
 using Media.Infrastructure.Services;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -437,8 +438,9 @@ public class LivestreamPublisherTests
     var handler = new RedirectHandler(url => url.Host == "radio.example" ? target : null);
     var source = new LivestreamSource { Url = "https://radio.example/start" };
 
-    await Assert.ThrowsAsync<HttpRequestException>(() => new LivestreamSourceClient(new HttpClient(handler), validator.Object)
+    var error = await Assert.ThrowsAsync<SourceRequestException>(() => new LivestreamSourceClient(new HttpClient(handler), validator.Object)
       .Get(new Uri(source.Url), source, new LivestreamSecret(), TestContext.Current.CancellationToken));
+    Assert.Equal(LivestreamTestReasons.ForbiddenTarget, error.Reason);
     Assert.Single(handler.Requests);
   }
 
@@ -448,8 +450,9 @@ public class LivestreamPublisherTests
     var handler = new RedirectHandler(url => $"/hop{handlerHop(url) + 1}");
     var source = new LivestreamSource { Url = "https://radio.example/hop0" };
 
-    await Assert.ThrowsAsync<HttpRequestException>(() => new LivestreamSourceClient(new HttpClient(handler))
+    var error = await Assert.ThrowsAsync<SourceRequestException>(() => new LivestreamSourceClient(new HttpClient(handler))
       .Get(new Uri(source.Url), source, new LivestreamSecret(), TestContext.Current.CancellationToken));
+    Assert.Equal(LivestreamTestReasons.TooManyRedirects, error.Reason);
     Assert.Equal(LivestreamSourceClient.MaxRedirects + 1, handler.Requests.Count);
 
     static int handlerHop(Uri url) => int.Parse(url.AbsolutePath["/hop".Length..]);

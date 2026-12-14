@@ -60,6 +60,7 @@ public static class LivestreamServiceExtensions
       .AddHttpClient<LivestreamSourceClient>(c => c.Timeout = Timeout.InfiniteTimeSpan)
       .ConfigurePrimaryHttpMessageHandler(_ => LivestreamSourceClient.CreateHandler(validator));
     services.AddSingleton<LivestreamSourceTester>();
+    services.AddTransient<LivestreamSourceChanges>();
 
     // MediaMTX
     var credentials = new MediaMtxCredentials();

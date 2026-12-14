@@ -80,9 +80,10 @@ public class LivestreamControllerTests
       claims.Add(new Claim(Claims.Role, role));
     }
 
-    return new LivestreamController(repository.Object, authClient.Object, protector, validator.Object, Mock.Of<IAudioDevices>(), channelClient.Object, reconciler.Object,
+    return new LivestreamController(repository.Object, authClient.Object, validator.Object, Mock.Of<IAudioDevices>(), channelClient.Object, reconciler.Object,
       new LiveChannelManager(repository.Object, reconciler.Object, null!, Mock.Of<ILivestreamNotifier>(), NullLoggerFactory.Instance),
       new LivestreamSourceTester(Mock.Of<IServiceProvider>(), devices.Object, new Media.Infrastructure.Services.LivestreamSourceValidator(new LivestreamOptions())),
+      new LivestreamSourceChanges(repository.Object, protector),
       mediaMtx.Object)
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) } },
@@ -333,7 +334,7 @@ public class LivestreamControllerTests
 
     var result = Assert.IsType<OkObjectResult>(await Create().Test(request, CancellationToken.None));
 
-    Assert.Equal(code, JsonSerializer.SerializeToElement(result.Value).GetProperty("code").GetString());
+    Assert.Equal(code, Assert.IsType<LivestreamTestResult>(result.Value).Code);
   }
 
   [Fact]
@@ -344,7 +345,7 @@ public class LivestreamControllerTests
 
     var result = Assert.IsType<OkObjectResult>(await Create().Test(request, CancellationToken.None));
 
-    Assert.Equal(LivestreamErrors.NotTestable, JsonSerializer.SerializeToElement(result.Value).GetProperty("code").GetString());
+    Assert.Equal(LivestreamErrors.NotTestable, Assert.IsType<LivestreamTestResult>(result.Value).Code);
   }
 
   [Fact]

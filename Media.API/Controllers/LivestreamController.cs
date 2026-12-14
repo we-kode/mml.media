@@ -31,13 +31,13 @@ namespace Media.API.Controllers;
 public class LivestreamController(
   ILivestreamRepository repository,
   IAuthorizationClient authClient,
-  ILivestreamSecretProtector protector,
   ILivestreamSourceValidator validator,
   IAudioDevices audioDevices,
   IChannelServerClient channelClient,
   ILivestreamReconciler reconciler,
   LiveChannelManager channels,
   LivestreamSourceTester tester,
+  LivestreamSourceChanges changes,
   IMediaMtxClient mediaMtx) : ControllerBase
 {
   /// <summary>
@@ -201,23 +201,16 @@ public class LivestreamController(
     }
 
     var existing = request.RecordId.HasValue ? repository.Load(request.RecordId.Value) : null;
-    var change = ToSource(request, existing);
-    if (change == null)
+    if (changes.Read(request, existing) is not { } change)
     {
       return Error(LivestreamErrors.InvalidUrl);
     }
 
-    var (type, source, secret, migrated) = change.Value;
+    var (type, source, _, migrated) = change;
     var error = await validator.Validate(type, source, cancellationToken).ConfigureAwait(false);
     if (error != null)
     {
       return Error(error);
-    }
-
-    var storedSecret = StoredSecret(request, existing, type, source);
-    if (type.IsPull() && !secret.IsEmpty)
-    {
-      storedSecret = protector.Protect(Merge(secret, storedSecret == null ? null : protector.Unprotect(storedSecret)));
     }
 
     var id = request.RecordId ?? Guid.NewGuid();
@@ -231,7 +224,7 @@ public class LivestreamController(
       Kind = type.IsLocal() ? LivestreamKind.Audio : request.Kind ?? existing?.Kind ?? LivestreamKind.Audio,
       Migrated = migrated,
       Groups = request.Groups,
-    }, type.IsPull() ? storedSecret : null).ConfigureAwait(false);
+    }, changes.ProtectedSecret(request, existing, change)).ConfigureAwait(false);
     await channels.StopChanged().ConfigureAwait(false);
     reconciler.Trigger();
     return Ok(new { recordId = id });
@@ -342,15 +335,7 @@ public class LivestreamController(
       return Error(error);
     }
 
-    var apiKey = request.ApiKey;
-    if (string.IsNullOrEmpty(apiKey) && request.RecordId.HasValue && repository.Exists(request.RecordId.Value))
-    {
-      var settings = repository.Load(request.RecordId.Value);
-      var stored = repository.LoadProtectedSecret(settings.RecordId);
-      apiKey = settings.SourceType == LivestreamSourceType.ChannelServer && stored != null && SameHost(settings.Source.Url, url)
-        ? protector.Unprotect(stored)?.Token
-        : null;
-    }
+    var apiKey = string.IsNullOrEmpty(request.ApiKey) ? changes.StoredApiKey(request.RecordId, url) : request.ApiKey;
 
     var (channels, loadError) = await channelClient.List(url, apiKey, filter, Math.Max(skip, 0), Math.Clamp(take, 1, Application.Constants.List.Take), cancellationToken).ConfigureAwait(false);
     return loadError == null ? Ok(channels) : Error(loadError, StatusCodes.Status502BadGateway);
@@ -362,7 +347,8 @@ public class LivestreamController(
   /// </summary>
   /// <param name="request">The source to check, like when it is stored.</param>
   /// <param name="cancellationToken">Cancels the check.</param>
-  /// <returns>The error code or null in <c>code</c>, if the source works.</returns>
+  /// <returns>The error code or null in <c>code</c>, if the source works. On errors <c>reason</c> tells the cause, if known, with the http
+  /// <c>status</c> or the sent <c>contentType</c> of the source.</returns>
   /// <response code="400">If the source is invalid. The response contains the error code.</response>
   /// <response code="404">If livestream does not exists.</response>
   [HttpPost("test")]
@@ -377,34 +363,19 @@ public class LivestreamController(
     }
 
     var existing = request.RecordId.HasValue ? repository.Load(request.RecordId.Value) : null;
-    if (ToSource(request, existing) is not var (type, source, secret, _))
+    if (changes.Read(request, existing) is not { } change)
     {
       return Error(LivestreamErrors.InvalidUrl);
     }
 
-    var error = await validator.Validate(type, source, cancellationToken).ConfigureAwait(false);
+    var error = await validator.Validate(change.Type, change.Source, cancellationToken).ConfigureAwait(false);
     if (error != null)
     {
       return Error(error);
     }
 
-    var stored = StoredSecret(request, existing, type, source);
-    var code = await tester.Test(type, source, Merge(secret, stored == null ? null : protector.Unprotect(stored)), cancellationToken).ConfigureAwait(false);
-    return Ok(new { code });
+    return Ok(await tester.Test(change.Type, change.Source, changes.Secret(request, existing, change), cancellationToken).ConfigureAwait(false));
   }
-
-  private string? StoredSecret(LivestreamChangeRequest request, LivestreamSettings? existing, LivestreamSourceType type, LivestreamSource source) =>
-    !request.RemoveSecret && existing != null && existing.SourceType == type && SameHost(existing.Source.Url, source.Url)
-      ? repository.LoadProtectedSecret(existing.RecordId)
-      : null;
-
-  private static LivestreamSecret Merge(LivestreamSecret secret, LivestreamSecret? current) => new()
-  {
-    Username = Coalesce(secret.Username, current?.Username),
-    Password = Coalesce(secret.Password, current?.Password),
-    Token = Coalesce(secret.Token, current?.Token),
-    Query = Coalesce(secret.Query, current?.Query),
-  };
 
   private async Task<IActionResult> SetEnabled(Guid id, bool enabled)
   {
@@ -418,62 +389,6 @@ public class LivestreamController(
     reconciler.Trigger();
     return Ok();
   }
-
-  private static (LivestreamSourceType Type, LivestreamSource Source, LivestreamSecret Secret, bool Migrated)? ToSource(LivestreamChangeRequest request, LivestreamSettings? existing)
-  {
-    if (request.SourceType == null)
-    {
-      if (string.IsNullOrWhiteSpace(request.Url))
-      {
-        return existing == null ? null : (existing.SourceType, existing.Source, new LivestreamSecret(), existing.Migrated);
-      }
-
-      var split = LivestreamSourceExtensions.SplitCredentials(request.Url);
-      if (split == null)
-      {
-        return null;
-      }
-
-      split.Value.Source.OnDemand = true;
-      return (LivestreamSourceType.HttpPull, split.Value.Source, split.Value.Secret, true);
-    }
-
-    var type = request.SourceType.Value;
-    var requested = request.Source ?? new LivestreamSource();
-    var secret = request.Secret ?? new LivestreamSecret();
-    var source = new LivestreamSource();
-    if (type.IsLocal())
-    {
-      source.Device = requested.Device?.Trim();
-      source.Inputs = requested.Inputs;
-    }
-    else if (type.IsPull())
-    {
-      var split = LivestreamSourceExtensions.SplitCredentials(requested.Url);
-      if (split == null)
-      {
-        return null;
-      }
-
-      source = split.Value.Source;
-      source.OnDemand = requested.OnDemand;
-      source.Channel = type == LivestreamSourceType.ChannelServer ? requested.Channel?.Trim() : null;
-      source.HeaderName = string.IsNullOrWhiteSpace(requested.HeaderName) ? null : requested.HeaderName.Trim();
-      source.QueryName = string.IsNullOrWhiteSpace(requested.QueryName) ? null : requested.QueryName.Trim();
-      secret.Username = Coalesce(secret.Username, split.Value.Secret.Username);
-      secret.Password = Coalesce(secret.Password, split.Value.Secret.Password);
-      secret.Token = Coalesce(secret.Token, split.Value.Secret.Token);
-      secret.Query = Coalesce(secret.Query, split.Value.Secret.Query);
-    }
-
-    return (type, source, secret, false);
-  }
-
-  private static string? Coalesce(string? value, string? fallback) => string.IsNullOrEmpty(value) ? fallback : value;
-
-  private static bool SameHost(string? first, string? second) =>
-    Uri.TryCreate(first, UriKind.Absolute, out var a) && Uri.TryCreate(second, UriKind.Absolute, out var b)
-    && Uri.Compare(a, b, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
 
   private static ObjectResult Error(string code, int status = StatusCodes.Status400BadRequest) => new(new { code }) { StatusCode = status };
 }
