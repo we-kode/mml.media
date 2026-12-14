@@ -45,13 +45,6 @@ public interface ILivestreamRepository
   bool IsInGroup(Guid id, IList<Guid> clientGroups);
 
   /// <summary>
-  /// Returns the ids of the streams, which exist and are in one of the groups.
-  /// </summary>
-  /// <param name="ids">Ids of the streams to be checked.</param>
-  /// <param name="clientGroups">Groups of the user.</param>
-  Task<IList<Guid>> InGroups(IEnumerable<Guid> ids, IList<Guid> clientGroups);
-
-  /// <summary>
   /// Loads list of livestreams.
   /// </summary>
   /// <param name="filter">Streams will be filtered by given filter.</param>

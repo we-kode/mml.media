@@ -26,4 +26,9 @@ public class StatisticsTimelinePoint
   /// Different listeners of the day or the average per day of the year.
   /// </summary>
   public double ActiveListeners { get; set; }
+
+  /// <summary>
+  /// Different livestream listeners of the day or the average per day of the year with livestream listeners.
+  /// </summary>
+  public double LivestreamListeners { get; set; }
 }

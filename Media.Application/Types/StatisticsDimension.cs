@@ -31,11 +31,6 @@ public enum StatisticsDimension
   Language = 5,
 
   /// <summary>
-  /// Groups by livestream.
-  /// </summary>
-  Livestream = 6,
-
-  /// <summary>
   /// Groups records with a similar title.
   /// </summary>
   TitleGroup = 7,

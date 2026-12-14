@@ -1200,6 +1200,10 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("active_listeners");
 
+                    b.Property<int>("LivestreamListeners")
+                        .HasColumnType("integer")
+                        .HasColumnName("livestream_listeners");
+
                     b.HasKey("Day")
                         .HasName("pk_stats_daily");
 
@@ -1228,6 +1232,10 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("listening_hours");
 
+                    b.Property<int>("LivestreamHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("livestream_hours");
+
                     b.Property<int>("Plays")
                         .HasColumnType("integer")
                         .HasColumnName("plays");
@@ -1235,6 +1243,10 @@ namespace Media.DBContext.Migrations
                     b.Property<long>("SumListeners")
                         .HasColumnType("bigint")
                         .HasColumnName("sum_listeners");
+
+                    b.Property<long>("SumLivestreamListeners")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sum_livestream_listeners");
 
                     b.HasKey("Year", "Weekday", "Hour")
                         .HasName("pk_stats_heatmap_yearly");
@@ -1255,6 +1267,10 @@ namespace Media.DBContext.Migrations
                     b.Property<int>("Listeners")
                         .HasColumnType("integer")
                         .HasColumnName("listeners");
+
+                    b.Property<int>("LivestreamListeners")
+                        .HasColumnType("integer")
+                        .HasColumnName("livestream_listeners");
 
                     b.Property<int>("Plays")
                         .HasColumnType("integer")
@@ -1279,14 +1295,6 @@ namespace Media.DBContext.Migrations
                     b.Property<int>("Clients")
                         .HasColumnType("integer")
                         .HasColumnName("clients");
-
-                    b.Property<long>("ListenedSeconds")
-                        .HasColumnType("bigint")
-                        .HasColumnName("listened_seconds");
-
-                    b.Property<int>("Starts")
-                        .HasColumnType("integer")
-                        .HasColumnName("starts");
 
                     b.HasKey("Day", "LivestreamId")
                         .HasName("pk_stats_livestream_daily");
@@ -1360,10 +1368,6 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("fallback_minutes");
 
-                    b.Property<long>("ListenedSeconds")
-                        .HasColumnType("bigint")
-                        .HasColumnName("listened_seconds");
-
                     b.Property<long>("ListenerMinutes")
                         .HasColumnType("bigint")
                         .HasColumnName("listener_minutes");
@@ -1375,10 +1379,6 @@ namespace Media.DBContext.Migrations
                     b.Property<int>("PeakListeners")
                         .HasColumnType("integer")
                         .HasColumnName("peak_listeners");
-
-                    b.Property<int>("Starts")
-                        .HasColumnType("integer")
-                        .HasColumnName("starts");
 
                     b.HasKey("Year", "LivestreamId")
                         .HasName("pk_stats_livestream_yearly");
@@ -1408,6 +1408,10 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("listening_days");
 
+                    b.Property<int>("LivestreamDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("livestream_days");
+
                     b.Property<int>("Plays")
                         .HasColumnType("integer")
                         .HasColumnName("plays");
@@ -1415,6 +1419,10 @@ namespace Media.DBContext.Migrations
                     b.Property<long>("SumActiveListeners")
                         .HasColumnType("bigint")
                         .HasColumnName("sum_active_listeners");
+
+                    b.Property<long>("SumLivestreamListeners")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sum_livestream_listeners");
 
                     b.HasKey("Year", "Month", "Weekday")
                         .HasName("pk_stats_month_yearly");

@@ -4,6 +4,7 @@ using Media.Application.Contracts.Services;
 using Media.Application.Models.Statistics;
 using Microsoft.Extensions.Hosting;
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -42,7 +43,7 @@ public class StatisticsWorker(
   }
 
   /// <summary>
-  /// Stores the buffered plays and the counted listeners and runs the daily maintenance if it did not run on the current day.
+  /// Stores the buffered plays, the sampled livestreams and the counted listeners, which include the clients listening to livestreams, and runs the daily maintenance if it did not run on the current day.
   /// </summary>
   /// <param name="nowUtc">The current time in UTC.</param>
   public async Task Run(DateTime nowUtc)
@@ -63,6 +64,17 @@ public class StatisticsWorker(
         throw;
       }
 
+      var enabled = StatisticsSettings.Enabled(settings.Get(StatisticsSettings.EnabledKey, string.Empty));
+      if (enabled)
+      {
+        var clients = sessions.ListeningClients();
+        livestreams.Sample(nowUtc, reconciler.Statuses, clients);
+        foreach (var client in clients.Values.SelectMany(c => c).Distinct())
+        {
+          counter.Add(client, nowUtc);
+        }
+      }
+
       var counts = counter.Counts(nowUtc);
       try
       {
@@ -77,12 +89,6 @@ public class StatisticsWorker(
         throw;
       }
 
-      var enabled = StatisticsSettings.Enabled(settings.Get(StatisticsSettings.EnabledKey, string.Empty));
-      if (enabled)
-      {
-        livestreams.Sample(nowUtc, reconciler.Statuses, sessions.ListeningClients());
-      }
-
       var usage = livestreams.Take();
       try
       {
@@ -94,6 +100,20 @@ public class StatisticsWorker(
       catch
       {
         livestreams.Return(usage);
+        throw;
+      }
+
+      var livestreamListeners = livestreams.Listeners.Counts(nowUtc);
+      try
+      {
+        if (livestreamListeners.Count > 0)
+        {
+          await repository.SetLivestreamListeners(livestreamListeners).ConfigureAwait(false);
+        }
+      }
+      catch
+      {
+        livestreams.Listeners.Retry(livestreamListeners);
         throw;
       }
 

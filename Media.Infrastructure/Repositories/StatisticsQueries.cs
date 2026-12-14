@@ -20,7 +20,7 @@ internal static class StatisticsQueries
   /// <summary>
   /// Summed counters of a day.
   /// </summary>
-  internal sealed record DayCounts(DateOnly Day, long Plays, long Seconds, int Listeners);
+  internal sealed record DayCounts(DateOnly Day, long Plays, long Seconds, int Listeners, int LivestreamListeners);
 
   /// <summary>
   /// Summed usage counters of a livestream, sampled every minute.
@@ -58,19 +58,6 @@ internal static class StatisticsQueries
         .GroupBy(s => s.RecordId)
         .Select(g => new Counts(g.Key, g.Sum(s => (long)s.Plays), g.Sum(s => (long)s.CompletedPlays), g.Sum(s => (long)s.Skips), g.Sum(s => s.ListenedSeconds))),
       (from, to) => DailyRecordCounts(context, from, to)));
-
-  /// <summary>
-  /// Returns the counters per livestream of the period.
-  /// </summary>
-  internal static List<Counts> LivestreamCounts(ApplicationDBContext context, StatisticsPeriod period) =>
-    Merge(FromSources(
-      context,
-      period,
-      (from, to) => context.StatsLivestreamYearly
-        .Where(s => s.Year >= from && s.Year <= to && s.Starts > 0)
-        .GroupBy(s => s.LivestreamId)
-        .Select(g => new Counts(g.Key, g.Sum(s => (long)s.Starts), 0, 0, g.Sum(s => s.ListenedSeconds))),
-      (from, to) => DailyLivestreamCounts(context, from, to)));
 
   /// <summary>
   /// Returns the usage counters per livestream of the period.
@@ -152,16 +139,7 @@ internal static class StatisticsQueries
       .Select(g => new Counts(g.Key, g.Sum(s => (long)s.Plays), g.Sum(s => (long)s.CompletedPlays), g.Sum(s => (long)s.Skips), g.Sum(s => s.ListenedSeconds)))];
 
   /// <summary>
-  /// Returns the daily counters per livestream of the days with starts.
-  /// </summary>
-  internal static List<Counts> DailyLivestreamCounts(ApplicationDBContext context, DateOnly from, DateOnly to) =>
-    [.. context.StatsLivestreamDaily
-      .Where(s => s.Day >= from && s.Day <= to && s.Starts > 0)
-      .GroupBy(s => s.LivestreamId)
-      .Select(g => new Counts(g.Key, g.Sum(s => (long)s.Starts), 0, 0, g.Sum(s => s.ListenedSeconds)))];
-
-  /// <summary>
-  /// Returns the counters of all days with plays or listeners in the range.
+  /// Returns the counters of all days with plays, listeners or livestream listeners in the range.
   /// </summary>
   internal static List<DayCounts> Days(ApplicationDBContext context, DateOnly from, DateOnly to)
   {
@@ -170,26 +148,22 @@ internal static class StatisticsQueries
       .GroupBy(s => s.Day)
       .Select(g => new { Day = g.Key, Plays = g.Sum(s => (long)s.Plays), Seconds = g.Sum(s => s.ListenedSeconds) })
       .ToList();
-    var livestreams = context.StatsLivestreamDaily
-      .Where(s => s.Day >= from && s.Day <= to && s.Starts > 0)
-      .GroupBy(s => s.Day)
-      .Select(g => new { Day = g.Key, Plays = g.Sum(s => (long)s.Starts), Seconds = g.Sum(s => s.ListenedSeconds) })
-      .ToList();
-    var listeners = context.StatsDaily.Where(s => s.Day >= from && s.Day <= to).ToDictionary(s => s.Day, s => s.ActiveListeners);
-    return [.. records.Concat(livestreams)
+    var listeners = context.StatsDaily.Where(s => s.Day >= from && s.Day <= to).ToDictionary(s => s.Day);
+    return [.. records
       .Concat(listeners.Keys.Select(day => new { Day = day, Plays = 0L, Seconds = 0L }))
       .GroupBy(c => c.Day)
-      .Select(g => new DayCounts(g.Key, g.Sum(c => c.Plays), g.Sum(c => c.Seconds), listeners.GetValueOrDefault(g.Key)))
+      .Select(g => new DayCounts(g.Key, g.Sum(c => c.Plays), g.Sum(c => c.Seconds), listeners.GetValueOrDefault(g.Key)?.ActiveListeners ?? 0,
+        listeners.GetValueOrDefault(g.Key)?.LivestreamListeners ?? 0))
       .OrderBy(d => d.Day)];
   }
 
   /// <summary>
-  /// Sums the days of the range with plays or listeners per year, month and weekday.
+  /// Sums the days of the range with plays, listeners or livestream listeners per year, month and weekday.
   /// </summary>
   internal static List<StatsMonthYearly> MonthCells(ApplicationDBContext context, DateOnly from, DateOnly to)
   {
     var cells = new Dictionary<(int, int, int), StatsMonthYearly>();
-    foreach (var counts in Days(context, from, to).Where(d => d.Plays > 0 || d.Listeners > 0))
+    foreach (var counts in Days(context, from, to).Where(d => d.Plays > 0 || d.Listeners > 0 || d.LivestreamListeners > 0))
     {
       var day = counts.Day;
       var weekday = (int)day.DayOfWeek;
@@ -197,21 +171,23 @@ internal static class StatisticsQueries
       cell.Plays += (int)counts.Plays;
       cell.ListenedSeconds += counts.Seconds;
       cell.SumActiveListeners += counts.Listeners;
-      cell.ListeningDays++;
+      cell.ListeningDays += counts.Plays > 0 || counts.Listeners > 0 ? 1 : 0;
+      cell.SumLivestreamListeners += counts.LivestreamListeners;
+      cell.LivestreamDays += counts.LivestreamListeners > 0 ? 1 : 0;
     }
 
     return [.. cells.Values];
   }
 
   /// <summary>
-  /// Sums the hours of the days in the range with plays or listeners per weekday and hour in UTC.
+  /// Sums the hours of the days in the range with plays, listeners or livestream listeners per weekday and hour in UTC.
   /// </summary>
   internal static List<StatsHeatmapYearly> HourCells(ApplicationDBContext context, DateOnly from, DateOnly to)
   {
     var start = UtcStart(from);
     var end = UtcStart(to.AddDays(1));
     var cells = new Dictionary<(int, int), StatsHeatmapYearly>();
-    foreach (var counts in context.StatsHourly.Where(s => s.HourUtc >= start && s.HourUtc < end && (s.Plays > 0 || s.Listeners > 0)))
+    foreach (var counts in context.StatsHourly.Where(s => s.HourUtc >= start && s.HourUtc < end && (s.Plays > 0 || s.Listeners > 0 || s.LivestreamListeners > 0)))
     {
       var hour = DateTime.SpecifyKind(counts.HourUtc, DateTimeKind.Utc);
       var weekday = (int)hour.DayOfWeek;
@@ -219,7 +195,9 @@ internal static class StatisticsQueries
       cell.Plays += counts.Plays;
       cell.ListenedSeconds += counts.ListenedSeconds;
       cell.SumListeners += counts.Listeners;
-      cell.ListeningHours++;
+      cell.ListeningHours += counts.Plays > 0 || counts.Listeners > 0 ? 1 : 0;
+      cell.SumLivestreamListeners += counts.LivestreamListeners;
+      cell.LivestreamHours += counts.LivestreamListeners > 0 ? 1 : 0;
     }
 
     return [.. cells.Values];

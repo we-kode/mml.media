@@ -23,7 +23,6 @@ public class StatisticsControllerTests
   private readonly Mock<IStatisticsEvaluationRepository> repository = new();
   private readonly Mock<ISettingRepository> settings = new();
   private readonly Mock<IRecordRepository> records = new();
-  private readonly Mock<ILivestreamRepository> livestreams = new();
   private readonly Mock<IAuthorizationClient> authClient = new();
   private readonly ListenerCounter listeners = new();
   private readonly PlayBuffer buffer = new();
@@ -35,14 +34,12 @@ public class StatisticsControllerTests
     authClient.Setup(a => a.GetGroups("client", It.IsAny<bool>())).ReturnsAsync([Group]);
     records.Setup(r => r.InGroups(It.IsAny<IEnumerable<Guid>>(), It.IsAny<IList<Guid>>()))
       .ReturnsAsync((IEnumerable<Guid> ids, IList<Guid> groups) => [.. ids.Where(id => groups.Contains(Group) && !foreign.Contains(id))]);
-    livestreams.Setup(r => r.InGroups(It.IsAny<IEnumerable<Guid>>(), It.IsAny<IList<Guid>>()))
-      .ReturnsAsync((IEnumerable<Guid> ids, IList<Guid> groups) => [.. ids.Where(id => groups.Contains(Group) && !foreign.Contains(id))]);
   }
 
   private StatisticsController Create(string role = "Client")
   {
     var claims = new List<Claim> { new("sub", "client"), new("role", role) };
-    var reports = new PlayReportService(settings.Object, records.Object, livestreams.Object, buffer, listeners);
+    var reports = new PlayReportService(settings.Object, records.Object, buffer, listeners);
     return new StatisticsController(repository.Object, settings.Object, authClient.Object, reports)
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) } },
@@ -56,9 +53,8 @@ public class StatisticsControllerTests
   public async Task Report_AddsValidPlaysAndCountsTheListenerInTheHourOfThePlay()
   {
     var started = DateTime.UtcNow.AddHours(-3);
-    var livestream = new PlayReportRequest { LivestreamId = Guid.NewGuid(), StartedAt = started, ListenedSeconds = 30 };
 
-    var result = await Create().Report([Play(startedAt: started), livestream]);
+    var result = await Create().Report([Play(startedAt: started), Play(startedAt: started)]);
 
     Assert.IsType<NoContentResult>(result);
     Assert.Equal(2, buffer.Take().Count);
@@ -67,18 +63,15 @@ public class StatisticsControllerTests
   }
 
   [Fact]
-  public async Task Report_IgnoresShortOldFutureAmbiguousAndForeignPlays()
+  public async Task Report_IgnoresShortOldFutureForeignPlaysAndPlaysWithoutRecord()
   {
     var foreignRecord = Guid.NewGuid();
     foreign.Add(foreignRecord);
-    var ambiguous = Play();
-    ambiguous.LivestreamId = Guid.NewGuid();
 
     await Create().Report([
       Play(seconds: StatisticsLimits.MinSeconds - 1),
       Play(startedAt: DateTime.UtcNow.AddDays(-2)),
       Play(startedAt: DateTime.UtcNow.AddHours(1)),
-      ambiguous,
       new PlayReportRequest { StartedAt = DateTime.UtcNow, ListenedSeconds = 60 },
       Play(record: foreignRecord),
     ]);

@@ -43,4 +43,14 @@ public class StatsHeatmapYearly
   /// Number of hours of this weekday and hour in the year with plays or listeners.
   /// </summary>
   public int ListeningHours { get; set; }
+
+  /// <summary>
+  /// Sum of the livestream listeners of all hours of this weekday and hour.
+  /// </summary>
+  public long SumLivestreamListeners { get; set; }
+
+  /// <summary>
+  /// Number of hours of this weekday and hour in the year with livestream listeners.
+  /// </summary>
+  public int LivestreamHours { get; set; }
 }

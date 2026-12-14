@@ -26,12 +26,7 @@ public class StatisticsKpis
   public long ListenedSeconds { get; set; }
 
   /// <summary>
-  /// Number of times livestreams were started.
-  /// </summary>
-  public long LivestreamStarts { get; set; }
-
-  /// <summary>
-  /// Listened time of livestreams in seconds.
+  /// Listened time of livestreams in seconds, sampled once per minute from the listening clients.
   /// </summary>
   public long LivestreamSeconds { get; set; }
 

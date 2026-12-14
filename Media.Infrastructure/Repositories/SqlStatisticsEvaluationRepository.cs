@@ -207,23 +207,6 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
   /// </summary>
   private static List<(string? Key, StatisticsTopItem Item)> Items(ApplicationDBContext context, StatisticsPeriod period, StatisticsDimension dimension)
   {
-    if (dimension == StatisticsDimension.Livestream)
-    {
-      var streams = LivestreamCounts(context, period);
-      var streamIds = streams.Select(c => c.Id).ToList();
-      var titles = context.Livestreams.Where(l => streamIds.Contains(l.RecordId)).ToDictionary(l => l.RecordId, l => l.Title);
-      return [.. streams
-        .GroupBy(c => titles.ContainsKey(c.Id) ? c.Id : (Guid?)null)
-        .Select(g => (g.Key?.ToString(), new StatisticsTopItem
-        {
-          Id = g.Key,
-          Name = g.Key is Guid id ? titles[id] : null,
-          Plays = g.Sum(c => c.Plays),
-          ListenedSeconds = g.Sum(c => c.Seconds),
-          Variants = g.Count(),
-        }))];
-    }
-
     var counts = RecordCounts(context, period);
     var ids = counts.Select(c => c.Id).ToList();
     var records = context.Records
@@ -287,7 +270,7 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
       const int week = 7 * 24 * 60;
       return [.. cells
         .GroupBy(c => ((((c.Weekday * 24 + c.Hour) * 60 + utcOffsetMinutes) % week) + week) % week / 60)
-        .Where(g => g.Sum(c => c.Plays) > 0 || g.Sum(c => c.SumListeners) > 0)
+        .Where(g => g.Sum(c => c.Plays) > 0 || g.Sum(c => c.SumListeners) > 0 || g.Sum(c => c.SumLivestreamListeners) > 0)
         .Select(g => new StatisticsHeatmapCell
         {
           Row = g.Key / 24,
@@ -295,6 +278,7 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
           Plays = g.Sum(c => c.Plays),
           ListenedSeconds = g.Sum(c => c.ListenedSeconds),
           AverageListeners = Average(g.Sum(c => c.SumListeners), g.Sum(c => c.ListeningHours)),
+          AverageLivestreamListeners = Average(g.Sum(c => c.SumLivestreamListeners), g.Sum(c => c.LivestreamHours)),
         })
         .OrderBy(c => c.Row).ThenBy(c => c.Column)];
     }
@@ -302,7 +286,7 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
     var monthCells = MonthCells(context, period);
     return [.. monthCells
       .GroupBy(c => layout == HeatmapLayout.YearMonth ? (c.Year, c.Month) : (c.Month, c.Weekday))
-      .Where(g => g.Sum(c => c.Plays) > 0 || g.Sum(c => c.SumActiveListeners) > 0)
+      .Where(g => g.Sum(c => c.Plays) > 0 || g.Sum(c => c.SumActiveListeners) > 0 || g.Sum(c => c.SumLivestreamListeners) > 0)
       .Select(g => new StatisticsHeatmapCell
       {
         Row = g.Key.Item1,
@@ -310,6 +294,7 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
         Plays = g.Sum(c => c.Plays),
         ListenedSeconds = g.Sum(c => c.ListenedSeconds),
         AverageListeners = Average(g.Sum(c => c.SumActiveListeners), g.Sum(c => c.ListeningDays)),
+        AverageLivestreamListeners = Average(g.Sum(c => c.SumLivestreamListeners), g.Sum(c => c.LivestreamDays)),
       })
       .OrderBy(c => c.Row).ThenBy(c => c.Column)];
   }
@@ -325,18 +310,20 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
         Plays = d.Plays,
         ListenedSeconds = d.Seconds,
         ActiveListeners = d.Listeners,
+        LivestreamListeners = d.LivestreamListeners,
       })];
     }
 
     return [.. MonthCells(context, period)
       .GroupBy(c => c.Year)
-      .Where(g => g.Sum(c => c.ListeningDays) > 0)
+      .Where(g => g.Sum(c => c.ListeningDays) > 0 || g.Sum(c => c.LivestreamDays) > 0)
       .Select(g => new StatisticsTimelinePoint
       {
         Date = new DateOnly(g.Key, 1, 1),
         Plays = g.Sum(c => c.Plays),
         ListenedSeconds = g.Sum(c => c.ListenedSeconds),
         ActiveListeners = Average(g.Sum(c => c.SumActiveListeners), g.Sum(c => c.ListeningDays)),
+        LivestreamListeners = Average(g.Sum(c => c.SumLivestreamListeners), g.Sum(c => c.LivestreamDays)),
       })
       .OrderBy(p => p.Date)];
   }
@@ -363,7 +350,6 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
   private static StatisticsKpis Kpis(ApplicationDBContext context, StatisticsPeriod period, int catalogue)
   {
     var records = RecordCounts(context, period);
-    var livestreams = LivestreamCounts(context, period);
     var cells = MonthCells(context, period);
     var earlier = EarlierRecords(context, period.From);
     return new StatisticsKpis
@@ -372,8 +358,7 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
       CompletedPlays = records.Sum(c => c.Completed),
       Skips = records.Sum(c => c.Skips),
       ListenedSeconds = records.Sum(c => c.Seconds),
-      LivestreamStarts = livestreams.Sum(c => c.Plays),
-      LivestreamSeconds = livestreams.Sum(c => c.Seconds),
+      LivestreamSeconds = LivestreamUsage(context, period).Sum(c => c.ListenerMinutes) * 60,
       DistinctRecords = records.Count(c => c.Plays > 0),
       CatalogueRecords = catalogue,
       AverageActiveListeners = Average(cells.Sum(c => c.SumActiveListeners), cells.Sum(c => c.ListeningDays)),

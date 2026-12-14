@@ -10,7 +10,7 @@ using System.Threading;
 namespace Media.API.Services;
 
 /// <summary>
-/// Counts the different clients, which played something in an hour and on a day, without keeping their ids.
+/// Counts the different clients, which played a record or listened to a livestream in an hour and on a day, without keeping their ids.
 /// Clients are stored as keyed hashes only in memory; each day has its own key, which is never stored and dropped with the day.
 /// </summary>
 public class ListenerCounter
@@ -21,10 +21,10 @@ public class ListenerCounter
   private readonly HashSet<(DateTime Hour, DateOnly Day)> changed = [];
 
   /// <summary>
-  /// Counts the client as listener of the hour and day the play started.
+  /// Counts the client as listener of the hour and day of the time.
   /// </summary>
   /// <param name="clientId">Id of the client.</param>
-  /// <param name="startedAtUtc">Start of the play in UTC.</param>
+  /// <param name="startedAtUtc">Start of the play or time of the livestream sample in UTC.</param>
   public void Add(string clientId, DateTime startedAtUtc)
   {
     var hour = new DateTime(startedAtUtc.Year, startedAtUtc.Month, startedAtUtc.Day, startedAtUtc.Hour, 0, 0, DateTimeKind.Utc);

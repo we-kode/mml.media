@@ -79,17 +79,6 @@ public class SqlLivestreamRepository(Func<ApplicationDBContext> contextFactory, 
     return context.Livestreams.Any(stream => stream.RecordId == id && stream.Groups.Any(g => clientGroups.Contains(g.GroupId)));
   }
 
-  public async Task<IList<Guid>> InGroups(IEnumerable<Guid> ids, IList<Guid> clientGroups)
-  {
-    using var context = _contextFactory();
-    var streamIds = ids.Distinct().ToList();
-    return await context.Livestreams
-      .Where(stream => streamIds.Contains(stream.RecordId) && stream.Groups.Any(g => clientGroups.Contains(g.GroupId)))
-      .Select(stream => stream.RecordId)
-      .ToListAsync()
-      .ConfigureAwait(false);
-  }
-
   public Livestreams List(string? filter, bool filterByGroups, IList<Guid> clientGroups, int skip, int take)
   {
     using var context = _contextFactory();

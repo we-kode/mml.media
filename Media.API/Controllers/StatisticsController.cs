@@ -30,7 +30,7 @@ public class StatisticsController(
   PlayReportService reports) : ControllerBase
 {
   /// <summary>
-  /// Adds finished plays of streamed records and livestreams of the client to the anonymous statistics, see
+  /// Adds finished plays of streamed records of the client to the anonymous statistics, see
   /// <see cref="PlayReportService.Report"/>. Reports are ignored if statistics are disabled or sent by an admin.
   /// </summary>
   /// <param name="plays">The finished plays.</param>

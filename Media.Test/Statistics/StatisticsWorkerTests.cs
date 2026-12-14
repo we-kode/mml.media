@@ -80,6 +80,44 @@ public class StatisticsWorkerTests
   }
 
   [Fact]
+  public async Task Run_CountsTheListeningClientsAsActiveAndLivestreamListeners()
+  {
+    var worker = new StatisticsWorker(buffer, listeners, livestreams, reconciler.Object, sessions, repository.Object, settings.Object);
+    var counts = new List<ListenerCount>();
+    var livestreamCounts = new List<ListenerCount>();
+    repository.Setup(r => r.SetListeners(It.IsAny<IList<ListenerCount>>()))
+      .Callback<IList<ListenerCount>>(counts.AddRange)
+      .Returns(Task.CompletedTask);
+    repository.Setup(r => r.SetLivestreamListeners(It.IsAny<IList<ListenerCount>>()))
+      .Callback<IList<ListenerCount>>(livestreamCounts.AddRange)
+      .Returns(Task.CompletedTask);
+    Listen("a", "1", new DateTimeOffset(Now));
+    Listen("a", "2", new DateTimeOffset(Now));
+    Listen("b", "3", new DateTimeOffset(Now));
+
+    await worker.Run(Now);
+
+    var count = Assert.Single(counts);
+    Assert.Equal((2, 2), (count.HourListeners, count.DayListeners));
+    var livestreamCount = Assert.Single(livestreamCounts);
+    Assert.Equal((2, 2), (livestreamCount.HourListeners, livestreamCount.DayListeners));
+  }
+
+  [Fact]
+  public void Sample_CountsAClientOnSeveralLivestreamsOnceAsLivestreamListener()
+  {
+    var other = Guid.NewGuid();
+
+    livestreams.Sample(
+      Now,
+      new Dictionary<Guid, LivestreamStatus> { [livestream] = new(LivestreamState.Online, 2, 0), [other] = new(LivestreamState.Online, 1, 0) },
+      new Dictionary<Guid, IReadOnlyCollection<string>> { [livestream] = ["a", "b"], [other] = ["a"] });
+
+    var count = Assert.Single(livestreams.Listeners.Counts(Now));
+    Assert.Equal((2, 2), (count.HourListeners, count.DayListeners));
+  }
+
+  [Fact]
   public async Task Run_WithDisabledStatistics_StoresNoLivestreamCounters()
   {
     settings.Setup(s => s.Get(StatisticsSettings.EnabledKey, It.IsAny<string>())).Returns("false");
@@ -89,6 +127,8 @@ public class StatisticsWorkerTests
     await worker.Run(Now);
 
     repository.Verify(r => r.AddLivestreamUsage(It.IsAny<IList<LivestreamHourCounts>>(), It.IsAny<IList<LivestreamDayClients>>()), Times.Never);
+    repository.Verify(r => r.SetListeners(It.IsAny<IList<ListenerCount>>()), Times.Never);
+    repository.Verify(r => r.SetLivestreamListeners(It.IsAny<IList<ListenerCount>>()), Times.Never);
   }
 
   [Fact]

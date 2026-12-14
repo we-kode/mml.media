@@ -93,13 +93,4 @@ public sealed class SqlLivestreamGroupTests : IAsyncLifetime
 
     Assert.Equal("Group", Assert.Single(stream.Groups).Name);
   }
-
-  [Fact]
-  public async Task InGroups_ReturnsTheStreamsInTheGroups()
-  {
-    RequireDatabase();
-
-    Assert.Equal([stream], await repository.InGroups([stream, Guid.NewGuid()], [group]));
-    Assert.Empty(await repository.InGroups([stream], [Guid.NewGuid()]));
-  }
 }

@@ -13,7 +13,7 @@ namespace Media.API.Services;
 
 /// <summary>
 /// Collects the anonymous counters of livestreams until the statistics worker stores them: once per minute the started and online minutes,
-/// the listening clients and the different clients of the hour and of the day. Clients are kept as keyed hashes only in memory; each day has
+/// the listening clients and the different clients of the hour and of the day, per livestream and of all livestreams. Clients are kept as keyed hashes only in memory; each day has
 /// its own key, which is never stored and dropped with the day.
 /// </summary>
 public class LivestreamStatistics
@@ -24,6 +24,11 @@ public class LivestreamStatistics
   private readonly Dictionary<DateOnly, (byte[] Key, Dictionary<Guid, HashSet<string>> Clients)> days = [];
   private readonly Dictionary<(DateOnly, Guid), int> changedDays = [];
   private DateTime sampled = DateTime.MinValue;
+
+  /// <summary>
+  /// The different clients, which listened to any livestream, per hour and day.
+  /// </summary>
+  public ListenerCounter Listeners { get; } = new();
 
   /// <summary>
   /// Samples the states, listeners and listening clients of all livestreams once per minute. Further calls in the same minute are ignored.
@@ -72,6 +77,10 @@ public class LivestreamStatistics
         var ofDay = dayClients.Clients.TryGetValue(id, out var set) ? set : dayClients.Clients[id] = [];
         ofDay.UnionWith(hashes);
         changedDays[(day, id)] = ofDay.Count;
+        foreach (var client in ids)
+        {
+          Listeners.Add(client, minute);
+        }
       }
 
       Forget(minute);

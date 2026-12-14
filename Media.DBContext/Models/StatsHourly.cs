@@ -15,7 +15,7 @@ public class StatsHourly
   public DateTime HourUtc { get; set; }
 
   /// <summary>
-  /// Number of plays of records and starts of livestreams.
+  /// Number of plays of records.
   /// </summary>
   public int Plays { get; set; }
 
@@ -25,7 +25,12 @@ public class StatsHourly
   public long ListenedSeconds { get; set; }
 
   /// <summary>
-  /// Number of different clients, which reported plays in this hour.
+  /// Number of different clients, which reported plays or listened to livestreams in this hour.
   /// </summary>
   public int Listeners { get; set; }
+
+  /// <summary>
+  /// Number of different clients, which listened to livestreams in this hour.
+  /// </summary>
+  public int LivestreamListeners { get; set; }
 }

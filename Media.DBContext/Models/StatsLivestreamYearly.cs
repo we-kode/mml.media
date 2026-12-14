@@ -20,16 +20,6 @@ public class StatsLivestreamYearly
   public Guid LivestreamId { get; set; }
 
   /// <summary>
-  /// Number of times the livestream was started.
-  /// </summary>
-  public int Starts { get; set; }
-
-  /// <summary>
-  /// Listened time in seconds.
-  /// </summary>
-  public long ListenedSeconds { get; set; }
-
-  /// <summary>
   /// Minutes the livestream was started.
   /// </summary>
   public int EnabledMinutes { get; set; }

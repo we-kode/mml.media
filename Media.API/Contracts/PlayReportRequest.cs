@@ -5,19 +5,14 @@ using System.ComponentModel.DataAnnotations;
 namespace Media.API.Contracts;
 
 /// <summary>
-/// A finished play of a streamed record or livestream reported by a client.
+/// A finished play of a streamed record reported by a client. Livestreams are counted by the server itself.
 /// </summary>
 public class PlayReportRequest
 {
   /// <summary>
-  /// Id of the played record or null if a livestream was played.
+  /// Id of the played record.
   /// </summary>
   public Guid? RecordId { get; set; }
-
-  /// <summary>
-  /// Id of the played livestream or null if a record was played.
-  /// </summary>
-  public Guid? LivestreamId { get; set; }
 
   /// <summary>
   /// Time in UTC when the play started.

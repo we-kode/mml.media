@@ -8,14 +8,9 @@ namespace Media.Application.Models.Statistics;
 public class PlayReport
 {
   /// <summary>
-  /// Id of the played record or null if a livestream was played.
+  /// Id of the played record.
   /// </summary>
-  public Guid? RecordId { get; set; }
-
-  /// <summary>
-  /// Id of the played livestream or null if a record was played.
-  /// </summary>
-  public Guid? LivestreamId { get; set; }
+  public Guid RecordId { get; set; }
 
   /// <summary>
   /// Time in UTC when the play started.
