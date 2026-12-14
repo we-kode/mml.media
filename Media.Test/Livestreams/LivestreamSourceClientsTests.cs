@@ -58,6 +58,35 @@ public sealed class LivestreamSourceClientsTests : IDisposable
   }
 
   [Fact]
+  public void AudioDevices_ParseSources_ReadsTheSourcesOfFfmpeg()
+  {
+    var output = "Auto-detected sources for pulse:\r\n* mml.monitor [Monitor of Null Output] (none)\r\n  alsa_input.usb-Mixer_01.analog-stereo [USB Mixer Analog Stereo] (audio)\n";
+
+    var devices = AudioDevices.ParseSources(output);
+
+    Assert.Equal(["mml.monitor", "alsa_input.usb-Mixer_01.analog-stereo"], devices.Select(d => d.Device));
+    Assert.Equal(["Monitor of Null Output", "USB Mixer Analog Stereo"], devices.Select(d => d.Name));
+    Assert.All(devices, d => Assert.Null(d.Channels));
+  }
+
+  [Theory]
+  [InlineData("Auto-detected sources for pulse:\nCannot list sources: Generic error in an external library\n")]
+  [InlineData("* bad name$ [Injected] (none)\n")]
+  [InlineData("")]
+  public void AudioDevices_ParseSources_IgnoresErrorsAndInvalidNames(string output)
+  {
+    Assert.Empty(AudioDevices.ParseSources(output));
+  }
+
+  [Fact]
+  public async Task AudioDevices_ListVirtual_WithoutFfmpeg_ReturnsEmptyList()
+  {
+    var devices = new AudioDevices(new MemoryCache(new MemoryCacheOptions()), root, Path.Combine(root, "missing-ffmpeg"));
+
+    Assert.Empty(await devices.ListVirtual());
+  }
+
+  [Fact]
   public async Task Channels_LoadsAChunkOfFilteredChannelsWithBearerApiKey()
   {
     var handler = new StubHandler(_ => Response(HttpStatusCode.OK, """{"totalCount":250,"items":[{"id":"de","name":"Deutsch","language":"de","live":true}]}"""));

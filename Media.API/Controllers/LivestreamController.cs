@@ -320,12 +320,15 @@ public class LivestreamController(
   }
 
   /// <summary>
-  /// Loads the sound card inputs of the server.
+  /// Loads the sound card inputs of the server or, with <paramref name="virtual"/>, the sources of its PulseAudio or PipeWire server.
   /// </summary>
-  /// <returns>The inputs or an empty list, if no sound card is passed into the container.</returns>
+  /// <param name="virtual">True for the sources of virtual sound cards.</param>
+  /// <param name="cancellationToken">Cancels the request.</param>
+  /// <returns>The inputs or an empty list, if no sound card or sound server is passed into the container.</returns>
   [HttpGet("devices")]
   [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
-  public IList<AudioDevice> Devices() => audioDevices.List();
+  public async Task<IList<AudioDevice>> Devices([FromQuery] bool @virtual = false, CancellationToken cancellationToken = default) =>
+    @virtual ? await audioDevices.ListVirtual(cancellationToken).ConfigureAwait(false) : audioDevices.List();
 
   /// <summary>
   /// Loads one chunk of the channels of a channel server.

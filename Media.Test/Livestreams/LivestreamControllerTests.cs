@@ -80,7 +80,7 @@ public class LivestreamControllerTests
       claims.Add(new Claim(Claims.Role, role));
     }
 
-    return new LivestreamController(repository.Object, authClient.Object, validator.Object, Mock.Of<IAudioDevices>(), channelClient.Object, reconciler.Object,
+    return new LivestreamController(repository.Object, authClient.Object, validator.Object, devices.Object, channelClient.Object, reconciler.Object,
       new LiveChannelManager(repository.Object, reconciler.Object, null!, Mock.Of<ILivestreamNotifier>(), NullLoggerFactory.Instance),
       new LivestreamSourceTester(Mock.Of<IServiceProvider>(), devices.Object, new Media.Infrastructure.Services.LivestreamSourceValidator(new LivestreamOptions())),
       new LivestreamSourceChanges(repository.Object, protector),
@@ -361,6 +361,35 @@ public class LivestreamControllerTests
     var result = Assert.IsType<OkObjectResult>(await Create().Test(request, CancellationToken.None));
 
     Assert.Equal(code, Assert.IsType<LivestreamTestResult>(result.Value).Code);
+  }
+
+  [Theory]
+  [InlineData("mml.monitor", null)]
+  [InlineData("hw:1,0", LivestreamErrors.UnknownDevice)]
+  public async Task Test_VirtualSoundCard_ChecksTheSourceOfTheSoundServer(string device, string? code)
+  {
+    devices.Setup(d => d.List()).Returns([new AudioDevice("hw:1,0", "USB", 2)]);
+    devices.Setup(d => d.ListVirtual(It.IsAny<CancellationToken>())).ReturnsAsync([new AudioDevice("mml.monitor", "Monitor of Null Output", null)]);
+    var request = Request(null);
+    request.SourceType = LivestreamSourceType.VirtualInput;
+    request.Source = new LivestreamSource { Device = device, Inputs = [1, 2] };
+
+    var result = Assert.IsType<OkObjectResult>(await Create().Test(request, CancellationToken.None));
+
+    Assert.Equal(code, Assert.IsType<LivestreamTestResult>(result.Value).Code);
+  }
+
+  [Theory]
+  [InlineData(false, "hw:1,0")]
+  [InlineData(true, "mml.monitor")]
+  public async Task Devices_ListsSoundCardsOrTheSourcesOfTheSoundServer(bool @virtual, string expected)
+  {
+    devices.Setup(d => d.List()).Returns([new AudioDevice("hw:1,0", "USB", 2)]);
+    devices.Setup(d => d.ListVirtual(It.IsAny<CancellationToken>())).ReturnsAsync([new AudioDevice("mml.monitor", "Monitor of Null Output", null)]);
+
+    var result = await Create().Devices(@virtual, CancellationToken.None);
+
+    Assert.Equal([expected], result.Select(d => d.Device));
   }
 
   [Fact]

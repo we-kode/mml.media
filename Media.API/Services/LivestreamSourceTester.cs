@@ -45,6 +45,8 @@ public class LivestreamSourceTester(IServiceProvider services, IAudioDevices aud
       return type switch
       {
         LivestreamSourceType.LocalInput => audioDevices.List().Any(d => d.Device == source.Device) ? LivestreamTestResult.Ok : new(LivestreamErrors.UnknownDevice),
+        LivestreamSourceType.VirtualInput => (await audioDevices.ListVirtual(timeout.Token).ConfigureAwait(false)).Any(d => d.Device == source.Device)
+          ? LivestreamTestResult.Ok : new(LivestreamErrors.UnknownDevice),
         LivestreamSourceType.HttpPull => await TestHttp(source, secret, timeout.Token).ConfigureAwait(false),
         LivestreamSourceType.WebRtcPull => await TestWhep(source, secret, timeout.Token).ConfigureAwait(false),
         LivestreamSourceType.ChannelServer => await TestChannel(source, secret, timeout.Token).ConfigureAwait(false),
