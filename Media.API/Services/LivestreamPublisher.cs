@@ -38,6 +38,8 @@ public class LivestreamPublisher(
   public static readonly TimeSpan StableTime = TimeSpan.FromMinutes(1);
 
   private readonly ConcurrentQueue<DateTimeOffset> restarts = new();
+  private string? lastError;
+  private long startedTicks;
   private readonly (TimeSpan Min, TimeSpan Max) waits = backoff ?? Backoff;
   private readonly Func<IReadOnlyList<string>, Func<Stream, CancellationToken, Task>?, Func<string, string>, CancellationToken, Task<FfmpegExit>> runProcess =
     run ?? ((arguments, input, redact, token) => FfmpegProcess.Run(arguments, input, null, redact, Watchdog, token));
@@ -58,9 +60,9 @@ public class LivestreamPublisher(
   public bool Failed { get; private set; }
 
   /// <summary>
-  /// Last lines of the error output of the last exit without credentials, or null.
+  /// Last lines of the error output of the last exit without credentials, or null, once ffmpeg runs again stable.
   /// </summary>
-  public string? LastError { get; private set; }
+  public string? LastError => Running && DateTimeOffset.UtcNow.UtcTicks - Interlocked.Read(ref startedTicks) >= StableTime.Ticks ? null : lastError;
 
   /// <summary>
   /// Number of new starts within the last 24 hours.
@@ -98,6 +100,7 @@ public class LivestreamPublisher(
         }
 
         var started = DateTimeOffset.UtcNow;
+        Interlocked.Exchange(ref startedTicks, started.UtcTicks);
         Running = true;
         FfmpegExit exit;
         try
@@ -115,7 +118,7 @@ public class LivestreamPublisher(
           return;
         }
 
-        LastError = string.Join('\n', exit.LastLines.TakeLast(5));
+        lastError = string.Join('\n', exit.LastLines.TakeLast(5));
         restarts.Enqueue(DateTimeOffset.UtcNow);
         if (logger.IsEnabled(LogLevel.Warning))
         {

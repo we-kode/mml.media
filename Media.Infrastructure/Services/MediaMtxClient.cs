@@ -28,6 +28,28 @@ public class MediaMtxClient(HttpClient client) : IMediaMtxClient
   public async Task<IList<string>> ListConfiguredPaths(CancellationToken cancellationToken = default) =>
     [.. (await ListPages("v3/config/paths/list", cancellationToken).ConfigureAwait(false)).Select(item => (string?)item["name"] ?? string.Empty)];
 
+  public async Task<MediaMtxIngestPorts> IngestPorts(CancellationToken cancellationToken = default)
+  {
+    using var response = await client.GetAsync("v3/config/global/get", cancellationToken).ConfigureAwait(false);
+    EnsureSuccess(response, "global");
+    var config = await response.Content.ReadFromJsonAsync<JsonObject>(cancellationToken).ConfigureAwait(false);
+    int? Port(string name) => (bool?)config?[name] == true
+      && int.TryParse(((string?)config?[$"{name}Address"])?.Split(':')[^1], out var port) ? port : null;
+    return new MediaMtxIngestPorts(Port("rtmp"), Port("srt"));
+  }
+
+  public async Task<JsonObject?> GetPath(string name, CancellationToken cancellationToken = default)
+  {
+    using var response = await client.GetAsync($"v3/config/paths/get/{name}", cancellationToken).ConfigureAwait(false);
+    if (response.StatusCode == HttpStatusCode.NotFound)
+    {
+      return null;
+    }
+
+    EnsureSuccess(response, "get");
+    return await response.Content.ReadFromJsonAsync<JsonObject>(cancellationToken).ConfigureAwait(false);
+  }
+
   public async Task SetPath(string name, JsonObject configuration, CancellationToken cancellationToken = default)
   {
     using var replace = await client.PostAsJsonAsync($"v3/config/paths/replace/{name}", configuration, cancellationToken).ConfigureAwait(false);

@@ -31,6 +31,17 @@ public class FfmpegProcessTests
 
   private static void RequireFfmpeg() => Assert.SkipUnless(Available, "ffmpeg is not installed.");
 
+  [Theory]
+  [InlineData("speed= 1.1x", true)]
+  [InlineData("out_time_ms=1000", true)]
+  [InlineData("progress=continue", true)]
+  [InlineData("[out#0/rtsp @ 0x1] Error muxing a packet", false)]
+  [InlineData("Input failed: Broken pipe", false)]
+  public void IsProgressLine_DetectsProgressReports(string line, bool expected)
+  {
+    Assert.Equal(expected, FfmpegProcess.IsProgressLine(line));
+  }
+
   [Fact]
   public async Task Run_FinishedProcess_ReturnsExitCodeAndRedactedLines()
   {

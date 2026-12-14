@@ -40,4 +40,14 @@ public static class LivestreamPaths
   /// Path for playing a livestream with LL-HLS, if WebRTC is not possible. {id} is replaced by the id of the livestream.
   /// </summary>
   public const string Hls = "/livestream/hls/live/{id}/index.m3u8";
+
+  /// <summary>
+  /// Path, to which OBS, browsers and encoders send with WHIP. {id} is replaced by the id of the livestream.
+  /// </summary>
+  public const string Whip = "/livestream/webrtc/live/{id}/whip";
+
+  /// <summary>
+  /// Path, to which broadcast software sends like to an Icecast server. {id} is replaced by the id of the livestream.
+  /// </summary>
+  public const string Icecast = "/livestream/ingest/{id}";
 }

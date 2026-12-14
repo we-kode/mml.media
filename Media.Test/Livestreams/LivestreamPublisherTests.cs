@@ -198,6 +198,7 @@ public class LivestreamPublisherTests
     {
       Repository.Setup(r => r.LoadAll()).Returns(() => Livestreams);
       Reconciler.Setup(r => r.Status(It.IsAny<Guid>())).Returns(new LivestreamStatus(LivestreamState.Standby, 0, 0));
+      Reconciler.Setup(r => r.IsConfigured(It.IsAny<string>())).Returns(true);
       return new LiveChannelManager(Repository.Object, Reconciler.Object, null!, Notifier.Object, NullLoggerFactory.Instance, settings =>
       {
         Started.Add(settings.RecordId);
@@ -274,6 +275,41 @@ public class LivestreamPublisherTests
   }
 
   [Fact]
+  public void Manager_StartsPublishersOnlyAfterTheirPathIsConfigured()
+  {
+    var setup = new ManagerSetup();
+    var soundCard = new LivestreamSettings { RecordId = Guid.NewGuid(), SourceType = LivestreamSourceType.LocalInput, Enabled = true };
+    setup.Livestreams.Add(soundCard);
+    var manager = setup.Create();
+    var configured = false;
+    setup.Reconciler.Setup(r => r.IsConfigured(LivestreamPaths.Live(soundCard.RecordId))).Returns(() => configured);
+
+    manager.Update(DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+    Assert.Null(manager.Publisher(soundCard.RecordId));
+
+    configured = true;
+    manager.Update(DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+    Assert.NotNull(manager.Publisher(soundCard.RecordId));
+  }
+
+  [Fact]
+  public async Task Manager_StopChanged_StopsStoppedLivestreamsAtOnce()
+  {
+    var setup = new ManagerSetup();
+    var stopped = new LivestreamSettings { RecordId = Guid.NewGuid(), SourceType = LivestreamSourceType.LocalInput, Enabled = true };
+    var kept = new LivestreamSettings { RecordId = Guid.NewGuid(), SourceType = LivestreamSourceType.LocalInput, Enabled = true };
+    setup.Livestreams.AddRange([stopped, kept]);
+    var manager = setup.Create();
+    manager.Update(DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+
+    stopped.Enabled = false;
+    await manager.StopChanged();
+
+    Assert.Null(manager.Publisher(stopped.RecordId));
+    Assert.NotNull(manager.Publisher(kept.RecordId));
+  }
+
+  [Fact]
   public void HlsProxy_RewritesAllUrlsOfThePlaylist()
   {
     const string playlist = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXT-X-MAP:URI=\"https://cdn.example/init.mp4\"\n#EXTINF:2.0,\nseg1.ts\n\nhttps://cdn.example/seg2.ts\n";
@@ -335,6 +371,88 @@ public class LivestreamPublisherTests
 
     Assert.Null(handler.Request!.Headers.Authorization);
     Assert.Equal(string.Empty, handler.Request.RequestUri!.Query);
+  }
+
+  private sealed class RedirectHandler(Func<Uri, string?> redirect) : HttpMessageHandler
+  {
+    public List<HttpRequestMessage> Requests { get; } = [];
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+      Requests.Add(request);
+      var location = redirect(request.RequestUri!);
+      var response = location == null
+        ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("data") }
+        : new HttpResponseMessage(HttpStatusCode.Found);
+      if (location != null)
+      {
+        response.Headers.Location = new Uri(location, UriKind.RelativeOrAbsolute);
+      }
+
+      return Task.FromResult(response);
+    }
+  }
+
+  [Fact]
+  public async Task SourceClient_FollowsRedirectsWithoutCredentialsForOtherHosts()
+  {
+    var handler = new RedirectHandler(url => url.Host switch
+    {
+      "radio.example" when url.AbsolutePath == "/live" => "/play",
+      "radio.example" => "https://cdn.example/stream.mp3",
+      _ => null,
+    });
+    var source = new LivestreamSource { Url = "https://radio.example/live" };
+
+    using var response = await new LivestreamSourceClient(new HttpClient(handler))
+      .Get(new Uri(source.Url), source, new LivestreamSecret { Token = "t0ken" }, TestContext.Current.CancellationToken);
+
+    Assert.Equal(["https://radio.example/live", "https://radio.example/play", "https://cdn.example/stream.mp3"], handler.Requests.Select(r => r.RequestUri!.AbsoluteUri));
+    Assert.Equal(["Bearer t0ken", "Bearer t0ken", null], handler.Requests.Select(r => r.Headers.Authorization?.ToString()));
+    Assert.True(response.RequestMessage!.Options.TryGetValue(LivestreamSourceClient.RequestedUrl, out var answered));
+    Assert.Equal("https://cdn.example/stream.mp3", answered.AbsoluteUri);
+  }
+
+  [Fact]
+  public async Task SourceClient_RequestedUrlHasNoCredentialQuery()
+  {
+    var handler = new RedirectHandler(_ => null);
+    var source = new LivestreamSource { Url = "https://radio.example/live.m3u8", QueryName = "key" };
+
+    using var response = await new LivestreamSourceClient(new HttpClient(handler))
+      .Get(new Uri(source.Url), source, new LivestreamSecret { Token = "t0ken" }, TestContext.Current.CancellationToken);
+
+    Assert.Equal("?key=t0ken", handler.Requests.Single().RequestUri!.Query);
+    Assert.True(response.RequestMessage!.Options.TryGetValue(LivestreamSourceClient.RequestedUrl, out var answered));
+    Assert.Equal(string.Empty, answered.Query);
+  }
+
+  [Theory]
+  [InlineData("ftp://radio.example/live")]
+  [InlineData("https://internal.example/live")]
+  public async Task SourceClient_RejectsRedirectsToForbiddenTargets(string target)
+  {
+    var validator = new Mock<ILivestreamSourceValidator>();
+    validator.Setup(v => v.IsAllowedHost(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string host, CancellationToken _) => host != "internal.example");
+    var handler = new RedirectHandler(url => url.Host == "radio.example" ? target : null);
+    var source = new LivestreamSource { Url = "https://radio.example/start" };
+
+    await Assert.ThrowsAsync<HttpRequestException>(() => new LivestreamSourceClient(new HttpClient(handler), validator.Object)
+      .Get(new Uri(source.Url), source, new LivestreamSecret(), TestContext.Current.CancellationToken));
+    Assert.Single(handler.Requests);
+  }
+
+  [Fact]
+  public async Task SourceClient_StopsAfterTooManyRedirects()
+  {
+    var handler = new RedirectHandler(url => $"/hop{handlerHop(url) + 1}");
+    var source = new LivestreamSource { Url = "https://radio.example/hop0" };
+
+    await Assert.ThrowsAsync<HttpRequestException>(() => new LivestreamSourceClient(new HttpClient(handler))
+      .Get(new Uri(source.Url), source, new LivestreamSecret(), TestContext.Current.CancellationToken));
+    Assert.Equal(LivestreamSourceClient.MaxRedirects + 1, handler.Requests.Count);
+
+    static int handlerHop(Uri url) => int.Parse(url.AbsolutePath["/hop".Length..]);
   }
 
   [Theory]

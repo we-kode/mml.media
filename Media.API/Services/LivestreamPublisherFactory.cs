@@ -75,7 +75,7 @@ public class LivestreamPublisherFactory(
         if (url.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
         {
           var (playlist, session) = hlsProxy.Open(source, secret);
-          return new PublisherPlan([.. FfmpegProcess.ProgressArguments, "-f", "hls", "-i", playlist, .. Output(livestream, "aresample=async=1", 2)],
+          return new PublisherPlan([.. FfmpegProcess.ProgressArguments, .. Paced, "-f", "hls", "-i", playlist, .. Output(livestream, "aresample=async=1", 2)],
             null, Redact, () => hlsProxy.Close(session));
         }
 
@@ -95,9 +95,16 @@ public class LivestreamPublisherFactory(
   }
 
   /// <summary>
-  /// Arguments of a source, which ffmpeg reads from its standard input. The format is detected with the defaults of ffmpeg, a shorter detection lowers the quality.
+  /// Input arguments, which read a source at its own speed. Sources over http arrive in blocks of up to several seconds, which would otherwise be
+  /// encoded and sent at once, so the jitter buffers of the listeners would speed up the audio audibly.
   /// </summary>
-  public static readonly string[] PipeInput = ["-fflags", "nobuffer", "-i", "pipe:0"];
+  public static readonly string[] Paced = ["-readrate", "1"];
+
+  /// <summary>
+  /// Arguments of a source, which ffmpeg reads from its standard input at its own speed. The format is detected with the defaults of ffmpeg,
+  /// a shorter detection lowers the quality.
+  /// </summary>
+  public static readonly string[] PipeInput = [.. Paced, "-fflags", "nobuffer", "-i", "pipe:0"];
 
   /// <summary>
   /// Returns the arguments, which encode the audio to Opus with 10 ms frames, keep the video and send both to the path of the livestream.

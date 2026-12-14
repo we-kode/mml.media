@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenIddict.Validation.AspNetCore;
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -36,14 +37,41 @@ public class LivestreamController(
   IChannelServerClient channelClient,
   ILivestreamReconciler reconciler,
   LiveChannelManager channels,
-  LivestreamSourceTester tester) : ControllerBase
+  LivestreamSourceTester tester,
+  IMediaMtxClient mediaMtx) : ControllerBase
 {
   /// <summary>
   /// Tells clients, that the server plays livestreams with WebRTC and HLS and where. Servers before 4.1.0 answer with 404.
+  /// Admins also receive in <c>ingest</c> the paths, at which encoders send with WHIP and like to Icecast, and the ports for RTMP and SRT,
+  /// which are null while switched off or while the media server is not reachable.
   /// </summary>
+  /// <param name="cancellationToken">Cancels the request.</param>
   /// <returns>The paths for playing livestreams.</returns>
   [HttpGet("capabilities")]
-  public IActionResult Capabilities() => Ok(new { whep = LivestreamPaths.Whep, hls = LivestreamPaths.Hls });
+  public async Task<IActionResult> Capabilities(CancellationToken cancellationToken)
+  {
+    if (!HttpContext.IsAdmin())
+    {
+      return Ok(new { whep = LivestreamPaths.Whep, hls = LivestreamPaths.Hls });
+    }
+
+    MediaMtxIngestPorts ports;
+    try
+    {
+      ports = await mediaMtx.IngestPorts(cancellationToken).ConfigureAwait(false);
+    }
+    catch (HttpRequestException)
+    {
+      ports = new MediaMtxIngestPorts(null, null);
+    }
+
+    return Ok(new
+    {
+      whep = LivestreamPaths.Whep,
+      hls = LivestreamPaths.Hls,
+      ingest = new { whip = LivestreamPaths.Whip, icecast = LivestreamPaths.Icecast, rtmp = ports.Rtmp, srt = ports.Srt },
+    });
+  }
 
   /// <summary>
   /// Loads a list of existing livestreams with their current state. Admins also receive the numbers of listeners.
@@ -82,6 +110,7 @@ public class LivestreamController(
       await repository.Delete(id).ConfigureAwait(false);
     }
 
+    await channels.StopChanged().ConfigureAwait(false);
     reconciler.Trigger();
     return Ok();
   }
@@ -157,6 +186,7 @@ public class LivestreamController(
   /// </summary>
   /// <param name="request">New livestream to store.</param>
   /// <param name="cancellationToken">Cancels the request.</param>
+  /// <returns>The id of the livestream in <c>recordId</c>.</returns>
   /// <response code="400">If the source is invalid. The response contains the error code.</response>
   /// <response code="404">If livestream does not exists.</response>
   [HttpPost()]
@@ -190,9 +220,10 @@ public class LivestreamController(
       storedSecret = protector.Protect(Merge(secret, storedSecret == null ? null : protector.Unprotect(storedSecret)));
     }
 
+    var id = request.RecordId ?? Guid.NewGuid();
     await repository.Update(new LivestreamSettings
     {
-      RecordId = request.RecordId ?? Guid.NewGuid(),
+      RecordId = id,
       Title = request.Title,
       SourceType = type,
       Source = source,
@@ -201,8 +232,9 @@ public class LivestreamController(
       Migrated = migrated,
       Groups = request.Groups,
     }, type.IsPull() ? storedSecret : null).ConfigureAwait(false);
+    await channels.StopChanged().ConfigureAwait(false);
     reconciler.Trigger();
-    return Ok();
+    return Ok(new { recordId = id });
   }
 
   /// <summary>
@@ -382,6 +414,7 @@ public class LivestreamController(
     }
 
     await repository.SetEnabled(id, enabled).ConfigureAwait(false);
+    await channels.StopChanged().ConfigureAwait(false);
     reconciler.Trigger();
     return Ok();
   }

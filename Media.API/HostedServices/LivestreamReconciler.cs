@@ -56,6 +56,7 @@ public class LivestreamReconciler(
   private volatile bool triggered;
   private volatile HashSet<string> readyPaths = [];
   private volatile HashSet<string> playedPaths = [];
+  private volatile HashSet<string> configuredPaths = [];
   private bool reachable = true;
 
   private sealed class Transition(DateTimeOffset started)
@@ -91,6 +92,8 @@ public class LivestreamReconciler(
 
   public bool IsPlayed(string path) => playedPaths.Contains(path);
 
+  public bool IsConfigured(string path) => configuredPaths.Contains(path);
+
   public override void Dispose()
   {
     wakeUp.Dispose();
@@ -125,6 +128,8 @@ public class LivestreamReconciler(
           triggered = true;
         }
 
+        configuredPaths = [.. applied.Keys];
+
         readyPaths = [.. paths.Where(p => p.Ready).Select(p => p.Name)];
         playedPaths = [.. paths.Where(p => p.Readers.Any(r => r.IsListener)).Select(p => p.Name)];
         UpdateStatuses(paths, time.GetUtcNow());
@@ -145,6 +150,7 @@ public class LivestreamReconciler(
         }
 
         applied.Clear();
+        configuredPaths = [];
         readyPaths = [];
         playedPaths = [];
         nextReconcile = active ? DateTimeOffset.MinValue : nextReconcile;
@@ -221,6 +227,15 @@ public class LivestreamReconciler(
 
     try
     {
+      // after a restart of Media the paths of MediaMTX are kept, replacing an unchanged one would disconnect its publisher and listeners
+      if (configured.Contains(path) && !applied.ContainsKey(path)
+        && await client.GetPath(path, cancellationToken).ConfigureAwait(false) is { } current
+        && configuration.All(entry => JsonNode.DeepEquals(entry.Value, current[entry.Key])))
+      {
+        applied[path] = hash;
+        return true;
+      }
+
       await client.SetPath(path, configuration, cancellationToken).ConfigureAwait(false);
       applied[path] = hash;
       return true;

@@ -26,6 +26,21 @@ public interface IMediaMtxClient
   Task<IList<string>> ListConfiguredPaths(CancellationToken cancellationToken = default);
 
   /// <summary>
+  /// Loads the ports, at which encoders send with RTMP or SRT.
+  /// </summary>
+  /// <param name="cancellationToken">Cancels the request.</param>
+  /// <returns>The ports, null for switched off ways.</returns>
+  Task<MediaMtxIngestPorts> IngestPorts(CancellationToken cancellationToken = default);
+
+  /// <summary>
+  /// Loads the configuration of a path.
+  /// </summary>
+  /// <param name="name">The name of the path.</param>
+  /// <param name="cancellationToken">Cancels the request.</param>
+  /// <returns>The configuration with all values or null, if the path is not configured.</returns>
+  Task<JsonObject?> GetPath(string name, CancellationToken cancellationToken = default);
+
+  /// <summary>
   /// Adds a path or replaces its configuration.
   /// </summary>
   /// <param name="name">Name of the path.</param>

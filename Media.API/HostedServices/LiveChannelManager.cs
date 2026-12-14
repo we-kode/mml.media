@@ -45,6 +45,7 @@ public class LiveChannelManager(
   private readonly Dictionary<Guid, DateTimeOffset> lastListener = [];
   private readonly Dictionary<Guid, (int Restarts, string? LastError)> diagnostics = [];
   private readonly SemaphoreSlim wakeUp = new(0);
+  private readonly Lock updating = new();
   private readonly ILogger logger = loggerFactory.CreateLogger<LiveChannelManager>();
   private Dictionary<Guid, (LivestreamSettings Settings, string Signature)> livestreams = [];
   private DateTimeOffset nextLoad = DateTimeOffset.MinValue;
@@ -63,6 +64,22 @@ public class LiveChannelManager(
   /// <param name="id">Id of the livestream.</param>
   /// <returns>The running publisher or null.</returns>
   public LivestreamPublisher? Publisher(Guid id) => running.TryGetValue(id, out var entry) ? entry.Publisher : null;
+
+  /// <summary>
+  /// Stops at once the publishers of livestreams, which were stopped, removed or changed, so they end before their paths are
+  /// removed from MediaMTX instead of failing on the removed path.
+  /// </summary>
+  public async Task StopChanged()
+  {
+    List<Guid> changed;
+    lock (updating)
+    {
+      Load(DateTimeOffset.UtcNow);
+      changed = [.. running.Where(e => livestreams.GetValueOrDefault(e.Key).Signature != e.Value.Signature).Select(e => e.Key)];
+    }
+
+    await Task.WhenAll(changed.Select(StopPublisher)).ConfigureAwait(false);
+  }
 
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
@@ -101,14 +118,29 @@ public class LiveChannelManager(
   /// <param name="stoppingToken">Stops all publishers.</param>
   internal void Update(DateTimeOffset now, CancellationToken stoppingToken)
   {
-    if (now >= nextLoad)
+    lock (updating)
     {
-      nextLoad = now.Add(LoadInterval);
-      livestreams = repository.LoadAll()
-        .Where(l => l.Enabled && LivestreamPublisherFactory.HasPublisher(l.SourceType))
-        .ToDictionary(l => l.RecordId, l => (l, Signature(l)));
+      if (now >= nextLoad)
+      {
+        Load(now);
+      }
+
+      Apply(now, stoppingToken);
     }
 
+    Report();
+  }
+
+  private void Load(DateTimeOffset now)
+  {
+    nextLoad = now.Add(LoadInterval);
+    livestreams = repository.LoadAll()
+      .Where(l => l.Enabled && LivestreamPublisherFactory.HasPublisher(l.SourceType))
+      .ToDictionary(l => l.RecordId, l => (l, Signature(l)));
+  }
+
+  private void Apply(DateTimeOffset now, CancellationToken stoppingToken)
+  {
     foreach (var (id, entry) in running.ToList())
     {
       if (!livestreams.TryGetValue(id, out var livestream) || livestream.Signature != entry.Signature || !ShallRun(livestream.Settings, now))
@@ -127,15 +159,18 @@ public class LiveChannelManager(
         running[id] = new Running(publisher, stop, Task.Run(() => publisher.Run(stop.Token), CancellationToken.None), signature);
       }
     }
-
-    Report();
   }
 
   private void Report()
   {
     foreach (var id in diagnostics.Keys.Where(id => !running.ContainsKey(id)).ToList())
     {
-      diagnostics.Remove(id);
+      // a stopped publisher has no failures any more, which the admins see too
+      if (diagnostics.Remove(id, out var stopped) && stopped != (0, null))
+      {
+        notifier.DiagnosticsChanged(id, 0, null);
+      }
+
       reconciler.SetPublisherFailed(id, false);
     }
 
@@ -159,6 +194,12 @@ public class LiveChannelManager(
 
   private bool ShallRun(LivestreamSettings livestream, DateTimeOffset now)
   {
+    // MediaMTX rejects a publisher until the path is configured
+    if (!reconciler.IsConfigured(LivestreamPaths.Live(livestream.RecordId)))
+    {
+      return false;
+    }
+
     if (livestream.SourceType == LivestreamSourceType.RtspSrtRtmpPush)
     {
       return reconciler.IsReady(LivestreamPaths.Ingest(livestream.RecordId));

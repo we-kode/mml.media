@@ -63,6 +63,19 @@ public class MediaMtxClientTests
   }
 
   [Fact]
+  public async Task IngestPorts_ReturnsThePortsOfSwitchedOnWays()
+  {
+    var (client, handler) = Create(_ => Response(HttpStatusCode.OK, """
+      {"rtmp":true,"rtmpAddress":":1936","srt":false,"srtAddress":":8890"}
+      """));
+
+    var ports = await client.IngestPorts(TestContext.Current.CancellationToken);
+
+    Assert.Equal(new MediaMtxIngestPorts(1936, null), ports);
+    Assert.Equal(["GET /v3/config/global/get"], handler.Requests);
+  }
+
+  [Fact]
   public async Task Kick_EndsWebRtcAndHlsSessionsAndIgnoresEndedOnes()
   {
     var (client, handler) = Create(request => Response(request.RequestUri!.AbsolutePath.Contains("hls") ? HttpStatusCode.NotFound : HttpStatusCode.OK));

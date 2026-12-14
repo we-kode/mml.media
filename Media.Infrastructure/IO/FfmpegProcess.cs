@@ -69,7 +69,7 @@ public static partial class FfmpegProcess
       while (await process.StandardError.ReadLineAsync(stop.Token).ConfigureAwait(false) is { } line)
       {
         lastActivity.Touch();
-        if (ProgressLine().IsMatch(line))
+        if (IsProgressLine(line))
         {
           continue;
         }
@@ -162,7 +162,14 @@ public static partial class FfmpegProcess
     }
   }
 
-  [GeneratedRegex(@"^[a-z0-9_]+=\S*$")]
+  /// <summary>
+  /// Returns whether a line of the error output is a progress report of ffmpeg like <c>out_time_ms=1000</c> or <c>speed= 1.1x</c>.
+  /// </summary>
+  /// <param name="line">The line of the error output.</param>
+  /// <returns>True for progress reports, which are not kept as error lines.</returns>
+  public static bool IsProgressLine(string line) => ProgressLine().IsMatch(line);
+
+  [GeneratedRegex(@"^[a-z0-9_]+=\s*\S*$")]
   private static partial Regex ProgressLine();
 
   private sealed class Activity

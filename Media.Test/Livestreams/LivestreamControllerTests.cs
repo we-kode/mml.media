@@ -41,6 +41,7 @@ public class LivestreamControllerTests
   private readonly Mock<IChannelServerClient> channelClient = new();
   private readonly Mock<ILivestreamReconciler> reconciler = new();
   private readonly Mock<IAudioDevices> devices = new();
+  private readonly Mock<IMediaMtxClient> mediaMtx = new();
   private readonly LivestreamSecretProtector protector = new(new EphemeralDataProtectionProvider());
   private readonly LivestreamSettings settings;
   private LivestreamSettings? saved;
@@ -62,6 +63,7 @@ public class LivestreamControllerTests
     };
     repository.Setup(r => r.Exists(id)).Returns(true);
     repository.Setup(r => r.Load(id)).Returns(() => settings);
+    repository.Setup(r => r.LoadAll()).Returns(() => [settings]);
     repository.Setup(r => r.LoadProtectedSecret(id)).Returns(() => protector.Protect(new LivestreamSecret { Username = "user", Password = StoredPassword }));
     repository
       .Setup(r => r.Update(It.IsAny<LivestreamSettings>(), It.IsAny<string?>()))
@@ -80,7 +82,8 @@ public class LivestreamControllerTests
 
     return new LivestreamController(repository.Object, authClient.Object, protector, validator.Object, Mock.Of<IAudioDevices>(), channelClient.Object, reconciler.Object,
       new LiveChannelManager(repository.Object, reconciler.Object, null!, Mock.Of<ILivestreamNotifier>(), NullLoggerFactory.Instance),
-      new LivestreamSourceTester(Mock.Of<IServiceProvider>(), devices.Object, new Media.Infrastructure.Services.LivestreamSourceValidator(new LivestreamOptions())))
+      new LivestreamSourceTester(Mock.Of<IServiceProvider>(), devices.Object, new Media.Infrastructure.Services.LivestreamSourceValidator(new LivestreamOptions())),
+      mediaMtx.Object)
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) } },
     };
@@ -93,6 +96,37 @@ public class LivestreamControllerTests
   private LivestreamSecret? SavedSecret() => savedSecret == null ? null : protector.Unprotect(savedSecret);
 
   private static LivestreamChangeRequest Request(Guid? recordId, string? url = null) => new(recordId, "Live", url, []);
+
+  [Fact]
+  public async Task Capabilities_ForClient_ReturnsNoIngest()
+  {
+    var json = Json(await Create(role: null).Capabilities(TestContext.Current.CancellationToken));
+
+    Assert.Equal("""{"whep":"/livestream/webrtc/live/{id}/whep","hls":"/livestream/hls/live/{id}/index.m3u8"}""", json);
+    mediaMtx.Verify(m => m.IngestPorts(It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task Capabilities_ForAdmin_ReturnsIngestWaysAndPorts()
+  {
+    mediaMtx.Setup(m => m.IngestPorts(It.IsAny<CancellationToken>())).ReturnsAsync(new MediaMtxIngestPorts(1935, null));
+
+    var json = Json(await Create().Capabilities(TestContext.Current.CancellationToken));
+
+    Assert.Contains("""
+      "ingest":{"whip":"/livestream/webrtc/live/{id}/whip","icecast":"/livestream/ingest/{id}","rtmp":1935,"srt":null}
+      """.Trim(), json);
+  }
+
+  [Fact]
+  public async Task Capabilities_ForAdminWithoutMediaServer_ReturnsNoPorts()
+  {
+    mediaMtx.Setup(m => m.IngestPorts(It.IsAny<CancellationToken>())).ThrowsAsync(new System.Net.Http.HttpRequestException());
+
+    var json = Json(await Create().Capabilities(TestContext.Current.CancellationToken));
+
+    Assert.Contains("\"rtmp\":null,\"srt\":null", json);
+  }
 
   [Fact]
   public async Task Get_ForClientInGroup_ReturnsOnlyPublicFields()
@@ -138,9 +172,10 @@ public class LivestreamControllerTests
   [Fact]
   public async Task Post_UrlOfOldAdminApp_CreatesInternetRadioWithEncryptedCredentials()
   {
-    Assert.IsType<OkResult>(await Create().Post(Request(null, "https://radio:pa%24s@radio.example/live?token=abc&format=mp3"), CancellationToken.None));
+    var result = Assert.IsType<OkObjectResult>(await Create().Post(Request(null, "https://radio:pa%24s@radio.example/live?token=abc&format=mp3"), CancellationToken.None));
 
-    Assert.Equal(LivestreamSourceType.HttpPull, saved!.SourceType);
+    Assert.Equal(saved!.RecordId, System.Text.Json.JsonSerializer.SerializeToElement(result.Value).GetProperty("recordId").GetGuid());
+    Assert.Equal(LivestreamSourceType.HttpPull, saved.SourceType);
     Assert.Equal("https://radio.example/live?format=mp3", saved.Source.Url);
     Assert.True(saved.Source.OnDemand);
     Assert.True(saved.Migrated);

@@ -29,6 +29,13 @@ public interface ILivestreamReconciler
   bool IsPlayed(string path);
 
   /// <summary>
+  /// Returns whether a path is configured in MediaMTX, so a publisher of Media can send to it.
+  /// </summary>
+  /// <param name="path">Name of the path.</param>
+  /// <returns>True, if the path was configured at the last comparison with MediaMTX.</returns>
+  bool IsConfigured(string path);
+
+  /// <summary>
   /// Returns the current state of a livestream.
   /// </summary>
   /// <param name="id">Id of the livestream.</param>

@@ -72,7 +72,7 @@ public partial class LivestreamHlsProxy(int port)
       if (mediaType.Contains("mpegurl", StringComparison.OrdinalIgnoreCase) || target.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
       {
         var playlist = await ReadLimited(body).ConfigureAwait(false);
-        await context.Response.WriteAsync(Rewrite(playlist, target, parts[1]), context.RequestAborted).ConfigureAwait(false);
+        await context.Response.WriteAsync(Rewrite(playlist, response.RequestMessage?.Options.TryGetValue(LivestreamSourceClient.RequestedUrl, out var answered) == true ? answered : target, parts[1]), context.RequestAborted).ConfigureAwait(false);
         return;
       }
 

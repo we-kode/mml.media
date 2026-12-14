@@ -186,6 +186,22 @@ public class LivestreamReconcilerTests
   }
 
   [Fact]
+  public async Task Reconcile_AfterARestartOfMedia_KeepsUnchangedPathsOfMediaMtx()
+  {
+    var unchanged = Add(LivestreamSourceType.WebRtcPush);
+    var changed = Add(LivestreamSourceType.IcecastPush);
+    configured.AddRange([LivestreamPaths.Live(unchanged.RecordId), LivestreamPaths.Live(changed.RecordId)]);
+    client.Setup(c => c.GetPath(LivestreamPaths.Live(unchanged.RecordId), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(JsonNode.Parse("""{"name":"live/x","source":"publisher","record":false}""")!.AsObject());
+    client.Setup(c => c.GetPath(LivestreamPaths.Live(changed.RecordId), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(JsonNode.Parse("""{"source":"rtsp://old"}""")!.AsObject());
+
+    await Create().Reconcile(cancellationToken: TestContext.Current.CancellationToken);
+
+    Assert.Equal([LivestreamPaths.Live(changed.RecordId)], set.Keys);
+  }
+
+  [Fact]
   public async Task Reconcile_RejectedSource_FailsOnlyItsLivestreamAndRemovesItsPath()
   {
     var rejected = Add(LivestreamSourceType.WebRtcPull, "http://10.0.0.8/whep");
