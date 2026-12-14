@@ -103,4 +103,10 @@ public interface ILivestreamRepository
   /// <param name="id">Id of the livestream.</param>
   /// <param name="hash">Salted hash of the credentials or null to remove them.</param>
   Task SetPushSecretHash(Guid id, string? hash);
+
+  /// <summary>
+  /// Removes the credentials of the source of a livestream.
+  /// </summary>
+  /// <param name="id">Id of the livestream.</param>
+  Task RemoveProtectedSecret(Guid id);
 }

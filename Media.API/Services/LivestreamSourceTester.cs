@@ -47,7 +47,7 @@ public class LivestreamSourceTester(IServiceProvider services, IAudioDevices aud
         LivestreamSourceType.LocalInput => audioDevices.List().Any(d => d.Device == source.Device) ? LivestreamTestResult.Ok : new(LivestreamErrors.UnknownDevice),
         LivestreamSourceType.HttpPull => await TestHttp(source, secret, timeout.Token).ConfigureAwait(false),
         LivestreamSourceType.WebRtcPull => await TestWhep(source, secret, timeout.Token).ConfigureAwait(false),
-        LivestreamSourceType.ChannelServer => new((await services.GetRequiredService<IChannelServerClient>().List(source.Url!, secret.Token, null, 0, 1, timeout.Token).ConfigureAwait(false)).Error),
+        LivestreamSourceType.ChannelServer => await TestChannel(source, secret, timeout.Token).ConfigureAwait(false),
         LivestreamSourceType.RtspSrtPull when source.Url?.StartsWith("rtsp", StringComparison.OrdinalIgnoreCase) == true => await TestTcp(new Uri(source.Url), timeout.Token).ConfigureAwait(false),
         _ => new(LivestreamErrors.NotTestable),
       };
@@ -59,6 +59,30 @@ public class LivestreamSourceTester(IServiceProvider services, IAudioDevices aud
     catch (Exception e) when (e is HttpRequestException or SocketException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
     {
       return Unreachable(e);
+    }
+  }
+
+  private async Task<LivestreamTestResult> TestChannel(LivestreamSource source, LivestreamSecret secret, CancellationToken cancellationToken)
+  {
+    var client = services.GetRequiredService<IChannelServerClient>();
+    for (var skip = 0; ; skip += List.Take)
+    {
+      var (channels, error) = await client.List(source.Url!, secret.Token, null, skip, List.Take, cancellationToken).ConfigureAwait(false);
+      if (error != null)
+      {
+        return new(error);
+      }
+
+      var channel = channels!.Items.FirstOrDefault(c => c.Id == source.Channel);
+      if (channel != null)
+      {
+        return channel.Live ? LivestreamTestResult.Ok : new(null, LivestreamTestReasons.ChannelNotLive);
+      }
+
+      if (channels.Items.Count == 0 || skip + channels.Items.Count >= channels.TotalCount)
+      {
+        return new(LivestreamErrors.UnknownChannel);
+      }
     }
   }
 

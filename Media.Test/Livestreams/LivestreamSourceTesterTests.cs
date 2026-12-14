@@ -1,6 +1,7 @@
 using Media.API.Services;
 using Media.Application.Constants;
 using Media.Application.Contracts.IO;
+using Media.Application.Contracts.Services;
 using Media.Application.Models;
 using Media.Application.Models.Options;
 using Media.Application.Types;
@@ -9,6 +10,7 @@ using Media.Infrastructure.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -106,5 +108,40 @@ public class LivestreamSourceTesterTests
 
     Assert.Equal(LivestreamErrors.SourceUnreachable, result.Code);
     Assert.Equal(reason, result.Reason);
+  }
+
+  [Theory]
+  [InlineData("b", null, null)]
+  [InlineData("c", null, LivestreamTestReasons.ChannelNotLive)]
+  [InlineData("y", null, null)]
+  [InlineData("missing", LivestreamErrors.UnknownChannel, null)]
+  public async Task Test_ChannelServer_SearchesTheChosenChannelOnAllPages(string channel, string? code, string? reason)
+  {
+    var client = new Mock<IChannelServerClient>();
+    client.Setup(c => c.List("http://channels.example", "key", null, 0, List.Take, It.IsAny<CancellationToken>()))
+      .ReturnsAsync((new LivestreamChannels { TotalCount = 102, Items = [new("a", "A", null, true), new("b", "B", null, true), new("c", "C", null, false), .. Enumerable.Range(0, 97).Select(i => new LivestreamChannel($"x{i}", "X", null, true))] }, null));
+    client.Setup(c => c.List("http://channels.example", "key", null, List.Take, List.Take, It.IsAny<CancellationToken>()))
+      .ReturnsAsync((new LivestreamChannels { TotalCount = 102, Items = [new("y", "Y", null, true), new("z", "Z", null, true)] }, null));
+    var services = new ServiceCollection();
+    services.AddSingleton(client.Object);
+    var tester = new LivestreamSourceTester(services.BuildServiceProvider(), Mock.Of<IAudioDevices>(), new LivestreamSourceValidator(new LivestreamOptions()));
+
+    var result = await tester.Test(LivestreamSourceType.ChannelServer, new LivestreamSource { Url = "http://channels.example", Channel = channel }, new LivestreamSecret { Token = "key" }, TestContext.Current.CancellationToken);
+
+    Assert.Equal((code, reason), (result.Code, result.Reason));
+  }
+
+  [Fact]
+  public async Task Test_ChannelServer_ReturnsTheErrorOfTheChannelServer()
+  {
+    var client = new Mock<IChannelServerClient>();
+    client.Setup(c => c.List(It.IsAny<string>(), It.IsAny<string?>(), null, 0, List.Take, It.IsAny<CancellationToken>())).ReturnsAsync(((LivestreamChannels?)null, LivestreamErrors.SourceUnauthorized));
+    var services = new ServiceCollection();
+    services.AddSingleton(client.Object);
+    var tester = new LivestreamSourceTester(services.BuildServiceProvider(), Mock.Of<IAudioDevices>(), new LivestreamSourceValidator(new LivestreamOptions()));
+
+    var result = await tester.Test(LivestreamSourceType.ChannelServer, new LivestreamSource { Url = "http://channels.example", Channel = "a" }, new LivestreamSecret(), TestContext.Current.CancellationToken);
+
+    Assert.Equal(LivestreamErrors.SourceUnauthorized, result.Code);
   }
 }

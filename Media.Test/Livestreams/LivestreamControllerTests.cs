@@ -276,6 +276,32 @@ public class LivestreamControllerTests
   }
 
   [Fact]
+  public async Task RemoveSecret_RemovesTheCredentialsAtOnceAndAppliesTheSource()
+  {
+    Assert.IsType<OkResult>(await Create().RemoveSecret(id));
+    repository.Verify(r => r.RemoveProtectedSecret(id));
+    reconciler.Verify(r => r.Trigger());
+    Assert.IsType<NotFoundResult>(await Create().RemoveSecret(Guid.NewGuid()));
+    repository.Verify(r => r.RemoveProtectedSecret(It.IsAny<Guid>()), Times.Once);
+  }
+
+  [Theory]
+  [InlineData(LivestreamSourceType.ChannelServer, LivestreamKind.Audio)]
+  [InlineData(LivestreamSourceType.IcecastPush, LivestreamKind.Audio)]
+  [InlineData(LivestreamSourceType.WebRtcPull, LivestreamKind.Video)]
+  public async Task Post_AudioOnlySource_IsAlwaysAudio(LivestreamSourceType type, LivestreamKind kind)
+  {
+    var request = Request(id);
+    request.SourceType = type;
+    request.Source = new LivestreamSource { Url = "https://source.example/whep", Channel = "a" };
+    request.Kind = LivestreamKind.Video;
+
+    await Create().Post(request, CancellationToken.None);
+
+    Assert.Equal(kind, saved!.Kind);
+  }
+
+  [Fact]
   public async Task RemovePushCredentials_RemovesTheHash()
   {
     Assert.IsType<OkResult>(await Create().RemovePushCredentials(id));
@@ -410,6 +436,7 @@ public class LivestreamControllerTests
   [InlineData(nameof(LivestreamController.Stop))]
   [InlineData(nameof(LivestreamController.PushCredentials))]
   [InlineData(nameof(LivestreamController.RemovePushCredentials))]
+  [InlineData(nameof(LivestreamController.RemoveSecret))]
   [InlineData(nameof(LivestreamController.Devices))]
   [InlineData(nameof(LivestreamController.Channels))]
   [InlineData(nameof(LivestreamController.Test))]

@@ -160,6 +160,12 @@ public class SqlLivestreamRepository(Func<ApplicationDBContext> contextFactory, 
     await context.Livestreams.Where(stream => stream.RecordId == id).ExecuteUpdateAsync(s => s.SetProperty(stream => stream.PushSecretHash, hash)).ConfigureAwait(false);
   }
 
+  public async Task RemoveProtectedSecret(Guid id)
+  {
+    using var context = _contextFactory();
+    await context.Livestreams.Where(stream => stream.RecordId == id).ExecuteUpdateAsync(s => s.SetProperty(stream => stream.ProtectedSecret, (string?)null)).ConfigureAwait(false);
+  }
+
   public async Task Update(LivestreamSettings value, string? protectedSecret)
   {
     using var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);

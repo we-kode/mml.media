@@ -31,6 +31,11 @@ public static class LivestreamErrors
   public const string InvalidChannel = "INVALID_CHANNEL";
 
   /// <summary>
+  /// The channel server does not list the chosen channel.
+  /// </summary>
+  public const string UnknownChannel = "UNKNOWN_CHANNEL";
+
+  /// <summary>
   /// The header or query name for the token is invalid or both are set.
   /// </summary>
   public const string InvalidTokenName = "INVALID_TOKEN_NAME";

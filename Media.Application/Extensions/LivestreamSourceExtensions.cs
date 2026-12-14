@@ -42,6 +42,14 @@ public static partial class LivestreamSourceExtensions
     type is LivestreamSourceType.LocalInput or LivestreamSourceType.VirtualInput;
 
   /// <summary>
+  /// Returns whether the source sends only audio, so a livestream of this type can not be a video.
+  /// </summary>
+  /// <param name="type">The source type.</param>
+  /// <returns>True for sound cards, channel servers and broadcast software sending like to Icecast.</returns>
+  public static bool IsAudioOnly(this LivestreamSourceType type) =>
+    type.IsLocal() || type is LivestreamSourceType.ChannelServer or LivestreamSourceType.IcecastPush;
+
+  /// <summary>
   /// Returns the url schemes a pulled source may use.
   /// </summary>
   /// <param name="type">The source type.</param>

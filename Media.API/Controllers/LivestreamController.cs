@@ -221,7 +221,7 @@ public class LivestreamController(
       SourceType = type,
       Source = source,
       Enabled = existing?.Enabled ?? true,
-      Kind = type.IsLocal() ? LivestreamKind.Audio : request.Kind ?? existing?.Kind ?? LivestreamKind.Audio,
+      Kind = type.IsAudioOnly() ? LivestreamKind.Audio : request.Kind ?? existing?.Kind ?? LivestreamKind.Audio,
       Migrated = migrated,
       Groups = request.Groups,
     }, changes.ProtectedSecret(request, existing, change)).ConfigureAwait(false);
@@ -295,6 +295,27 @@ public class LivestreamController(
     }
 
     await repository.SetPushSecretHash(id, null).ConfigureAwait(false);
+    return Ok();
+  }
+
+  /// <summary>
+  /// Removes the stored credentials of the source at once. The source is connected without credentials from then on.
+  /// </summary>
+  /// <param name="id">Id of the livestream.</param>
+  /// <response code="404">If livestream does not exist.</response>
+  [HttpDelete("{id:Guid}/secret")]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  public async Task<IActionResult> RemoveSecret(Guid id)
+  {
+    if (!repository.Exists(id))
+    {
+      return NotFound();
+    }
+
+    await repository.RemoveProtectedSecret(id).ConfigureAwait(false);
+    await channels.StopChanged().ConfigureAwait(false);
+    reconciler.Trigger();
     return Ok();
   }
 

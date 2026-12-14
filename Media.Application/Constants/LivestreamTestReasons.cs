@@ -59,4 +59,9 @@ public static class LivestreamTestReasons
   /// The source answered without content.
   /// </summary>
   public const string EmptyResponse = "EMPTY_RESPONSE";
+
+  /// <summary>
+  /// The channel of the channel server exists, but does not send at the moment. The source works nevertheless.
+  /// </summary>
+  public const string ChannelNotLive = "CHANNEL_NOT_LIVE";
 }

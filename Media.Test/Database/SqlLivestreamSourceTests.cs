@@ -89,6 +89,21 @@ public sealed class SqlLivestreamSourceTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task RemoveProtectedSecret_RemovesOnlyTheCredentialsOfTheSource()
+  {
+    RequireDatabase();
+
+    var id = await Add(LivestreamSourceType.HttpPull);
+    var other = await Add(LivestreamSourceType.HttpPull);
+    await repository.RemoveProtectedSecret(id);
+
+    Assert.Null(repository.LoadProtectedSecret(id));
+    Assert.False(repository.Load(id).HasSecret);
+    Assert.Equal(("https://radio.example/live", LivestreamKind.Video), (repository.Load(id).Source.Url, repository.Load(id).Kind));
+    Assert.Equal("secret", repository.LoadProtectedSecret(other));
+  }
+
+  [Fact]
   public async Task List_ContainsTheKind()
   {
     RequireDatabase();
