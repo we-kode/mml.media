@@ -8,6 +8,7 @@ using Media.Infrastructure.IO;
 using Media.Infrastructure.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -109,7 +110,9 @@ public static class LivestreamServiceExtensions
   /// <returns>The application.</returns>
   public static IApplicationBuilder UseLivestreamInternalPorts(this IApplicationBuilder app, MediaMtxOptions options)
   {
-    app.MapWhen(context => context.Connection.LocalPort == options.HookPort, hook => hook.Run(MediaMtxAuthEndpoint.Handle));
+    app.MapWhen(context => context.Connection.LocalPort == options.HookPort, hook => hook.MapWhen(
+      context => HttpMethods.IsPost(context.Request.Method) && context.Request.Path == MediaMtxAuthEndpoint.Path,
+      auth => auth.Run(MediaMtxAuthEndpoint.Handle)));
     app.MapWhen(context => context.Connection.LocalPort == options.HlsProxyPort,
       proxy => proxy.Run(context => context.RequestServices.GetRequiredService<LivestreamHlsProxy>().Handle(context)));
     return app;

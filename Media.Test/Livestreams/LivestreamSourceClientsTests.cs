@@ -83,7 +83,7 @@ public sealed class LivestreamSourceClientsTests : IDisposable
   {
     var devices = new AudioDevices(new MemoryCache(new MemoryCacheOptions()), root, Path.Combine(root, "missing-ffmpeg"));
 
-    Assert.Empty(await devices.ListVirtual());
+    Assert.Empty(await devices.ListVirtual(TestContext.Current.CancellationToken));
   }
 
   [Fact]

@@ -14,7 +14,7 @@ using System.Threading.Tasks;
 namespace Media.API.Services;
 
 /// <summary>
-/// Answers the authentication requests of MediaMTX on the internal hook port. Only <c>POST /internal/mediamtx/auth</c> from an address of MediaMTX is answered.
+/// Answers the authentication requests of MediaMTX at <c>POST /internal/mediamtx/auth</c> on the internal hook port. Only requests from an address of MediaMTX are answered.
 /// </summary>
 public static class MediaMtxAuthEndpoint
 {
@@ -31,17 +31,11 @@ public static class MediaMtxAuthEndpoint
   private sealed record AddressCache(string Host, IPAddress[] Addresses, DateTimeOffset Expires);
 
   /// <summary>
-  /// Handles one request on the hook port.
+  /// Handles one authentication request.
   /// </summary>
   /// <param name="context">The request.</param>
   public static async Task Handle(HttpContext context)
   {
-    if (context.Request.Method != HttpMethods.Post || context.Request.Path != Path)
-    {
-      context.Response.StatusCode = StatusCodes.Status404NotFound;
-      return;
-    }
-
     var services = context.RequestServices;
     var options = services.GetRequiredService<MediaMtxOptions>();
     if (!await FromMediaMtx(context.Connection.RemoteIpAddress, options.Host).ConfigureAwait(false))

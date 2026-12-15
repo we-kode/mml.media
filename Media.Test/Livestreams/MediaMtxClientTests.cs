@@ -1,8 +1,10 @@
+using Media.API.Extensions;
 using Media.API.Services;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Models;
 using Media.Application.Models.Options;
 using Media.Infrastructure.Services;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -110,7 +112,8 @@ public class MediaMtxClientTests
   private static async Task<HttpContext> CallHook(IPAddress remote, string path = MediaMtxAuthEndpoint.Path, string method = "POST", string body = """{"action":"api"}""")
   {
     var services = new ServiceCollection();
-    services.AddSingleton(new MediaMtxOptions { Host = "localhost" });
+    var options = new MediaMtxOptions { Host = "localhost" };
+    services.AddSingleton(options);
     services.AddSingleton<ILogger<MediaMtxAuthorizer>>(NullLogger<MediaMtxAuthorizer>.Instance);
     var credentials = new MediaMtxCredentials();
     services.AddSingleton(credentials);
@@ -118,11 +121,12 @@ public class MediaMtxClientTests
       new LivestreamSessions(new MediaMtxOptions()), NullLogger<MediaMtxAuthorizer>.Instance));
     var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
     context.Connection.RemoteIpAddress = remote;
+    context.Connection.LocalPort = options.HookPort;
     context.Request.Method = method;
     context.Request.Path = path;
     context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body.Replace("PASSWORD", credentials.ApiPassword)));
     context.Response.Body = new MemoryStream();
-    await MediaMtxAuthEndpoint.Handle(context);
+    await new ApplicationBuilder(context.RequestServices).UseLivestreamInternalPorts(options).Build()(context);
     return context;
   }
 
