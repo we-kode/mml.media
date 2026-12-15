@@ -12,17 +12,23 @@ public class ClientDataCleanupHandlerTests
 {
   private readonly Mock<IFavoriteRepository> repository = new();
   private readonly Mock<IClientSettingsRepository> settings = new();
+  private readonly Mock<IShareLinkRepository> shareLinks = new();
+  private readonly Mock<INotificationRepository> notifications = new();
   private readonly Mock<IAuthorizationClient> auth = new();
 
+  private ClientDataCleanupHandler Handler() => new(repository.Object, settings.Object, shareLinks.Object, notifications.Object, auth.Object);
+
   [Fact]
-  public async Task Handle_DeletedClientLosesItsFavoritesAndSettings()
+  public async Task Handle_DeletedClientLosesItsFavoritesSettingsShareLinksAndNotifications()
   {
     auth.Setup(a => a.Exists("client")).ReturnsAsync(false);
 
-    await new ClientDataCleanupHandler(repository.Object, settings.Object, auth.Object).Handle(new ClientStateUpdated("client"));
+    await Handler().Handle(new ClientStateUpdated("client"));
 
     repository.Verify(r => r.DeleteAll("client"), Times.Once);
     settings.Verify(s => s.Delete("client"), Times.Once);
+    shareLinks.Verify(s => s.DeleteOfClient("client"), Times.Once);
+    notifications.Verify(n => n.RemoveClient("client"), Times.Once);
   }
 
   [Theory]
@@ -32,10 +38,12 @@ public class ClientDataCleanupHandlerTests
   {
     auth.Setup(a => a.Exists("client")).ReturnsAsync(exists);
 
-    await new ClientDataCleanupHandler(repository.Object, settings.Object, auth.Object).Handle(new ClientStateUpdated("client"));
+    await Handler().Handle(new ClientStateUpdated("client"));
 
     repository.Verify(r => r.DeleteAll(It.IsAny<string>()), Times.Never);
     settings.Verify(s => s.Delete(It.IsAny<string>()), Times.Never);
+    shareLinks.Verify(s => s.DeleteOfClient(It.IsAny<string>()), Times.Never);
+    notifications.Verify(n => n.RemoveClient(It.IsAny<string>()), Times.Never);
   }
 
   [Fact]
@@ -43,9 +51,11 @@ public class ClientDataCleanupHandlerTests
   {
     auth.Setup(a => a.Exists("client")).ThrowsAsync(new HttpRequestException());
 
-    await new ClientDataCleanupHandler(repository.Object, settings.Object, auth.Object).Handle(new ClientStateUpdated("client"));
+    await Handler().Handle(new ClientStateUpdated("client"));
 
     repository.Verify(r => r.DeleteAll(It.IsAny<string>()), Times.Never);
     settings.Verify(s => s.Delete(It.IsAny<string>()), Times.Never);
+    shareLinks.Verify(s => s.DeleteOfClient(It.IsAny<string>()), Times.Never);
+    notifications.Verify(n => n.RemoveClient(It.IsAny<string>()), Times.Never);
   }
 }

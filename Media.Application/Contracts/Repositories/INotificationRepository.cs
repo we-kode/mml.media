@@ -63,6 +63,19 @@ public interface INotificationRepository
   Task<int> RemoveExpired(DateTime now);
 
   /// <summary>
+  /// Loads the notifications addressed to the client by its id.
+  /// </summary>
+  /// <param name="clientId">Id of the client.</param>
+  IList<Notification> AddressedTo(string clientId);
+
+  /// <summary>
+  /// Removes the client from the recipients of the notifications, e.g. after the client was deleted. Notifications,
+  /// which have no recipient left, are deleted, so they are not shown to all clients.
+  /// </summary>
+  /// <param name="clientId">Id of the client.</param>
+  Task RemoveClient(string clientId);
+
+  /// <summary>
   /// Deletes all notifications, which are only shown to the clients of the given group, so they are not shown
   /// to all clients after the group is deleted.
   /// </summary>

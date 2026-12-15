@@ -34,6 +34,12 @@ public interface IFavoriteRepository
   FavoriteLists Lists(string clientId, int skip, int take);
 
   /// <summary>
+  /// Loads all lists of a client with their entries, ordered by name.
+  /// </summary>
+  /// <param name="clientId">Id of the client.</param>
+  IList<(string Name, IList<FavoriteEntry> Entries)> Export(string clientId);
+
+  /// <summary>
   /// Loads a chunk of the entries of a list.
   /// </summary>
   /// <param name="clientId">Id of the client.</param>

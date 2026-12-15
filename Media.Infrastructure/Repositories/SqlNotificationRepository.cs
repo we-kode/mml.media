@@ -92,6 +92,36 @@ public class SqlNotificationRepository(Func<ApplicationDBContext> contextFactory
     return await context.Notifications.Where(n => n.ValidTo != null && n.ValidTo < now).ExecuteDeleteAsync().ConfigureAwait(false);
   }
 
+  public IList<Notification> AddressedTo(string clientId)
+  {
+    using var context = contextFactory();
+    return [.. context.Notifications
+      .Include(n => n.Groups)
+      .Where(n => n.ClientIds.Contains(clientId))
+      .OrderBy(n => n.UpdatedAt)
+      .AsEnumerable()
+      .Select(Map)];
+  }
+
+  public async Task RemoveClient(string clientId)
+  {
+    using var context = contextFactory();
+    var notifications = context.Notifications
+      .Include(n => n.Groups)
+      .Where(n => n.ClientIds.Contains(clientId))
+      .ToList();
+    foreach (var notification in notifications)
+    {
+      notification.ClientIds = [.. notification.ClientIds.Where(id => id != clientId)];
+      if (notification.ClientIds.Count == 0 && notification.Groups.Count == 0)
+      {
+        context.Notifications.Remove(notification);
+      }
+    }
+
+    await context.SaveChangesAsync().ConfigureAwait(false);
+  }
+
   public async Task RemoveTargetingOnly(Guid groupId)
   {
     using var context = contextFactory();

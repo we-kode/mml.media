@@ -73,6 +73,12 @@ public interface IShareLinkRepository
   IList<ShareLink> GetActiveOfClients(string? createdBy, DateTime now);
 
   /// <summary>
+  /// Deletes all links created by the client, e.g. after the client was deleted.
+  /// </summary>
+  /// <param name="clientId">Subject of the client.</param>
+  Task DeleteOfClient(string clientId);
+
+  /// <summary>
   /// Deletes links, so they can not be used anymore.
   /// </summary>
   /// <param name="ids">Ids of the links.</param>
