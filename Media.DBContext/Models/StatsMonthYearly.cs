@@ -43,4 +43,14 @@ public class StatsMonthYearly
   /// Number of days of this month and weekday with plays or listeners.
   /// </summary>
   public int ListeningDays { get; set; }
+
+  /// <summary>
+  /// Sum of the daily livestream listeners of all days of this month and weekday.
+  /// </summary>
+  public long SumLivestreamListeners { get; set; }
+
+  /// <summary>
+  /// Number of days of this month and weekday with livestream listeners.
+  /// </summary>
+  public int LivestreamDays { get; set; }
 }

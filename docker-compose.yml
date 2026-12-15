@@ -15,6 +15,7 @@ services:
       INSTANCE: ${INSTANCE}
       FEDERATION_KEY_SECRET: ${FEDERATION_KEY_SECRET:-}
       FEDERATION_KEY_SECRET_FILE: /run/secrets/federation_key_secret
+      LIVESTREAM_KEY_SECRET_FILE: /run/secrets/livestream_key_secret
     volumes:
       - ${VOL_CERTS}:/etc/ssl/certs:ro,z
       - ${VOL_RECORDS}:/records:Z
@@ -22,9 +23,51 @@ services:
       - ${MEDIA_SECRETS_PATH:-./secrets}:/secrets
       # optional secret file, /dev/null if not configured
       - ${FEDERATION_KEY_SECRET_FILE:-/dev/null}:/run/secrets/federation_key_secret:ro
+      # optional secret file of the livestream credentials, /dev/null if not configured
+      - ${LIVESTREAM_KEY_SECRET_FILE:-/dev/null}:/run/secrets/livestream_key_secret:ro
+      # without secret file the service creates the secret here on the first start, separated from MEDIA_SECRETS_PATH
+      - ${LIVESTREAM_KEY_PATH:-./dev/livestream-key}:/livestream-key
       - /etc/localtime:/etc/localtime:ro
     networks:
       - wekode.mml
+      - wekode.mml.livestream
+    logging:
+      driver: "json-file"
+      options:
+        mode: "non-blocking"
+        max-size: "${LOG_MAX_SIZE}"
+        max-file: "${LOG_MAX_FILE}"
+
+  # media server of the livestreams, configured like in mml.deployment
+  wekode.mml.mediamtx:
+    image: bluenviron/mediamtx:1.22.1@sha256:6f34ff2cb70de9822abf090b51e9a99cebf90f763b764e2364931df9cc27219a
+    container_name: wekode.mml.mediamtx
+    # only started, when livestreams are offered: COMPOSE_PROFILES=livestreams
+    profiles:
+      - livestreams
+    restart: always
+    user: ${UID}:${GID}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MTX_WEBRTCADDITIONALHOSTS: ${LIVESTREAM_HOSTS:-}
+      MTX_WEBRTCLOCALUDPADDRESS: :${LIVESTREAM_UDP_PORT:-8189}
+      MTX_RTMP: ${LIVESTREAM_RTMP:-no}
+      MTX_RTMPADDRESS: :${LIVESTREAM_RTMP_PORT:-1935}
+      MTX_SRT: ${LIVESTREAM_SRT:-no}
+      MTX_SRTADDRESS: :${LIVESTREAM_SRT_PORT:-8890}
+    ports:
+      - "${LIVESTREAM_UDP_PORT:-8189}:${LIVESTREAM_UDP_PORT:-8189}/udp"
+      - "${LIVESTREAM_RTMP_PORT:-1935}:${LIVESTREAM_RTMP_PORT:-1935}"
+      - "${LIVESTREAM_SRT_PORT:-8890}:${LIVESTREAM_SRT_PORT:-8890}/udp"
+    volumes:
+      - ${MEDIAMTX_CONFIG:-../mml.deployment/mediamtx/mediamtx.yml}:/mediamtx.yml:ro,Z
+      - /etc/localtime:/etc/localtime:ro
+    networks:
+      - wekode.mml.livestream
     logging:
       driver: "json-file"
       options:
@@ -35,3 +78,5 @@ services:
 networks:
   wekode.mml:
     external: true
+  wekode.mml.livestream:
+    name: wekode.mml.livestream

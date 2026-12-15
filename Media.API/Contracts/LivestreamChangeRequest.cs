@@ -1,4 +1,5 @@
 ﻿using Media.Application.Models;
+using Media.Application.Types;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
@@ -18,9 +19,35 @@ namespace Media.API.Contracts
     public string Title { get; set; } = title;
 
     /// <summary>
-    /// The internal url of the streaming provider endpoint.
+    /// Url of an internet radio, Icecast or HLS stream of admin apps, which do not send <see cref="SourceType"/>.
+    /// Credentials in the url are stored encrypted. An empty url keeps the source.
     /// </summary>
     public string? Url { get; set; } = url;
+
+    /// <summary>
+    /// Where the audio or video comes from. Null for admin apps, which only send <see cref="Url"/>.
+    /// </summary>
+    public LivestreamSourceType? SourceType { get; set; }
+
+    /// <summary>
+    /// Settings of the source. Credentials in its url are moved into the encrypted credentials.
+    /// </summary>
+    public LivestreamSource? Source { get; set; }
+
+    /// <summary>
+    /// New credentials of the source. Empty fields keep the stored credentials, if the source type and host are unchanged.
+    /// </summary>
+    public LivestreamSecret? Secret { get; set; }
+
+    /// <summary>
+    /// Removes the stored credentials of the source. Fields of <see cref="Secret"/> then replace them completely.
+    /// </summary>
+    public bool RemoveSecret { get; set; }
+
+    /// <summary>
+    /// Whether the livestream sends audio only or video with audio. Null keeps the stored kind.
+    /// </summary>
+    public LivestreamKind? Kind { get; set; }
 
     /// <summary>
     /// List of groups the record is assigned to.

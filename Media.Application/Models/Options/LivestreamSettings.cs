@@ -1,8 +1,12 @@
-﻿using System;
+﻿using Media.Application.Types;
+using System;
 using System.Collections.Generic;
 
 namespace Media.Application.Models.Options
 {
+  /// <summary>
+  /// Settings of a livestream for admins. Credentials are never contained.
+  /// </summary>
   public class LivestreamSettings
   {
     /// <summary>
@@ -16,19 +20,69 @@ namespace Media.Application.Models.Options
     public string Title { get; set; } = string.Empty;
 
     /// <summary>
-    /// The internal url of the streaming provider endpoint.
+    /// Where the audio or video comes from.
     /// </summary>
-    public string? Url { get; set; }
+    public LivestreamSourceType SourceType { get; set; }
 
     /// <summary>
-    /// The type of the streaming provider endpoint.
+    /// Settings of the source without credentials.
     /// </summary>
-    public int ProviderType { get; set; }
+    public LivestreamSource Source { get; set; } = new();
+
+    /// <summary>
+    /// Whether credentials of the source are stored.
+    /// </summary>
+    public bool HasSecret { get; set; }
+
+    /// <summary>
+    /// Whether credentials for sending to the livestream are stored.
+    /// </summary>
+    public bool HasPushSecret { get; set; }
+
+    /// <summary>
+    /// Whether the livestream is started by an admin.
+    /// </summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// Whether the livestream sends audio only or video with audio.
+    /// </summary>
+    public LivestreamKind Kind { get; set; }
+
+    /// <summary>
+    /// Whether the livestream was migrated from an url and its source type should be checked by an admin.
+    /// </summary>
+    public bool Migrated { get; set; }
 
     /// <summary>
     /// List of groups the livestream is assigned to.
     /// </summary>
     public ICollection<Group> Groups { get; set; }
+
+    /// <summary>
+    /// Current state of the livestream. Only sent, never stored.
+    /// </summary>
+    public LivestreamState State { get; set; }
+
+    /// <summary>
+    /// Number of connected listeners. Only sent, never stored.
+    /// </summary>
+    public int Listeners { get; set; }
+
+    /// <summary>
+    /// Number of listeners, who play with HLS instead of WebRTC. Only sent, never stored.
+    /// </summary>
+    public int FallbackListeners { get; set; }
+
+    /// <summary>
+    /// Restarts of the source connected by Media in the last 24 hours. Only sent, never stored.
+    /// </summary>
+    public int Restarts { get; set; }
+
+    /// <summary>
+    /// Last error of the source connected by Media, without credentials. Only sent, never stored.
+    /// </summary>
+    public string? LastError { get; set; }
 
     public LivestreamSettings()
     {

@@ -45,17 +45,10 @@ public interface ILivestreamRepository
   bool IsInGroup(Guid id, IList<Guid> clientGroups);
 
   /// <summary>
-  /// Returns the ids of the streams, which exist and are in one of the groups.
-  /// </summary>
-  /// <param name="ids">Ids of the streams to be checked.</param>
-  /// <param name="clientGroups">Groups of the user.</param>
-  Task<IList<Guid>> InGroups(IEnumerable<Guid> ids, IList<Guid> clientGroups);
-
-  /// <summary>
   /// Loads list of livestreams.
   /// </summary>
   /// <param name="filter">Streams will be filtered by given filter.</param>
-  /// <param name="filterByGroups">True if records will be filtered by groups.</param>
+  /// <param name="filterByGroups">True if the streams will be filtered by groups and returned without their groups.</param>
   /// <param name="clientGroups">List of groups for which the stream will be loaded.</param>
   /// <param name="skip">Elements to be skipped. default <see cref="List.Skip"/></param>
   /// <param name="take">Elements to be loaded in one chunk. Default <see cref="List.Take"/></param>
@@ -70,17 +63,50 @@ public interface ILivestreamRepository
   /// <returns><see cref="LivestreamSettings"/></returns>
   LivestreamSettings Load(Guid id);
 
-
   /// <summary>
-  /// Loads the livestream and streams it.
+  /// Loads the settings of all livestreams.
   /// </summary>
-  /// <param name="id">Id of the livestream to be loaded.</param>
-  /// <returns>Stream of the Livestream endpoint</returns>
-  string Stream(Guid id);
+  /// <returns>The settings of all livestreams.</returns>
+  IList<LivestreamSettings> LoadAll();
 
   /// <summary>
-  /// Updates or creates a stream entry.
+  /// Loads the salted hash of the credentials for sending to one livestream.
+  /// </summary>
+  /// <param name="id">Id of the livestream.</param>
+  /// <returns>The hash or null, if the livestream does not exist or has no credentials for sending.</returns>
+  string? LoadPushSecretHash(Guid id);
+
+  /// <summary>
+  /// Loads the encrypted credentials of the source of one livestream.
+  /// </summary>
+  /// <param name="id">Id of the livestream.</param>
+  /// <returns>The encrypted credentials or null, if none are stored.</returns>
+  string? LoadProtectedSecret(Guid id);
+
+  /// <summary>
+  /// Updates or creates a stream entry. The credentials for sending are removed, if the source type does not receive from encoders.
   /// </summary>
   /// <param name="value">Settings to be stored.</param>
-  Task Update(LivestreamSettings value);
+  /// <param name="protectedSecret">Encrypted credentials of the source or null to remove them.</param>
+  Task Update(LivestreamSettings value, string? protectedSecret);
+
+  /// <summary>
+  /// Starts or stops a livestream.
+  /// </summary>
+  /// <param name="id">Id of the livestream.</param>
+  /// <param name="enabled">True to start, false to stop the livestream.</param>
+  Task SetEnabled(Guid id, bool enabled);
+
+  /// <summary>
+  /// Stores or removes the credentials for sending to a livestream.
+  /// </summary>
+  /// <param name="id">Id of the livestream.</param>
+  /// <param name="hash">Salted hash of the credentials or null to remove them.</param>
+  Task SetPushSecretHash(Guid id, string? hash);
+
+  /// <summary>
+  /// Removes the credentials of the source of a livestream.
+  /// </summary>
+  /// <param name="id">Id of the livestream.</param>
+  Task RemoveProtectedSecret(Guid id);
 }

@@ -20,12 +20,7 @@ public class StatsLivestreamDaily
   public Guid LivestreamId { get; set; }
 
   /// <summary>
-  /// Number of times the livestream was started.
+  /// Number of different clients, which listened to the livestream on the day. Admins are not counted.
   /// </summary>
-  public int Starts { get; set; }
-
-  /// <summary>
-  /// Listened time in seconds.
-  /// </summary>
-  public long ListenedSeconds { get; set; }
+  public int Clients { get; set; }
 }

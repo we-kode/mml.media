@@ -1,8 +1,10 @@
 using Autofac.Extensions.DependencyInjection;
+using Media.Application.Models.Options;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using System;
+using System.Net;
 
 namespace Media.API
 {
@@ -21,6 +23,17 @@ namespace Media.API
     {
       return !string.IsNullOrWhiteSpace(configuration["TLS:Cert"]);
     }
+
+    /// <summary>
+    /// Returns the internal port of the authentication requests of MediaMTX.
+    /// </summary>
+    public static int HookPort(IConfiguration configuration)
+    {
+      return MediaMtx(configuration).HookPort;
+    }
+
+    private static MediaMtxOptions MediaMtx(IConfiguration configuration) =>
+      configuration.GetSection(MediaMtxOptions.Section).Get<MediaMtxOptions>() ?? new MediaMtxOptions();
 
     public static void Main(string[] args)
     {
@@ -53,6 +66,10 @@ namespace Media.API
                   Console.WriteLine("No 'TLS:Cert' configured. Listening on http, TLS has to be terminated by the reverse proxy.");
                 }
               });
+              // internal port, on which only MediaMTX authenticates readers and publishers. The reverse proxy never forwards to it.
+              options.ListenAnyIP(HookPort(config));
+              // loopback port, on which ffmpeg reads HLS sources with credentials through Media
+              options.Listen(IPAddress.Loopback, MediaMtx(config).HlsProxyPort);
             });
           });
     }

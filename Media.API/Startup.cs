@@ -12,6 +12,7 @@ using Media.API.Sockets;
 using Media.Application.Constants;
 using Media.Application.Consumers;
 using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Repositories;
 using Media.Application.Models.Federation;
 using Media.Application.Models.Options;
 using Media.DBContext;
@@ -27,6 +28,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi;
 using OpenIddict.Abstractions;
 using OpenIddict.Validation.AspNetCore;
@@ -51,6 +53,10 @@ public class Startup(IConfiguration configuration)
 
   private readonly FederationOptions federationOptions = (configuration.GetSection("Federation").Get<FederationOptions>() ?? new FederationOptions())
     .UseIssuerAsDefault(configuration["OpenId:Issuer"]);
+
+  private readonly LivestreamOptions livestreamOptions = configuration.GetSection(LivestreamOptions.Section).Get<LivestreamOptions>() ?? new LivestreamOptions();
+
+  private readonly MediaMtxOptions mediaMtxOptions = configuration.GetSection(MediaMtxOptions.Section).Get<MediaMtxOptions>() ?? new MediaMtxOptions();
 
   // This method gets called by the runtime. Use this method to add services to the container.
   public void ConfigureServices(IServiceCollection services)
@@ -81,6 +87,7 @@ public class Startup(IConfiguration configuration)
     services.AddSingleton<IShareLinkRevocationQueue>(sp => sp.GetRequiredService<ShareLinkRevocationQueue>());
     services.AddHostedService(sp => sp.GetRequiredService<ShareLinkRevocationQueue>());
     ConfigureFederationServices(services);
+    services.AddLivestreams(livestreamOptions, mediaMtxOptions);
   }
 
   private void ConfigureFederationServices(IServiceCollection services)
@@ -276,7 +283,9 @@ public class Startup(IConfiguration configuration)
   // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
   public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
   {
+    app.UseLivestreamInternalPorts(mediaMtxOptions);
     app.UseForwardedHeaders();
+    app.UseLivestreamIngest();
     app.UseTransientFailureHandling();
     app.UseApiKeyValidation();
     // Configure the HTTP request pipeline.
@@ -313,6 +322,7 @@ public class Startup(IConfiguration configuration)
     {
       endpoints.MapControllers();
       endpoints.MapHub<FederationHub>("/hub/federation");
+      endpoints.MapHub<LivestreamHub>("/hub/livestream", options => options.CloseOnAuthenticationExpiration = true);
     });
   }
 

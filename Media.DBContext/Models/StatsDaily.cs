@@ -15,7 +15,12 @@ public class StatsDaily
   public DateOnly Day { get; set; }
 
   /// <summary>
-  /// Number of different clients, which reported plays on this day.
+  /// Number of different clients, which reported plays or listened to livestreams on this day.
   /// </summary>
   public int ActiveListeners { get; set; }
+
+  /// <summary>
+  /// Number of different clients, which listened to livestreams on this day.
+  /// </summary>
+  public int LivestreamListeners { get; set; }
 }

@@ -1,11 +1,14 @@
 ﻿using Media.Application.Contracts.Repositories;
 using Media.Application.Models;
+using Media.Application.Extensions;
 using Media.Application.Models.Options;
+using Media.Application.Types;
 using Media.DBContext;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Transactions;
 
@@ -15,6 +18,7 @@ public class SqlLivestreamRepository(Func<ApplicationDBContext> contextFactory, 
 {
   private readonly Func<ApplicationDBContext> _contextFactory = contextFactory;
   private readonly IGroupRepository _groupRepository = groupRepository;
+  private static readonly JsonSerializerOptions SourceJson = new(JsonSerializerDefaults.Web);
 
   public void Assign(List<Guid> items, List<Guid> initGroups, List<Guid> groups)
   {
@@ -75,17 +79,6 @@ public class SqlLivestreamRepository(Func<ApplicationDBContext> contextFactory, 
     return context.Livestreams.Any(stream => stream.RecordId == id && stream.Groups.Any(g => clientGroups.Contains(g.GroupId)));
   }
 
-  public async Task<IList<Guid>> InGroups(IEnumerable<Guid> ids, IList<Guid> clientGroups)
-  {
-    using var context = _contextFactory();
-    var streamIds = ids.Distinct().ToList();
-    return await context.Livestreams
-      .Where(stream => streamIds.Contains(stream.RecordId) && stream.Groups.Any(g => clientGroups.Contains(g.GroupId)))
-      .Select(stream => stream.RecordId)
-      .ToListAsync()
-      .ConfigureAwait(false);
-  }
-
   public Livestreams List(string? filter, bool filterByGroups, IList<Guid> clientGroups, int skip, int take)
   {
     using var context = _contextFactory();
@@ -99,12 +92,13 @@ public class SqlLivestreamRepository(Func<ApplicationDBContext> contextFactory, 
     }
 
     var count = query.Count();
-    var items = query
+    var page = query
       .OrderBy(elem => elem.Title)
       .Skip(skip)
-      .Take(take)
-      .Select(elem => new Livestream { RecordId = elem.RecordId, Title = elem.Title, Groups = elem.Groups.Select(g => new Group(g.GroupId, g.Name, g.IsDefault)).ToList() })
-      .ToList();
+      .Take(take);
+    var items = filterByGroups
+      ? [.. page.Select(elem => new Livestream { RecordId = elem.RecordId, Title = elem.Title, Kind = (LivestreamKind)elem.Kind })]
+      : page.Select(elem => new Livestream { RecordId = elem.RecordId, Title = elem.Title, Kind = (LivestreamKind)elem.Kind, Groups = elem.Groups.Select(g => new Group(g.GroupId, g.Name, g.IsDefault)).ToList() }).ToList();
 
     return new Livestreams
     {
@@ -116,24 +110,63 @@ public class SqlLivestreamRepository(Func<ApplicationDBContext> contextFactory, 
   public LivestreamSettings Load(Guid id)
   {
     using var context = _contextFactory();
-    var item = context.Livestreams.Include(stream => stream.Groups).First(stream => stream.RecordId == id);
+    return Map(context.Livestreams.Include(stream => stream.Groups).First(stream => stream.RecordId == id));
+  }
+
+  public IList<LivestreamSettings> LoadAll()
+  {
+    using var context = _contextFactory();
+    return [.. context.Livestreams.Include(stream => stream.Groups).AsEnumerable().Select(Map)];
+  }
+
+  public string? LoadPushSecretHash(Guid id)
+  {
+    using var context = _contextFactory();
+    return context.Livestreams.Where(stream => stream.RecordId == id).Select(stream => stream.PushSecretHash).FirstOrDefault();
+  }
+
+  private static LivestreamSettings Map(DBContext.Models.Livestream item)
+  {
     return new LivestreamSettings
     {
       Groups = [.. item.Groups.Select(g => new Group(g.GroupId, g.Name, g.IsDefault))],
-      ProviderType = item.ProviderType,
       RecordId = item.RecordId,
       Title = item.Title,
-      Url = item.Url
+      SourceType = (LivestreamSourceType)item.SourceType,
+      Source = JsonSerializer.Deserialize<LivestreamSource>(item.Source, SourceJson) ?? new(),
+      HasSecret = item.ProtectedSecret != null,
+      HasPushSecret = item.PushSecretHash != null,
+      Enabled = item.Enabled,
+      Kind = (LivestreamKind)item.Kind,
+      Migrated = item.Migrated,
     };
   }
 
-  public string Stream(Guid id)
+  public string? LoadProtectedSecret(Guid id)
   {
     using var context = _contextFactory();
-    return context.Livestreams.First(stream => stream.RecordId == id).Url ?? string.Empty;
+    return context.Livestreams.Where(stream => stream.RecordId == id).Select(stream => stream.ProtectedSecret).FirstOrDefault();
   }
 
-  public async Task Update(LivestreamSettings value)
+  public async Task SetEnabled(Guid id, bool enabled)
+  {
+    using var context = _contextFactory();
+    await context.Livestreams.Where(stream => stream.RecordId == id).ExecuteUpdateAsync(s => s.SetProperty(stream => stream.Enabled, enabled)).ConfigureAwait(false);
+  }
+
+  public async Task SetPushSecretHash(Guid id, string? hash)
+  {
+    using var context = _contextFactory();
+    await context.Livestreams.Where(stream => stream.RecordId == id).ExecuteUpdateAsync(s => s.SetProperty(stream => stream.PushSecretHash, hash)).ConfigureAwait(false);
+  }
+
+  public async Task RemoveProtectedSecret(Guid id)
+  {
+    using var context = _contextFactory();
+    await context.Livestreams.Where(stream => stream.RecordId == id).ExecuteUpdateAsync(s => s.SetProperty(stream => stream.ProtectedSecret, (string?)null)).ConfigureAwait(false);
+  }
+
+  public async Task Update(LivestreamSettings value, string? protectedSecret)
   {
     using var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
     using var context = _contextFactory();
@@ -146,8 +179,15 @@ public class SqlLivestreamRepository(Func<ApplicationDBContext> contextFactory, 
       context.Livestreams.Add(item);
     }
 
+    item.RecordId = value.RecordId;
     item.Title = value.Title;
-    item.Url = value.Url;
+    item.SourceType = (int)value.SourceType;
+    item.Source = JsonSerializer.Serialize(value.Source, SourceJson);
+    item.ProtectedSecret = protectedSecret;
+    item.PushSecretHash = value.SourceType.IsPush() ? item.PushSecretHash : null;
+    item.Enabled = value.Enabled;
+    item.Kind = (int)value.Kind;
+    item.Migrated = value.Migrated;
 
     await context.SaveChangesAsync().ConfigureAwait(false);
 

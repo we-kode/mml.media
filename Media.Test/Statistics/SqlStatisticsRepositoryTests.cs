@@ -94,15 +94,12 @@ public sealed class SqlStatisticsRepositoryTests : IAsyncLifetime
   {
     RequireDatabase();
     await repository.Add([Play(yesterday, 100, completed: true), Play(yesterday, 1000, skipped: true), Play(Guid.NewGuid(), 50)]);
-    await repository.Add([new PlayReport { LivestreamId = livestream, StartedAt = Noon, ListenedSeconds = 600 }]);
 
     using var context = Context();
     var row = await context.StatsRecordDaily.SingleAsync(TestContext.Current.CancellationToken);
     Assert.Equal((2, 1, 1, 100L + 180), (row.Plays, row.CompletedPlays, row.Skips, row.ListenedSeconds));
     var hour = await context.StatsHourly.SingleAsync(TestContext.Current.CancellationToken);
-    Assert.Equal((3, 880L), (hour.Plays, hour.ListenedSeconds));
-    var stream = await context.StatsLivestreamDaily.SingleAsync(TestContext.Current.CancellationToken);
-    Assert.Equal((1, 600L), (stream.Starts, stream.ListenedSeconds));
+    Assert.Equal((2, 280L), (hour.Plays, hour.ListenedSeconds));
   }
 
   [Fact]
@@ -169,7 +166,7 @@ public sealed class SqlStatisticsRepositoryTests : IAsyncLifetime
   }
 
   [Fact]
-  public async Task Top_CollectsDeletedRecordsAndListsLivestreams()
+  public async Task Top_CollectsDeletedRecords()
   {
     RequireDatabase();
     var deleted = Guid.NewGuid();
@@ -179,12 +176,8 @@ public sealed class SqlStatisticsRepositoryTests : IAsyncLifetime
       await context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
-    await repository.Add([new PlayReport { LivestreamId = livestream, StartedAt = Noon, ListenedSeconds = 60 }]);
-
     var top = Assert.Single(evaluation.Top(Days(Day, Day), StatisticsDimension.Record, StatisticsMetric.Plays, 10));
     Assert.Equal((null, null, 5L), (top.Id, top.Name, top.Plays));
-    var stream = Assert.Single(evaluation.Top(Days(Day, Day), StatisticsDimension.Livestream, StatisticsMetric.Plays, 10));
-    Assert.Equal("Radio", stream.Name);
   }
 
   [Fact]
@@ -287,6 +280,35 @@ public sealed class SqlStatisticsRepositoryTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task SetLivestreamListeners_KeepsTheHigherCountApartFromTheListeners()
+  {
+    RequireDatabase();
+    await repository.SetListeners([new ListenerCount(Noon, 3, Day, 5)]);
+    await repository.SetLivestreamListeners([new ListenerCount(Noon, 2, Day, 4)]);
+    await repository.SetLivestreamListeners([new ListenerCount(Noon, 1, Day, 6)]);
+
+    using var context = Context();
+    var hour = await context.StatsHourly.SingleAsync(TestContext.Current.CancellationToken);
+    var day = await context.StatsDaily.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((3, 2), (hour.Listeners, hour.LivestreamListeners));
+    Assert.Equal((5, 6), (day.ActiveListeners, day.LivestreamListeners));
+  }
+
+  [Fact]
+  public async Task Heatmap_AveragesLivestreamListenersOfHoursAndDaysWithLivestreamListeners()
+  {
+    RequireDatabase();
+    await repository.SetLivestreamListeners([new ListenerCount(Noon, 4, Day, 6), new ListenerCount(Noon.AddDays(7), 2, Day.AddDays(7), 2)]);
+    var twoWeeks = Days(Day, Day.AddDays(13));
+
+    var hour = Assert.Single(evaluation.Heatmap(twoWeeks, HeatmapLayout.WeekdayHour, 120));
+    var month = Assert.Single(evaluation.Heatmap(twoWeeks, HeatmapLayout.MonthWeekday, 0));
+
+    Assert.Equal(((int)DayOfWeek.Wednesday, 14, 0L, 0d, 3d), (hour.Row, hour.Column, hour.Plays, hour.AverageListeners, hour.AverageLivestreamListeners));
+    Assert.Equal((0d, 4d), (month.AverageListeners, month.AverageLivestreamListeners));
+  }
+
+  [Fact]
   public async Task Heatmap_ShiftsHoursToTheViewersTimeZone()
   {
     RequireDatabase();
@@ -319,8 +341,10 @@ public sealed class SqlStatisticsRepositoryTests : IAsyncLifetime
     RequireDatabase();
     await repository.Add([Play(yesterday, 60), Play(other, 30, Noon.AddMonths(1))]);
     await repository.SetListeners([new ListenerCount(Noon, 2, Day, 2)]);
+    await repository.SetLivestreamListeners([new ListenerCount(Noon, 1, Day, 3), new ListenerCount(Noon.AddDays(1), 1, Day.AddDays(1), 1)]);
     var period = Years(2025, 2025);
     var top = evaluation.Top(period, StatisticsDimension.Record, StatisticsMetric.Plays, 10);
+    var timeline = evaluation.Timeline(period);
     var monthHeatmap = evaluation.Heatmap(period, HeatmapLayout.YearMonth, 0);
     var hourHeatmap = evaluation.Heatmap(period, HeatmapLayout.WeekdayHour, 60);
     var summary = evaluation.Summary(period);
@@ -340,10 +364,66 @@ public sealed class SqlStatisticsRepositoryTests : IAsyncLifetime
     Assert.Equivalent(monthHeatmap, evaluation.Heatmap(period, HeatmapLayout.YearMonth, 0));
     Assert.Equivalent(hourHeatmap, evaluation.Heatmap(period, HeatmapLayout.WeekdayHour, 60));
     Assert.Equivalent(summary, evaluation.Summary(period));
+    Assert.Equivalent(timeline, evaluation.Timeline(period));
+    Assert.Equal(2d, Assert.Single(timeline).LivestreamListeners);
     Assert.Equal((null, 2025), evaluation.Range());
 
     await repository.Cleanup(new DateOnly(2026, 6, 1), 2026);
     Assert.Empty(evaluation.Top(period, StatisticsDimension.Record, StatisticsMetric.Plays, 10));
+  }
+
+  private LivestreamHourCounts Hour(DateTime hourUtc, int minutes, int listeners, int fallback, int clients = 0) =>
+    new(hourUtc, livestream)
+    {
+      EnabledMinutes = minutes,
+      OnlineMinutes = minutes - 10,
+      ListenerMinutes = (minutes - 10) * listeners,
+      FallbackMinutes = (minutes - 10) * fallback,
+      PeakListeners = listeners,
+      Clients = clients,
+    };
+
+  [Fact]
+  public async Task Livestreams_SumsTheHoursAndKeepsThePeakAndTheClients()
+  {
+    RequireDatabase();
+    await repository.AddLivestreamUsage([Hour(Noon, 30, 4, 1, 3)], [new LivestreamDayClients(Day, livestream, 3)]);
+    await repository.AddLivestreamUsage([Hour(Noon, 30, 2, 0, 2), Hour(Noon.AddHours(1), 60, 1, 1, 1)], [new LivestreamDayClients(Day, livestream, 2)]);
+
+    var usage = Assert.Single(evaluation.Livestreams(Days(Day, Day)));
+
+    Assert.Equal(("Radio", 4, 3.0), (usage.Name, usage.PeakListeners, usage.AverageClientsPerDay));
+    Assert.Equal((20 * 4 + 20 * 2 + 50) / 90.0, usage.AverageListeners, 6);
+    Assert.Equal((20 + 50) / 170.0, usage.FallbackShare, 6);
+    Assert.Equal(170 / 3.0, usage.AverageMinutesPerClient, 6);
+    Assert.Equal(90 / 120.0, usage.Availability, 6);
+    Assert.Equal([(Noon, 4, 3), (Noon.AddHours(1), 1, 1)], usage.Points.Select(p => (p.StartUtc, p.PeakListeners, p.Clients)));
+    Assert.Equal(3, Assert.Single(Assert.Single(evaluation.Livestreams(Days(Day, Day.AddDays(6)))).Points).Clients);
+    Assert.Equal(170 * 60L, evaluation.Summary(Days(Day, Day)).Current.LivestreamSeconds);
+  }
+
+  [Fact]
+  public async Task Rollup_KeepsTheUsageOfLivestreams()
+  {
+    RequireDatabase();
+    await repository.AddLivestreamUsage(
+      [Hour(Noon, 30, 4, 1, 3), Hour(Noon.AddMonths(1), 60, 1, 1, 1)],
+      [new LivestreamDayClients(Day, livestream, 3), new LivestreamDayClients(Day.AddMonths(1), livestream, 1)]);
+    var period = Years(2025, 2025);
+    var before = evaluation.Livestreams(period);
+
+    Assert.Equal(1, await repository.Rollup(2025));
+    await repository.Cleanup(new DateOnly(2026, 6, 1), 2020);
+
+    using (var context = Context())
+    {
+      Assert.Empty(context.StatsLivestreamHourly);
+      Assert.Empty(context.StatsLivestreamDaily);
+    }
+
+    Assert.Equivalent(before, evaluation.Livestreams(period));
+    Assert.Equal((4, 2.0), (Assert.Single(before).PeakListeners, before[0].AverageClientsPerDay));
+    Assert.Equal((20 * 4 + 50) * 60L, evaluation.Summary(period).Current.LivestreamSeconds);
   }
 
   [Fact]
@@ -363,11 +443,14 @@ public sealed class SqlStatisticsRepositoryTests : IAsyncLifetime
     RequireDatabase();
     await repository.Add([Play(yesterday, 60), Play(other, 30, Noon.AddDays(2))]);
 
+    await repository.SetLivestreamListeners([new ListenerCount(Noon.AddDays(4), 2, Day.AddDays(4), 3)]);
+
     var days = evaluation.Timeline(Days(Day, Day.AddDays(5)));
-    Assert.Equal([Day, Day.AddDays(2)], days.Select(d => d.Date));
+    Assert.Equal([Day, Day.AddDays(2), Day.AddDays(4)], days.Select(d => d.Date));
+    Assert.Equal([0d, 0d, 3d], days.Select(d => d.LivestreamListeners));
 
     var year = Assert.Single(evaluation.Timeline(Years(2024, 2025)));
-    Assert.Equal((new DateOnly(2025, 1, 1), 2L, 90L), (year.Date, year.Plays, year.ListenedSeconds));
+    Assert.Equal((new DateOnly(2025, 1, 1), 2L, 90L, 3d), (year.Date, year.Plays, year.ListenedSeconds, year.LivestreamListeners));
   }
 
   [Fact]

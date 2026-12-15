@@ -29,4 +29,9 @@ public class StatisticsHeatmapCell
   /// Average number of different listeners per hour or per day of the cell.
   /// </summary>
   public double AverageListeners { get; set; }
+
+  /// <summary>
+  /// Average number of different livestream listeners per hour or per day of the cell with livestream listeners.
+  /// </summary>
+  public double AverageLivestreamListeners { get; set; }
 }
