@@ -163,6 +163,24 @@ public class SqlFavoriteRepository(Func<ApplicationDBContext> contextFactory) : 
     };
   }
 
+  public IList<(string Name, IList<FavoriteEntry> Entries)> Export(string clientId)
+  {
+    using var context = contextFactory();
+    var entries = context.FavoriteEntries
+      .Where(e => e.ClientId == clientId)
+      .OrderBy(e => e.RecordId)
+      .Select(e => new { e.ListId, Entry = new FavoriteEntry { RecordId = e.RecordId, Checksum = e.Checksum, Title = e.Title } })
+      .AsEnumerable()
+      .ToLookup(e => e.ListId, e => e.Entry);
+    return [.. context.FavoriteLists
+      .Where(l => l.ClientId == clientId)
+      .OrderBy(l => l.Name)
+      .ThenBy(l => l.ListId)
+      .Select(l => new { l.ListId, l.Name })
+      .AsEnumerable()
+      .Select(l => (l.Name, (IList<FavoriteEntry>)[.. entries[l.ListId]]))];
+  }
+
   public FavoriteEntries? Entries(string clientId, Guid listId, int skip, int take)
   {
     using var context = contextFactory();

@@ -29,6 +29,11 @@ public static class RateLimits
   public const string ClientSettings = "ClientSettings";
 
   /// <summary>
+  /// Limits how often a client requests the data stored about it.
+  /// </summary>
+  public const string ClientData = "ClientData";
+
+  /// <summary>
   /// Number of requests a client may send within the time window of each policy.
   /// </summary>
   public static readonly IReadOnlyDictionary<string, (int Permits, TimeSpan Window)> Policies = new Dictionary<string, (int, TimeSpan)>
@@ -37,5 +42,6 @@ public static class RateLimits
     [FavoritesReset] = (10, TimeSpan.FromHours(1)),
     [Statistics] = (60, TimeSpan.FromMinutes(1)),
     [ClientSettings] = (30, TimeSpan.FromMinutes(1)),
+    [ClientData] = (3, TimeSpan.FromMinutes(10)),
   };
 }

@@ -81,6 +81,23 @@ public sealed class SqlFavoriteRepositoryTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task Export_ReturnsAllListsWithTheirEntriesOfTheClientOnly()
+  {
+    RequireDatabase();
+    var first = Guid.NewGuid();
+    var second = Guid.NewGuid();
+    var record = Guid.NewGuid();
+    await repository.Apply("client", [Upsert(first, "B"), Upsert(second, "A"), Add(first, record)]);
+    await repository.Apply("other", [Upsert(Guid.NewGuid(), "C")]);
+
+    var lists = repository.Export("client");
+
+    Assert.Equal(["A", "B"], lists.Select(l => l.Name));
+    Assert.Empty(lists[0].Entries);
+    Assert.Equal(record, Assert.Single(lists[1].Entries).RecordId);
+  }
+
+  [Fact]
   public async Task Apply_SameChangesTwiceHaveNoFurtherEffect()
   {
     RequireDatabase();

@@ -99,6 +99,15 @@ public class SqlShareLinkRepository(Func<ApplicationDBContext> contextFactory) :
       .Select(Map)];
   }
 
+  public async Task DeleteOfClient(string clientId)
+  {
+    using var context = contextFactory();
+    await context.ShareLinks
+      .Where(l => !l.CreatedByAdmin && l.CreatedBy == clientId)
+      .ExecuteDeleteAsync()
+      .ConfigureAwait(false);
+  }
+
   public async Task Revoke(IList<Guid> ids)
   {
     using var context = contextFactory();
