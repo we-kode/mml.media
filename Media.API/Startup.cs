@@ -1,4 +1,4 @@
-using Asp.Versioning;
+﻿using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
 using Autofac;
 using Media.API.Authentication;
@@ -88,6 +88,14 @@ public class Startup(IConfiguration configuration)
     services.AddHostedService(sp => sp.GetRequiredService<ShareLinkRevocationQueue>());
     ConfigureFederationServices(services);
     services.AddLivestreams(livestreamOptions, mediaMtxOptions);
+    services.AddHttpClient<IAiClient, AiClient>(c =>
+    {
+      c.Timeout = TimeSpan.FromMinutes(30);
+      c.MaxResponseContentBufferSize = 64 * 1024 * 1024;
+    });
+    services.AddSingleton<AiActivity>();
+    services.AddSingleton<IAiJobNotifier>(provider => provider.GetRequiredService<AiActivity>());
+    services.AddHostedService<AiWorker>();
   }
 
   private void ConfigureFederationServices(IServiceCollection services)
@@ -368,6 +376,16 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<IndexService>().AsImplementedInterfaces();
     cBuilder.RegisterType<CoverLoader>().AsImplementedInterfaces();
     cBuilder.RegisterType<Mp3Inspector>().AsImplementedInterfaces().SingleInstance();
+
+    // ai
+    cBuilder.RegisterType<SqlAiRepository>().AsImplementedInterfaces();
+    cBuilder.RegisterType<SqlTranscriptRepository>().AsImplementedInterfaces();
+    cBuilder.RegisterType<PgVectorStore>().AsImplementedInterfaces().SingleInstance();
+    cBuilder.RegisterType<AiSettingsService>().AsSelf().AsImplementedInterfaces();
+    cBuilder.RegisterType<AiJobScheduler>().AsImplementedInterfaces();
+    cBuilder.RegisterType<AiProcessor>().AsImplementedInterfaces();
+    cBuilder.RegisterType<SemanticSearch>().AsImplementedInterfaces();
+    cBuilder.RegisterType<AudioSegmenter>().AsImplementedInterfaces().SingleInstance();
 
     // federation
     cBuilder.RegisterInstance(federationOptions);

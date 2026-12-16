@@ -239,4 +239,19 @@ public interface IRecordRepository
   /// </summary>
   /// <returns>The file names.</returns>
   ISet<string> GetUsedCovers();
+
+  /// <summary>
+  /// Replaces the title of a record of this instance, if the title was taken from the file name.
+  /// </summary>
+  /// <param name="id">The record.</param>
+  /// <param name="title">The new title.</param>
+  /// <returns>False if the title was not taken from the file name, e.g. because an admin changed it meanwhile.</returns>
+  bool ReplaceFileNameTitle(Guid id, string title);
+
+  /// <summary>
+  /// Returns ids and titles of all records, or of the records in the groups.
+  /// </summary>
+  /// <param name="filterByGroups">Whether only records of the groups are returned.</param>
+  /// <param name="groups">The groups of the client.</param>
+  IList<(Guid Id, string Title)> Titles(bool filterByGroups, IList<Guid> groups);
 }

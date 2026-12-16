@@ -1,0 +1,97 @@
+using Media.Application.Contracts.IO;
+using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Services;
+using Media.Application.Extensions;
+using Media.Application.Models.Ai;
+using Media.Application.Types;
+using Media.Infrastructure.Services;
+using Moq;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace Media.Test.Ai;
+
+/// <summary>
+/// Runs the preparation, title generation and embedding against a real OpenAI compatible server, whose base URL is set in the environment
+/// variable MEDIA_TEST_AI_URL. The chat and embedding models are set in MEDIA_TEST_AI_CHAT_MODEL and MEDIA_TEST_AI_EMBEDDING_MODEL.
+/// The transcription is replaced by a long text.
+/// </summary>
+public class AiPipelineSmokeTests
+{
+  private static readonly string? Url = Environment.GetEnvironmentVariable("MEDIA_TEST_AI_URL");
+
+  private const string Verses = """
+    Amazing grace how sweet the sound that saved a wretch like me
+    I once was lost but now am found was blind but now I see
+    Twas grace that taught my heart to fear and grace my fears relieved
+    How precious did that grace appear the hour I first believed
+    Through many dangers toils and snares I have already come
+    Tis grace hath brought me safe thus far and grace will lead me home
+    The Lord has promised good to me his word my hope secures
+    He will my shield and portion be as long as life endures
+    """;
+
+  [Fact]
+  public async Task Process_PreparesALongSongAsOneWorkWithOneShortTitle()
+  {
+    Assert.SkipWhen(string.IsNullOrEmpty(Url), "MEDIA_TEST_AI_URL is not set.");
+    var recordId = Guid.NewGuid();
+    var raw = string.Join(' ', Enumerable.Repeat(Verses.ReplaceLineEndings(" "), 24));
+    Transcript? stored = null;
+    string? title = null;
+    IList<(string Content, float[] Vector)>? embedded = null;
+
+    var ai = new Mock<IAiRepository>();
+    var song = AiPrompts.BuiltIn[0];
+    ai.Setup(a => a.Plan(recordId)).Returns(new AiRecordPlan(recordId, "220424-011", "/records/x", true, new AiPrompt(song.Name, song.Prompt, song.Mode), true));
+    var transcripts = new Mock<ITranscriptRepository>();
+    transcripts.Setup(t => t.Get(recordId)).Returns(() => stored);
+    transcripts.Setup(t => t.Save(It.IsAny<Transcript>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns((Transcript t, bool _, bool _) =>
+    {
+      stored = t;
+      return true;
+    });
+    var records = new Mock<IRecordService>();
+    records.Setup(r => r.ApplyGeneratedTitle(recordId, It.IsAny<string>())).Callback<Guid, string>((_, t) => title = t).Returns(Task.CompletedTask);
+    var segmenter = new Mock<IAudioSegmenter>();
+    segmenter.Setup(s => s.Split(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([("segment.mp3", false)]);
+    var client = new AiClient(new HttpClient { Timeout = TimeSpan.FromMinutes(20) });
+    var transcription = new Mock<IAiClient>();
+    transcription.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(raw);
+    transcription.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .Returns((AiConfiguration c, string s, string u, CancellationToken t) => client.Chat(c, s, u, t));
+    transcription.Setup(c => c.Embed(It.IsAny<AiEndpoint>(), It.IsAny<IList<string>>(), It.IsAny<CancellationToken>()))
+      .Returns((AiEndpoint e, IList<string> texts, CancellationToken t) => client.Embed(e, texts, t));
+    var vectors = new Mock<IVectorStore>();
+    vectors.Setup(v => v.IsAvailable).Returns(true);
+    vectors.Setup(v => v.Replace(recordId, It.IsAny<string>(), It.IsAny<IList<(string Content, float[] Vector)>>()))
+      .Callback<Guid, string, IList<(string Content, float[] Vector)>>((_, _, chunks) => embedded = chunks)
+      .Returns(Task.CompletedTask);
+    var configuration = new AiConfiguration
+    {
+      Enabled = true,
+      TitleGeneration = true,
+      Transcription = new AiEndpoint(Url!, "whisper", null),
+      Chat = new AiEndpoint(Url!, Environment.GetEnvironmentVariable("MEDIA_TEST_AI_CHAT_MODEL") ?? string.Empty, null),
+      Embedding = new AiEndpoint(Url!, Environment.GetEnvironmentVariable("MEDIA_TEST_AI_EMBEDDING_MODEL") ?? string.Empty, null),
+      ContextTokens = 4096,
+      ReasoningMode = AiReasoningMode.Effort,
+      ReasoningEffort = "low",
+    };
+
+    await new AiProcessor(ai.Object, transcripts.Object, records.Object, transcription.Object, segmenter.Object, vectors.Object)
+      .Process(new AiJob { RecordId = recordId }, configuration, false, null, CancellationToken.None);
+
+    Assert.False(string.IsNullOrWhiteSpace(stored!.PreparedText));
+    Assert.Contains("grace", stored.PreparedText, StringComparison.OrdinalIgnoreCase);
+    Assert.NotNull(title);
+    Assert.InRange(title!.WordCount(), 1, TranscriptTextExtensions.MaxTitleWords);
+    Assert.NotEmpty(embedded!);
+    Console.WriteLine($"Title: {title}\n{stored.PreparedText}");
+  }
+}

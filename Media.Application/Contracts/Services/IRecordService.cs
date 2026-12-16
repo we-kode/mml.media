@@ -1,4 +1,4 @@
-using Media.Application.Models;
+﻿using Media.Application.Models;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -42,4 +42,11 @@ public interface IRecordService {
   /// <param name="record"><see cref="Record"/> with the new metadata.</param>
   /// <param name="cover">The cover of the record as byte array.</param>
   Task UpdateFromOwner(Record record, byte[] cover);
+
+  /// <summary>
+  /// Replaces the title of a record of this instance by a generated title, if its title was taken from the file name, and sends the change to partners.
+  /// </summary>
+  /// <param name="recordId">The record.</param>
+  /// <param name="title">The generated title.</param>
+  Task ApplyGeneratedTitle(Guid recordId, string title);
 }
