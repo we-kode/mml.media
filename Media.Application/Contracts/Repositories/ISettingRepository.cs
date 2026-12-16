@@ -1,4 +1,5 @@
 ﻿using Media.Application.Models;
+using System.Collections.Generic;
 
 namespace Media.Application.Contracts.Repositories;
 
@@ -31,4 +32,10 @@ public interface ISettingRepository
   /// </summary>
   /// <param name="settings">Map of settings to be saved.</param>
   void Save(Settings settings);
+
+  /// <summary>
+  /// Returns all settings whose key starts with the prefix.
+  /// </summary>
+  /// <param name="prefix">The prefix of the keys.</param>
+  IDictionary<string, string> GetByPrefix(string prefix);
 }

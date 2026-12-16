@@ -39,12 +39,23 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       .Select(rec => MapModel(rec))
       .ToList();
     SetSyncStates(context, records);
+    SetTranscriptStates(context, records);
 
     return new Records
     {
       TotalCount = count,
       Items = records
     };
+  }
+
+  private static void SetTranscriptStates(ApplicationDBContext context, IList<Record> records)
+  {
+    var ids = records.Select(r => r.RecordId).ToList();
+    var transcribed = context.RecordTranscripts.Where(t => ids.Contains(t.RecordId)).Select(t => t.RecordId).ToHashSet();
+    foreach (var record in records)
+    {
+      record.HasTranscript = transcribed.Contains(record.RecordId);
+    }
   }
 
   private static void SetSyncStates(ApplicationDBContext context, IList<Record> records)
@@ -114,7 +125,10 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
      .Include(rec => rec.Genre)
      .Include(rec => rec.Language)
      .Include(rec => rec.Groups)
-     .Where(rec => string.IsNullOrEmpty(filter) || EF.Functions.ILike(rec.Title, $"%{filter}%"));
+     .Where(rec => string.IsNullOrEmpty(filter)
+       || EF.Functions.ILike(rec.Title, $"%{filter}%")
+       || (rec.Transcript != null && rec.Transcript.SearchVector.Matches(EF.Functions.WebSearchToTsQuery("simple", filter)))
+       || tagFilter.SemanticMatches.Contains(rec.RecordId));
 
     if (filterByGroups)
     {
@@ -204,14 +218,24 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
   {
     using var context = contextFactory();
     var query = Filter(context, filter, tagFilter, filterByGroups, [.. clientGroups]);
-    return DetermineRecord(query, id, repeat, shuffle);
+    return WithTranscriptState(context, DetermineRecord(query, id, repeat, shuffle));
   }
 
   public Record? Previous(Guid id, string? filter, TagFilter tagFilter, bool filterByGroups, IEnumerable<Guid> clientGroups, bool repeat)
   {
     using var context = contextFactory();
     var query = Filter(context, filter, tagFilter, filterByGroups, [.. clientGroups]);
-    return DetermineRecord(query, id, repeat, reverse: true);
+    return WithTranscriptState(context, DetermineRecord(query, id, repeat, reverse: true));
+  }
+
+  private static Record? WithTranscriptState(ApplicationDBContext context, Record? record)
+  {
+    if (record != null)
+    {
+      SetTranscriptStates(context, [record]);
+    }
+
+    return record;
   }
 
   private static Record? DetermineRecord(IQueryable<DBContext.Models.SeedRecord> query, Guid actualId, bool repeat, bool shuffle = false, bool reverse = false)
@@ -284,9 +308,11 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
 
     var paramCount = 0;
 
-    var filterGroupsQuery = filterByGroups ? $"WHERE rec.record_id IN (SELECT g1.records_record_id FROM public.groups_records AS g1 WHERE g1.groups_group_id IN ({string.Join(',', groups.Select(id => $"{{{paramCount++}}}"))}))" : string.Empty;
+    var filterGroupsQuery = filterByGroups ? $"WHERE rec.record_id IN (SELECT g1.records_record_id FROM public.groups_records AS g1 WHERE g1.groups_group_id IN ({string.Join(',', groups.Select(id => $"{{{paramCount++}}}"))}))" : "WHERE TRUE";
     var ilikeFilter = string.IsNullOrEmpty(filter) ? "%%" : $"%{filter}%";
-    var filterQuery = $"AND rec.title ILIKE {{{paramCount++}}}";
+    var filterQuery = string.IsNullOrEmpty(filter)
+      ? $"AND rec.title ILIKE {{{paramCount++}}}"
+      : $"AND (rec.title ILIKE {{{paramCount++}}} OR EXISTS (SELECT 1 FROM public.record_transcripts AS t WHERE t.record_id = rec.record_id AND t.search_vector @@ websearch_to_tsquery('simple', {{{paramCount++}}})) OR rec.record_id = ANY({{{paramCount++}}}))";
 
 
     var filterDateQuery = tagFilter.StartDate.HasValue && tagFilter.EndDate.HasValue && tagFilter.EndDate >= tagFilter.StartDate ? $"AND (('{tagFilter.StartDate.Value.ToUniversalTime().Date:O}' <= date_trunc('day', rec.date::timestamptz, 'UTC')) AND date_trunc('day', rec.date::timestamptz, 'UTC') <= '{tagFilter.EndDate.Value.ToUniversalTime().Date:O}')" : string.Empty;
@@ -313,6 +339,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     var args = (object[])[
       ..groups,
       ilikeFilter,
+      ..(string.IsNullOrEmpty(filter) ? Array.Empty<object>() : [filter, tagFilter.SemanticMatches.ToArray()]),
       ..tagFilter.Artists,
       ..tagFilter.ArtistNames.Select(x => $"%{x}%"),
       ..tagFilter.Genres,
@@ -370,7 +397,8 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       Duration = metaData.Duration,
       MimeType = metaData.MimeType,
       TrackNumber = metaData.TrackNumber,
-      Title = metaData.Title ?? metaData.OriginalFileName,
+      Title = string.IsNullOrWhiteSpace(metaData.Title) ? metaData.OriginalFileName : metaData.Title,
+      TitleFromFileName = string.IsNullOrWhiteSpace(metaData.Title) && (metaData.OwnerInstance ?? Env.INSTANCE) == Env.INSTANCE,
       Bitrate = metaData.Bitrate,
       Cover = metaData.Cover,
       OwnerInstance = metaData.OwnerInstance ?? Env.INSTANCE,
@@ -434,7 +462,9 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       .Include(rec => rec.Language)
       .First(rec => rec.RecordId == id);
 
-    return MapModel(record);
+    var model = MapModel(record);
+    SetTranscriptStates(context, [model]);
+    return model;
   }
 
   public Record? TryGetRecord(Guid id)
@@ -447,15 +477,21 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       .Include(rec => rec.Groups)
       .Include(rec => rec.Language)
       .FirstOrDefault(rec => rec.RecordId == id);
+    if (record == null)
+    {
+      return null;
+    }
 
-    return record == null ? null : MapModel(record);
+    var model = MapModel(record);
+    SetTranscriptStates(context, [model]);
+    return model;
   }
 
   public IList<Record> GetRecordsByIds(IEnumerable<Guid> ids)
   {
     using var context = contextFactory();
     var recordIds = ids.Distinct().ToList();
-    return [.. context.Records
+    List<Record> records = [.. context.Records
       .Include(rec => rec.Album)
       .Include(rec => rec.Genre)
       .Include(rec => rec.Artist)
@@ -465,6 +501,26 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       .Where(rec => recordIds.Contains(rec.RecordId))
       .AsEnumerable()
       .Select(MapModel)];
+    SetTranscriptStates(context, records);
+    return records;
+  }
+
+  public IList<(Guid Id, string Title)> Titles(bool filterByGroups, IList<Guid> groups)
+  {
+    using var context = contextFactory();
+    return [.. context.Records
+      .Where(rec => !filterByGroups || rec.Groups.Any(g => groups.Contains(g.GroupId)))
+      .Select(rec => new { rec.RecordId, rec.Title })
+      .AsEnumerable()
+      .Select(rec => (rec.RecordId, rec.Title))];
+  }
+
+  public bool ReplaceFileNameTitle(Guid id, string title)
+  {
+    using var context = contextFactory();
+    return context.Records
+      .Where(rec => rec.RecordId == id && rec.TitleFromFileName && rec.OwnerInstance == Env.INSTANCE)
+      .ExecuteUpdate(setter => setter.SetProperty(rec => rec.Title, title).SetProperty(rec => rec.TitleFromFileName, false)) > 0;
   }
 
   private static Record MapModel(DBContext.Models.Record record)
@@ -507,6 +563,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     // Update title
     if (recordToUpdated.OwnerInstance == Env.INSTANCE || fromOwner)
     {
+      recordToUpdated.TitleFromFileName &= recordToUpdated.Title == record.Title;
       recordToUpdated.Title = record.Title;
       recordToUpdated.ArtistId = references.artistId;
       recordToUpdated.AlbumId = references.albumId;
@@ -590,7 +647,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
   public List<Record> GetRecords(List<string> checksums, IList<Guid> clientGroups)
   {
     using var context = contextFactory();
-    return [.. context.Records
+    List<Record> records = [.. context.Records
       .Include(rec => rec.Artist)
       .Include(rec => rec.Album)
       .Include(rec => rec.Genre)
@@ -599,6 +656,8 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       .Where(rec => checksums.Contains(rec.Checksum))
       .Where(rec => rec.Groups.Any(g => clientGroups.Contains(g.GroupId)))
       .Select(rec => MapModel(rec))];
+    SetTranscriptStates(context, records);
+    return records;
   }
 
   public void Assign(List<Guid> items, List<Guid> initGroups, List<Guid> groups)

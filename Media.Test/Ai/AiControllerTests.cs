@@ -1,0 +1,264 @@
+using Media.API.Contracts;
+using Media.API.Controllers;
+using Media.API.Services;
+using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Services;
+using Media.Application.Models.Ai;
+using Media.Application.Types;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Mvc;
+using Moq;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace Media.Test.Ai;
+
+public class AiControllerTests
+{
+  private readonly Dictionary<string, string> values = [];
+  private readonly Mock<ISettingRepository> settings = new();
+  private readonly Mock<IAiRepository> ai = new();
+  private readonly Mock<IVectorStore> vectors = new();
+  private readonly AiActivity activity = new();
+  private readonly Mock<IAiJobScheduler> scheduler = new();
+  private readonly Mock<IAiClient> client = new();
+  private readonly AiSettingsService service;
+
+  public AiControllerTests()
+  {
+    settings.Setup(s => s.GetByPrefix(AiSettings.Prefix)).Returns(() => new Dictionary<string, string>(values));
+    settings.Setup(s => s.Save(It.IsAny<string>(), It.IsAny<string>())).Callback<string, string>((key, value) => values[key] = value);
+    service = new AiSettingsService(settings.Object, vectors.Object, new EphemeralDataProtectionProvider(), client.Object, scheduler.Object, activity);
+  }
+
+  private AiController Create() => new(service, ai.Object, activity);
+
+  private static AiSettingsRequest Request(string? chatKey = null, string embeddingModel = "embed") => new()
+  {
+    Enabled = true,
+    ChatEndpoint = "http://llm:8000",
+    ChatModel = "model",
+    ChatKey = chatKey,
+    EmbeddingEndpoint = "http://llm:8000",
+    EmbeddingModel = embeddingModel,
+    ReasoningMode = AiReasoningMode.Effort,
+    ReasoningEffort = "high",
+  };
+
+  [Fact]
+  public async Task SaveSettings_StoresKeysEncryptedAndNeverReturnsThem()
+  {
+    var controller = Create();
+
+    await controller.SaveSettings(Request(chatKey: "sk-secret"));
+
+    Assert.DoesNotContain("sk-secret", values[AiSettings.ChatKeyKey]);
+    Assert.Equal("sk-secret", service.Current().Chat.Key);
+    var response = controller.GetSettings();
+    Assert.True(response.HasChatKey);
+    Assert.False(response.HasTranscriptionKey);
+    Assert.Equal("high", response.ReasoningEffort);
+    Assert.Equal(AiSettings.ReasoningEfforts, response.ReasoningEfforts);
+  }
+
+  [Fact]
+  public async Task SaveSettings_KeepsKeyIfNullAndRemovesItIfEmpty()
+  {
+    var controller = Create();
+    await controller.SaveSettings(Request(chatKey: "sk-secret"));
+
+    await controller.SaveSettings(Request(chatKey: null));
+    Assert.Equal("sk-secret", service.Current().Chat.Key);
+
+    await controller.SaveSettings(Request(chatKey: string.Empty));
+    Assert.Null(service.Current().Chat.Key);
+  }
+
+  [Theory]
+  [InlineData("ftp://llm", null, "low")]
+  [InlineData("http://llm", "german", "low")]
+  [InlineData("http://llm", null, "extreme")]
+  public async Task SaveSettings_RejectsInvalidValues(string endpoint, string? language, string effort)
+  {
+    var request = Request();
+    request.ChatEndpoint = endpoint;
+    request.TranscriptionLanguage = language;
+    request.ReasoningEffort = effort;
+
+    Assert.IsType<BadRequestResult>(await Create().SaveSettings(request));
+    Assert.Empty(values);
+  }
+
+  [Fact]
+  public async Task SaveSettings_RecomputesEmbeddingsAfterTheModelChanged()
+  {
+    var controller = Create();
+    await controller.SaveSettings(Request());
+    vectors.Invocations.Clear();
+
+    await controller.SaveSettings(Request());
+    vectors.Verify(v => v.Clear(), Times.Never);
+
+    await controller.SaveSettings(Request(embeddingModel: "other"));
+    vectors.Verify(v => v.Clear(), Times.Once);
+    scheduler.Verify(sc => sc.ScheduleMissingEmbeddings(), Times.Exactly(3));
+  }
+
+  [Fact]
+  public void Status_ReportsSemanticSearchOnlyWithVectorStoreAndEmbeddingApi()
+  {
+    values[AiSettings.EnabledKey] = "True";
+    values[AiSettings.EmbeddingEndpointKey] = "http://llm";
+    values[AiSettings.EmbeddingModelKey] = "embed";
+
+    Assert.False(Create().Status().SemanticSearch);
+
+    vectors.Setup(v => v.IsAvailable).Returns(true);
+    var status = Create().Status();
+    Assert.True(status.Enabled);
+    Assert.True(status.SemanticSearch);
+  }
+
+  [Fact]
+  public void Jobs_MarkTheRunningJobWithItsProgressAndHideTheOutline()
+  {
+    var running = Guid.NewGuid();
+    activity.Start(new AiJob { RecordId = running, Step = AiJobStep.Prepare }, System.Threading.CancellationToken.None).Report(0.4);
+    ai.Setup(a => a.Jobs(false, null, 0, It.IsAny<int>())).Returns(new AiJobs
+    {
+      TotalCount = 2,
+      Items = [new AiJob { RecordId = running, Outline = "outline" }, new AiJob { RecordId = Guid.NewGuid() }],
+    });
+
+    var jobs = Create().Jobs(new AiJobsRequest());
+
+    Assert.True(jobs.Items[0].Running);
+    Assert.Equal(AiJobStep.Prepare, jobs.Items[0].Step);
+    Assert.Equal(0.4, jobs.Items[0].Progress);
+    Assert.False(jobs.Items[1].Running);
+    Assert.Null(jobs.Items[1].Progress);
+    Assert.All(jobs.Items, j => Assert.Null(j.Outline));
+  }
+
+  [Fact]
+  public void Cancel_RemovesTheJobAndStopsItIfRunning()
+  {
+    var running = Guid.NewGuid();
+    var token = activity.Start(new AiJob { RecordId = running }, System.Threading.CancellationToken.None).Token;
+    ai.Setup(a => a.Remove(running)).Returns(true);
+
+    Assert.IsType<OkResult>(Create().Cancel(running));
+    Assert.True(token.IsCancellationRequested);
+    Assert.IsType<NotFoundResult>(Create().Cancel(Guid.NewGuid()));
+  }
+
+  [Fact]
+  public async Task SaveSettings_WakesTheProcessing()
+  {
+    var change = activity.NextChange;
+
+    await Create().SaveSettings(Request());
+
+    Assert.True(change.IsCompleted);
+  }
+
+  [Fact]
+  public void Activity_TracksSeveralRunningJobs()
+  {
+    var first = activity.Start(new AiJob { RecordId = Guid.NewGuid() }, System.Threading.CancellationToken.None);
+    var second = activity.Start(new AiJob { RecordId = Guid.NewGuid() }, System.Threading.CancellationToken.None);
+
+    activity.Finish(first);
+
+    Assert.Equal([second.Job.RecordId], activity.Running);
+    Assert.Null(activity.Find(first.Job.RecordId));
+  }
+
+  [Fact]
+  public void Reprocess_EnqueuesTheRecordsFromTheTranscription()
+  {
+    var id = Guid.NewGuid();
+
+    Create().Reprocess(new AiReprocessRequest { RecordIds = [id], Force = true });
+
+    ai.Verify(a => a.Enqueue(It.Is<IEnumerable<Guid>>(ids => ids.Single() == id), AiJobStep.Transcribe, true));
+  }
+
+  [Fact]
+  public async Task Test_ReturnsNotFoundForUnknownApis()
+  {
+    Assert.IsType<NotFoundResult>((await Create().Test("unknown")).Result);
+  }
+
+  [Fact]
+  public async Task Test_ReportsTheErrorOfAnUnconfiguredApi()
+  {
+    client.Setup(c => c.Embed(It.IsAny<AiEndpoint>(), It.IsAny<IList<string>>(), It.IsAny<System.Threading.CancellationToken>()))
+      .ThrowsAsync(new Media.Infrastructure.Exceptions.AiRequestException("The API is not configured.", true));
+    var controller = Create();
+
+    var result = (await controller.Test("embedding")).Value!;
+
+    Assert.False(result.Success);
+    Assert.Equal("The API is not configured.", result.Message);
+  }
+  [Fact]
+  public async Task Test_UsesThePassedSettingsAndTheStoredKey()
+  {
+    await Create().SaveSettings(Request(chatKey: "sk-stored"));
+    AiConfiguration? used = null;
+    client.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<System.Threading.CancellationToken>()))
+      .Callback<AiConfiguration, string, string, System.Threading.CancellationToken>((configuration, _, _, _) => used = configuration)
+      .ReturnsAsync(("OK", false));
+    var controller = Create();
+    var request = Request();
+    request.ChatEndpoint = "https://other.example/api/v1";
+    request.ChatModel = "unsaved";
+
+    var result = (await controller.Test("chat", request)).Value!;
+
+    Assert.True(result.Success);
+    Assert.Equal(new AiEndpoint("https://other.example/api/v1", "unsaved", "sk-stored"), used!.Chat);
+    Assert.Equal("model", service.Current().Chat.Model);
+  }
+
+  [Fact]
+  public async Task Test_UsesNoKeyIfTheKeyIsRemoved()
+  {
+    await Create().SaveSettings(Request(chatKey: "sk-stored"));
+    AiConfiguration? used = null;
+    client.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<System.Threading.CancellationToken>()))
+      .Callback<AiConfiguration, string, string, System.Threading.CancellationToken>((configuration, _, _, _) => used = configuration)
+      .ReturnsAsync(("OK", false));
+    var controller = Create();
+
+    await controller.Test("chat", Request(chatKey: ""));
+
+    Assert.Null(used!.Chat.Key);
+  }
+
+  [Fact]
+  public async Task Test_RejectsInvalidEndpoints()
+  {
+    var request = Request();
+    request.ChatEndpoint = "http://localhost:1234";
+
+    Assert.IsType<BadRequestResult>((await Create().Test("chat", request)).Result);
+  }
+
+  [Fact]
+  public async Task Test_ReturnsTheStatusCodeOfTheAnswer()
+  {
+    client.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<System.Threading.CancellationToken>()))
+      .ThrowsAsync(new Media.Infrastructure.Exceptions.AiRequestException("429 Too Many Requests: rate-limited upstream", statusCode: 429));
+    var controller = Create();
+
+    var result = (await controller.Test("chat", Request())).Value!;
+
+    Assert.False(result.Success);
+    Assert.Equal(429, result.StatusCode);
+  }
+}

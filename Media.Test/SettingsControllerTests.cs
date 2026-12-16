@@ -2,6 +2,7 @@ using Media.API.Contracts;
 using Media.API.Controllers;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Models;
+using Media.Application.Models.Ai;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Moq;
@@ -63,5 +64,22 @@ public class SettingsControllerTests
   {
     Assert.IsType<OkResult>(Create([]).Post(StorageWarning.SettingKey, new ValueRequest { Value = "80" }));
     repository.Verify(r => r.Save(StorageWarning.SettingKey, "80"), Times.Once);
+  }
+
+  [Fact]
+  public void Post_RejectsAiSettings()
+  {
+    var result = Create([]).Post(AiSettings.ChatKeyKey, new ValueRequest { Value = "key" });
+
+    Assert.IsType<BadRequestResult>(result);
+    repository.Verify(r => r.Save(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+  }
+
+  [Fact]
+  public void Get_ReturnsNoAiSettings()
+  {
+    repository.Setup(r => r.Get(AiSettings.ChatKeyKey, It.IsAny<string>())).Returns("protected");
+
+    Assert.Equal(string.Empty, Create([]).Get(AiSettings.ChatKeyKey));
   }
 }

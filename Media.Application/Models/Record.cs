@@ -95,6 +95,11 @@ public class Record
   public RecordSyncState SyncState { get; set; }
 
   /// <summary>
+  /// Whether the record has a transcript.
+  /// </summary>
+  public bool HasTranscript { get; set; }
+
+  /// <summary>
   /// Inits a record.
   /// </summary>
   /// <param name="recordId">Id of the record entry.</param>

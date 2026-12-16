@@ -39,6 +39,10 @@ namespace Media.DBContext
     public DbSet<StatsLivestreamYearly> StatsLivestreamYearly { get; set; } = null!;
     public DbSet<StatsHeatmapYearly> StatsHeatmapYearly { get; set; } = null!;
     public DbSet<StatsMonthYearly> StatsMonthYearly { get; set; } = null!;
+    public DbSet<RecordTranscript> RecordTranscripts { get; set; } = null!;
+    public DbSet<AiJob> AiJobs { get; set; } = null!;
+    public DbSet<AiPromptTemplate> AiPromptTemplates { get; set; } = null!;
+    public DbSet<AiGenreSetting> AiGenreSettings { get; set; } = null!;
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.UseSnakeCaseNamingConvention();
 
@@ -235,6 +239,43 @@ namespace Media.DBContext
       modelBuilder.Entity<StatsLivestreamYearly>().HasKey(s => new { s.Year, s.LivestreamId });
       modelBuilder.Entity<StatsHeatmapYearly>().HasKey(s => new { s.Year, s.Weekday, s.Hour });
       modelBuilder.Entity<StatsMonthYearly>().HasKey(s => new { s.Year, s.Month, s.Weekday });
+
+      modelBuilder
+       .Entity<RecordTranscript>()
+       .HasOne(t => t.Record)
+       .WithOne(r => r.Transcript)
+       .HasForeignKey<RecordTranscript>(t => t.RecordId)
+       .OnDelete(DeleteBehavior.Cascade);
+
+      modelBuilder
+       .Entity<RecordTranscript>()
+       .HasGeneratedTsVectorColumn(t => t.SearchVector, "simple", t => new { t.RawText, t.PreparedText })
+       .HasIndex(t => t.SearchVector)
+       .HasMethod("GIN");
+
+      modelBuilder
+       .Entity<AiJob>()
+       .HasOne(j => j.Record)
+       .WithOne()
+       .HasForeignKey<AiJob>(j => j.RecordId)
+       .OnDelete(DeleteBehavior.Cascade);
+
+      modelBuilder
+       .Entity<AiJob>()
+       .HasIndex(j => j.NextAttemptAt);
+
+      modelBuilder
+       .Entity<AiGenreSetting>()
+       .HasOne(s => s.Genre)
+       .WithMany()
+       .HasForeignKey(s => s.GenreId)
+       .OnDelete(DeleteBehavior.Cascade);
+
+      modelBuilder
+       .Entity<AiGenreSetting>()
+       .HasIndex(s => s.GenreId)
+       .IsUnique()
+       .AreNullsDistinct(false);
     }
   }
 }

@@ -68,7 +68,8 @@ public class TransactionRetryTests
       Mock.Of<ICoverLoader>(),
       Mock.Of<IFederationJobRepository>(),
       Mock.Of<IShareRuleRepository>(),
-      Mock.Of<IFederationAuditLogger>());
+      Mock.Of<IFederationAuditLogger>(),
+      Mock.Of<IAiJobScheduler>());
 
     await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveMetaData(new RecordMetaData(), []));
   }

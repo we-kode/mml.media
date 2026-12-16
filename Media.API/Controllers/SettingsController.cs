@@ -2,6 +2,7 @@
 using Media.API.Contracts;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Models;
+using Media.Application.Models.Ai;
 using Media.Application.Models.Statistics;
 using System;
 using System.Collections.Generic;
@@ -54,6 +55,11 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
   [HttpGet("{key}")]
   public string Get([FromRoute] string key)
   {
+    if (AiSettings.IsAiKey(key))
+    {
+      return string.Empty;
+    }
+
     return settingsRepository.Get(key, string.Empty);
   }
 
@@ -62,11 +68,11 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
   /// </summary>
   /// <param name="key">Key of setting to save.</param>
   /// <param name="value">value to save.</param>
-  /// <response code="400">If an invalid storage warning threshold or statistics setting is passed.</response>
+  /// <response code="400">If an invalid storage warning threshold or statistics setting or an AI setting is passed. AI settings are only stored by the AI settings endpoint.</response>
   [HttpPost("{key}")]
   public IActionResult Post([FromRoute] string key, [FromBody] ValueRequest value)
   {
-    if ((key == StorageWarning.SettingKey && !StorageWarning.IsValid(value.Value)) || !StatisticsSettings.IsValid(key, value.Value))
+    if ((key == StorageWarning.SettingKey && !StorageWarning.IsValid(value.Value)) || !StatisticsSettings.IsValid(key, value.Value) || AiSettings.IsAiKey(key))
     {
       return BadRequest();
     }

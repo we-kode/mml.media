@@ -1,4 +1,5 @@
 ﻿using Asp.Versioning;
+using Media.Application.Contracts.Services;
 using Media.API.Extensions;
 using Media.API.Services;
 using Media.Application.Contracts.Repositories;
@@ -17,7 +18,7 @@ namespace Media.API.Controllers;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
-public class StreamController(IRecordRepository repository, IAuthorizationClient authClient) : ControllerBase
+public class StreamController(IRecordRepository repository, IAuthorizationClient authClient, ISemanticSearch semanticSearch) : ControllerBase
 {
 
   /// <summary>
@@ -64,7 +65,9 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
   {
     var isAdmin = HttpContext.IsAdmin();
     var clientGroups = await HttpContext.ClientGroups(authClient);
-    return repository.Next(id, filter, tagFilter.Map(), !isAdmin, clientGroups, repeat ?? false, shuffle ?? false);
+    var filterModel = tagFilter.Map();
+    filterModel.SemanticMatches = await semanticSearch.Matches(filter);
+    return repository.Next(id, filter, filterModel, !isAdmin, clientGroups, repeat ?? false, shuffle ?? false);
   }
 
   /// <summary>
@@ -82,7 +85,9 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
   {
     var isAdmin = HttpContext.IsAdmin();
     var clientGroups = await HttpContext.ClientGroups(authClient);
-    return repository.Previous(id, filter, tagFilter.Map(), !isAdmin, clientGroups, repeat ?? false);
+    var filterModel = tagFilter.Map();
+    filterModel.SemanticMatches = await semanticSearch.Matches(filter);
+    return repository.Previous(id, filter, filterModel, !isAdmin, clientGroups, repeat ?? false);
   }
 
 }

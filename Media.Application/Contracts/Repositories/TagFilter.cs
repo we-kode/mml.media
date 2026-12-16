@@ -75,6 +75,11 @@ public class TagFilter
   /// </summary>
   public IList<RecordSyncState> SyncStates { get; set; }
 
+  /// <summary>
+  /// Records found by the semantic search for the filter text. They match the filter text in addition to the title and transcript matches.
+  /// </summary>
+  public IList<Guid> SemanticMatches { get; set; } = [];
+
   public TagFilter()
   {
     Artists = [];

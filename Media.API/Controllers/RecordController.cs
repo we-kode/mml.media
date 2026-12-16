@@ -8,6 +8,8 @@ using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
 using Media.Application.Extensions;
 using Media.Application.Models;
+using Media.Application.Models.Ai;
+using Media.Application.Types;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -34,7 +36,10 @@ public class RecordController(
   ILanguageRepository languageRepository,
   ICoverLoader coverLoader,
   IAuthorizationClient authClient,
-  IConfiguration configuration) : ControllerBase
+  IConfiguration configuration,
+  ISemanticSearch semanticSearch,
+  ITranscriptRepository transcriptRepository,
+  IAiRepository aiRepository) : ControllerBase
 {
   private readonly long maxCoverSize = configuration.GetValue("Records:MaxCoverSizeMb", 8L) * 1024 * 1024;
 
@@ -50,7 +55,7 @@ public class RecordController(
   {
     var isAdmin = HttpContext.IsAdmin();
     var clientGroups = await HttpContext.ClientGroups(authClient);
-    var records = recordRepository.List(filter, tagFilter.Map(), !isAdmin, clientGroups, skip, take);
+    var records = recordRepository.List(filter, await WithSemanticMatches(tagFilter.Map(), filter), !isAdmin, clientGroups, skip, take);
     HideGroups(records.Items);
     return records;
   }
@@ -67,7 +72,95 @@ public class RecordController(
   {
     var isAdmin = HttpContext.IsAdmin();
     var clientGroups = await HttpContext.ClientGroups(authClient);
-    return recordRepository.ListFolder(filter, tagFilter.Map(), !isAdmin, clientGroups, skip, take);
+    return recordRepository.ListFolder(filter, await WithSemanticMatches(tagFilter.Map(), filter), !isAdmin, clientGroups, skip, take);
+  }
+
+  private async Task<Application.Contracts.Repositories.TagFilter> WithSemanticMatches(Application.Contracts.Repositories.TagFilter tagFilter, string? filter)
+  {
+    tagFilter.SemanticMatches = await semanticSearch.Matches(filter).ConfigureAwait(false);
+    return tagFilter;
+  }
+
+  /// <summary>
+  /// Returns the transcript of a record.
+  /// </summary>
+  /// <param name="id">The record.</param>
+  /// <response code="404">If the record or its transcript does not exist.</response>
+  /// <response code="403">If the record is not in a group of the client.</response>
+  [HttpGet("{id:Guid}/transcript")]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  [ProducesResponseType(StatusCodes.Status403Forbidden)]
+  public async Task<ActionResult<Transcript>> GetTranscript(Guid id)
+  {
+    if (!recordRepository.Exists(id))
+    {
+      return NotFound();
+    }
+
+    if (!HttpContext.IsAdmin() && !recordRepository.IsInGroup(id, await HttpContext.ClientGroups(authClient)))
+    {
+      return Forbid();
+    }
+
+    var transcript = transcriptRepository.Get(id);
+    return transcript == null ? NotFound() : transcript;
+  }
+
+  /// <summary>
+  /// Creates or changes the transcript of a record. A transcript changed by an admin is never replaced by the automatic processing.
+  /// </summary>
+  /// <param name="id">The record.</param>
+  /// <param name="request">The texts.</param>
+  /// <response code="404">If the record does not exist.</response>
+  [HttpPut("{id:Guid}/transcript")]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  public IActionResult SaveTranscript(Guid id, [FromBody] TranscriptRequest request)
+  {
+    if (!recordRepository.Exists(id))
+    {
+      return NotFound();
+    }
+
+    transcriptRepository.Save(new Transcript
+    {
+      RecordId = id,
+      RawText = request.RawText,
+      PreparedText = request.PreparedText,
+      Prompt = transcriptRepository.Get(id)?.Prompt,
+    }, edited: true);
+    aiRepository.Enqueue([id], AiJobStep.Embed, force: false);
+    return Ok();
+  }
+
+  /// <summary>
+  /// Returns records similar to the record: versions with the same title first, then records with similar transcripts.
+  /// </summary>
+  /// <param name="id">The record.</param>
+  /// <param name="take">Maximum number of records.</param>
+  /// <response code="404">If the record does not exist.</response>
+  /// <response code="403">If the record is not in a group of the client.</response>
+  [HttpGet("{id:Guid}/similar")]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  [ProducesResponseType(StatusCodes.Status403Forbidden)]
+  public async Task<ActionResult<Records>> Similar(Guid id, [FromQuery] int take = 20)
+  {
+    if (!recordRepository.Exists(id))
+    {
+      return NotFound();
+    }
+
+    var isAdmin = HttpContext.IsAdmin();
+    var clientGroups = await HttpContext.ClientGroups(authClient);
+    if (!isAdmin && !recordRepository.IsInGroup(id, clientGroups))
+    {
+      return Forbid();
+    }
+
+    var ids = await semanticSearch.Similar(id, !isAdmin, clientGroups, Math.Clamp(take, 1, Application.Constants.List.Take)).ConfigureAwait(false);
+    var records = recordRepository.GetRecordsByIds(ids).OrderBy(r => ids.IndexOf(r.RecordId)).ToList();
+    HideGroups(records);
+    return new Records { TotalCount = records.Count, Items = records };
   }
 
   /// <summary>

@@ -170,7 +170,7 @@ public class SqlGenreRepository(Func<ApplicationDBContext> contextFactory) : IGe
     if (!context.Records.Any(rec => rec.Genre != null && rec.Genre.Name == genreName && rec.Genre.Bitrate == null)
       && !context.FederationRules.Any(rule => rule.Genres.Any(item => item.Name == genreName)))
     {
-      context.Genres.RemoveRange(context.Genres.Where(rec => rec.Name == genreName && rec.Bitrate == null));
+      context.Genres.RemoveRange(context.Genres.Where(rec => rec.Name == genreName && rec.Bitrate == null && !context.AiGenreSettings.Any(setting => setting.GenreId == rec.GenreId)));
     }
 
     await context.SaveChangesAsync().ConfigureAwait(false);

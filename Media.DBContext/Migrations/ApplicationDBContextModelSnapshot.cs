@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using NpgsqlTypes;
 
 #nullable disable
 
@@ -250,6 +251,119 @@ namespace Media.DBContext.Migrations
                         .HasDatabaseName("ix_share_rules_groups_share_rule_id");
 
                     b.ToTable("share_rules_groups", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.AiGenreSetting", b =>
+                {
+                    b.Property<Guid>("SettingId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("setting_id");
+
+                    b.Property<int>("CustomMode")
+                        .HasColumnType("integer")
+                        .HasColumnName("custom_mode");
+
+                    b.Property<string>("CustomPrompt")
+                        .HasColumnType("text")
+                        .HasColumnName("custom_prompt");
+
+                    b.Property<Guid?>("GenreId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("genre_id");
+
+                    b.Property<Guid?>("TemplateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.Property<bool>("Transcribe")
+                        .HasColumnType("boolean")
+                        .HasColumnName("transcribe");
+
+                    b.HasKey("SettingId")
+                        .HasName("pk_ai_genre_settings");
+
+                    b.HasIndex("GenreId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ai_genre_settings_genre_id");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("GenreId"), false);
+
+                    b.ToTable("ai_genre_settings", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.AiJob", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("Failed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("failed");
+
+                    b.Property<bool>("Force")
+                        .HasColumnType("boolean")
+                        .HasColumnName("force");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("text")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<string>("Outline")
+                        .HasColumnType("text")
+                        .HasColumnName("outline");
+
+                    b.Property<int>("Step")
+                        .HasColumnType("integer")
+                        .HasColumnName("step");
+
+                    b.HasKey("RecordId")
+                        .HasName("pk_ai_jobs");
+
+                    b.HasIndex("NextAttemptAt")
+                        .HasDatabaseName("ix_ai_jobs_next_attempt_at");
+
+                    b.ToTable("ai_jobs", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.AiPromptTemplate", b =>
+                {
+                    b.Property<Guid>("TemplateId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.Property<int>("Mode")
+                        .HasColumnType("integer")
+                        .HasColumnName("mode");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Prompt")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("prompt");
+
+                    b.HasKey("TemplateId")
+                        .HasName("pk_ai_prompt_templates");
+
+                    b.ToTable("ai_prompt_templates", "public");
                 });
 
             modelBuilder.Entity("Media.DBContext.Models.Album", b =>
@@ -935,6 +1049,10 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("text")
                         .HasColumnName("title");
 
+                    b.Property<bool>("TitleFromFileName")
+                        .HasColumnType("boolean")
+                        .HasColumnName("title_from_file_name");
+
                     b.Property<int>("TrackNumber")
                         .HasColumnType("integer")
                         .HasColumnName("track_number");
@@ -955,6 +1073,52 @@ namespace Media.DBContext.Migrations
                         .HasDatabaseName("ix_records_language_id");
 
                     b.ToTable("records", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.RecordTranscript", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("EditedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("edited_at");
+
+                    b.Property<string>("PreparedText")
+                        .HasColumnType("text")
+                        .HasColumnName("prepared_text");
+
+                    b.Property<string>("Prompt")
+                        .HasColumnType("text")
+                        .HasColumnName("prompt");
+
+                    b.Property<string>("RawText")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("raw_text");
+
+                    b.Property<NpgsqlTsVector>("SearchVector")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("tsvector")
+                        .HasColumnName("search_vector")
+                        .HasAnnotation("Npgsql:TsVectorConfig", "simple")
+                        .HasAnnotation("Npgsql:TsVectorProperties", new[] { "RawText", "PreparedText" });
+
+                    b.HasKey("RecordId")
+                        .HasName("pk_record_transcripts");
+
+                    b.HasIndex("SearchVector")
+                        .HasDatabaseName("ix_record_transcripts_search_vector");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SearchVector"), "GIN");
+
+                    b.ToTable("record_transcripts", "public");
                 });
 
             modelBuilder.Entity("Media.DBContext.Models.SeedRecord", b =>
@@ -1698,6 +1862,29 @@ namespace Media.DBContext.Migrations
                         .HasConstraintName("fk_share_rules_groups_share_rules_share_rule_id");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.AiGenreSetting", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Genre", "Genre")
+                        .WithMany()
+                        .HasForeignKey("GenreId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_ai_genre_settings_genres_genre_id");
+
+                    b.Navigation("Genre");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.AiJob", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Record", "Record")
+                        .WithOne()
+                        .HasForeignKey("Media.DBContext.Models.AiJob", "RecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_jobs_records_record_id");
+
+                    b.Navigation("Record");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.FavoriteEntry", b =>
                 {
                     b.HasOne("Media.DBContext.Models.FavoriteList", "List")
@@ -1795,6 +1982,18 @@ namespace Media.DBContext.Migrations
                     b.Navigation("Language");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.RecordTranscript", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Record", "Record")
+                        .WithOne("Transcript")
+                        .HasForeignKey("Media.DBContext.Models.RecordTranscript", "RecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_transcripts_records_record_id");
+
+                    b.Navigation("Record");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.Album", b =>
                 {
                     b.Navigation("Records");
@@ -1818,6 +2017,11 @@ namespace Media.DBContext.Migrations
             modelBuilder.Entity("Media.DBContext.Models.Language", b =>
                 {
                     b.Navigation("Records");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.Record", b =>
+                {
+                    b.Navigation("Transcript");
                 });
 #pragma warning restore 612, 618
         }

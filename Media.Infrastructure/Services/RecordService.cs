@@ -22,7 +22,8 @@ public class RecordService(
   ICoverLoader coverLoader,
   IFederationJobRepository federationJobRepository,
   IShareRuleRepository shareRuleRepository,
-  IFederationAuditLogger federationAudit) : IRecordService
+  IFederationAuditLogger federationAudit,
+  IAiJobScheduler aiJobScheduler) : IRecordService
 {
   public async Task DeleteRecord(Guid guid, bool removeLocked = false)
   {
@@ -61,7 +62,29 @@ public class RecordService(
     metaData.AlbumId = (await albumRepository.TryGetOrCreate(metaData.Album))?.AlbumId;
     metaData.LanguageId = (await languageRepository.TryGetOrCreate(metaData.Language))?.LanguageId;
     recordRepository.SaveMetaData(metaData, groups);
+    if (recordRepository.GetRecordIdByChecksum(metaData.Checksum) is { } recordId)
+    {
+      aiJobScheduler.Schedule(recordId);
+    }
+
     scope.Complete();
+  }
+
+  public async Task ApplyGeneratedTitle(Guid recordId, string title)
+  {
+    IList<AuditEntry> pending;
+    using (var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+    {
+      if (!recordRepository.ReplaceFileNameTitle(recordId, title))
+      {
+        return;
+      }
+
+      pending = await federationJobRepository.EnqueueForOutgoingLinks(recordId, FederationJobType.UpdateRecord).ConfigureAwait(false);
+      scope.Complete();
+    }
+
+    await federationAudit.Announce(pending).ConfigureAwait(false);
   }
 
   public async Task Update(Record record, byte[] cover, bool removeCover = false)
@@ -139,6 +162,11 @@ public class RecordService(
     }
 
     await recordRepository.Update(record, (artistId, albumId, genreId, languageId), fromOwner);
+    if (oldGenre != record.Genre)
+    {
+      aiJobScheduler.Schedule(record.RecordId);
+    }
+
     if (recordToUpdated.Cover != record.Cover)
     {
       TryRemoveCover(recordToUpdated.Cover);

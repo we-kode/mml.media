@@ -107,4 +107,14 @@ public class Record
   /// The groups associated with this record.
   /// </summary>
   public ICollection<Group> Groups { get; set; } = [];
+
+  /// <summary>
+  /// Indicates whether the title was taken from the file name, because the file had no title. Such a title may be replaced by a generated one.
+  /// </summary>
+  public bool TitleFromFileName { get; set; }
+
+  /// <summary>
+  /// The transcript of the record or null if the record is not transcribed.
+  /// </summary>
+  public RecordTranscript? Transcript { get; set; }
 }
