@@ -17,6 +17,13 @@ public interface IGroupRepository
   Groups List(string? filter, int skip = Constants.List.Skip, int take = Constants.List.Take);
 
   /// <summary>
+  /// Returns the existing groups with the given ids, ordered by name.
+  /// </summary>
+  /// <param name="ids">Ids of the groups.</param>
+  /// <returns>List of the found groups.</returns>
+  IList<Group> Get(IList<Guid> ids);
+
+  /// <summary>
   /// Returns the groups which are set as default.
   /// </summary>
   /// <returns><see cref="List"/> of <see cref="Guid"/> if group or null if no default group exists.</returns>

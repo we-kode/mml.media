@@ -1,3 +1,4 @@
+using Media.Application.Constants;
 using Media.Application.Models.Federation;
 using Media.Application.Types;
 using System;
@@ -28,28 +29,24 @@ public static class FederationAuditQueryExtensions
     var statuses = query.Statuses.Select(s => (int)s).Distinct().ToList();
     if (statuses.Count > 0)
     {
-      entries = entries.Where(a => statuses.Contains(a.Status));
+      entries = entries.Where(query.IsInverted(FilterNames.Status), a => statuses.Contains(a.Status));
     }
 
     var actions = query.Actions.Select(a => (int)a).Distinct().ToList();
     if (actions.Count > 0)
     {
-      entries = entries.Where(a => actions.Contains(a.Action));
+      entries = entries.Where(query.IsInverted(FilterNames.Action), a => actions.Contains(a.Action));
     }
 
-    if (query.Direction == SyncDirection.Outgoing)
+    if (query.Direction.HasValue)
     {
-      entries = entries.Where(a => a.Source == localInstance);
-    }
-    else if (query.Direction == SyncDirection.Incoming)
-    {
-      entries = entries.Where(a => a.Source != localInstance);
+      entries = entries.Where((query.Direction == SyncDirection.Outgoing) != query.IsInverted(FilterNames.Direction), a => a.Source != localInstance);
     }
 
     var instances = query.Instances.Where(i => !string.IsNullOrWhiteSpace(i)).Distinct().ToList();
     if (instances.Count > 0)
     {
-      entries = entries.Where(a => instances.Contains(a.Source == localInstance ? a.Target : a.Source));
+      entries = entries.Where(query.IsInverted(FilterNames.Instance), a => instances.Contains(a.Source == localInstance ? a.Target : a.Source));
     }
 
     if (query.From.HasValue)

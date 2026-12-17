@@ -56,4 +56,9 @@ public class ShareSearch
   /// End date of the filtered period.
   /// </summary>
   public string? To { get; set; }
+
+  /// <summary>
+  /// Tags whose values are excluded: artists, genres, albums or languages.
+  /// </summary>
+  public List<string> Exclude { get; set; } = [];
 }

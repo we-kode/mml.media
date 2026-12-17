@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenIddict.Validation.AspNetCore;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -79,12 +80,13 @@ public class LivestreamController(
   /// <param name="filter">Filter request to filter the list</param>
   /// <param name="skip">Offset of the list</param>
   /// <param name="take">Size of chunk to be loaded</param>
+  /// <param name="excludedGroups">Groups of the client whose livestreams are hidden. A livestream stays visible while it is in another group of the client.</param>
   /// <returns><see cref="Records"/></returns>
   [HttpPost("list")]
-  public async Task<Livestreams> List([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
+  public async Task<Livestreams> List([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take, [FromQuery] List<Guid>? excludedGroups = null)
   {
     var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
+    var clientGroups = (await HttpContext.ClientGroups(authClient)).Except(excludedGroups ?? []).ToList();
     var livestreams = repository.List(filter, !isAdmin, clientGroups, skip, take);
     foreach (var livestream in livestreams.Items)
     {

@@ -1,6 +1,7 @@
 using Asp.Versioning;
 using Media.API.Contracts;
 using Media.API.Share;
+using Media.Application.Constants;
 using Media.Application.Contracts.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -22,6 +23,7 @@ public class ShareQueryController(IShareQueryRepository repository) : Controller
 {
   private const int MaxValues = 1000;
   private const int MaxValueLength = 500;
+  private static readonly string[] ExcludableTags = [FilterNames.Artists, FilterNames.Genres, FilterNames.Albums, FilterNames.Languages];
 
   /// <summary>
   /// Returns a short token for the filters of a search, so the search can be shared with a short link.
@@ -66,7 +68,7 @@ public class ShareQueryController(IShareQueryRepository repository) : Controller
   {
     List<List<string>> lists = [search.Artist, search.ArtistName, search.Genre, search.GenreName, search.Album, search.AlbumName, search.Language];
     var values = lists.SelectMany(l => l).Concat(new[] { search.Q, search.From, search.To }.OfType<string>()).ToList();
-    if (values.Count == 0 || values.Count > MaxValues || values.Any(v => v.Length > MaxValueLength))
+    if (values.Count == 0 || values.Count > MaxValues || values.Any(v => v.Length > MaxValueLength) || search.Exclude.Except(ExcludableTags).Any())
     {
       return null;
     }
@@ -84,6 +86,7 @@ public class ShareQueryController(IShareQueryRepository repository) : Controller
       Language = Sorted(search.Language),
       From = search.From,
       To = search.To,
+      Exclude = [.. Sorted(search.Exclude).Distinct()],
     };
   }
 }

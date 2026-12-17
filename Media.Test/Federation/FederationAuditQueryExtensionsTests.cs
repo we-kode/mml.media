@@ -1,3 +1,4 @@
+using Media.Application.Constants;
 using Media.Application.Models.Federation;
 using Media.Application.Types;
 using Media.DBContext;
@@ -52,6 +53,7 @@ public class FederationAuditQueryExtensionsTests
       From = Now.AddDays(-1),
       To = Now,
       Message = "refused",
+      Inverted = [FilterNames.Status, FilterNames.Action, FilterNames.Direction, FilterNames.Instance],
       Sort = [new(AuditSortField.Instance, false), new(AuditSortField.Direction, true), new(AuditSortField.Status, false), new(AuditSortField.Action, true)],
     };
 
@@ -72,6 +74,15 @@ public class FederationAuditQueryExtensionsTests
   {
     Assert.Equal(["pushed", "Connection Refused"], Apply(new AuditQuery { Direction = SyncDirection.Outgoing }));
     Assert.Equal(["received", "keys"], Apply(new AuditQuery { Direction = SyncDirection.Incoming }));
+  }
+
+  [Fact]
+  public void Filter_Inverted_ReturnsEntriesMatchingNoneOfTheValues()
+  {
+    Assert.Equal(["pushed", "keys"], Apply(new AuditQuery { Instances = ["alpha"], Inverted = [FilterNames.Instance] }));
+    Assert.Equal(["received", "keys"], Apply(new AuditQuery { Direction = SyncDirection.Outgoing, Inverted = [FilterNames.Direction] }));
+    Assert.Equal(["received", "Connection Refused"], Apply(new AuditQuery { Statuses = [AuditStatus.Success], Inverted = [FilterNames.Status] }));
+    Assert.Equal(["received", "keys"], Apply(new AuditQuery { Actions = [AuditAction.RecordPushed], Inverted = [FilterNames.Action] }));
   }
 
   [Fact]

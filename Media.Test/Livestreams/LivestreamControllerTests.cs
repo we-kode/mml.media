@@ -130,6 +130,18 @@ public class LivestreamControllerTests
   }
 
   [Fact]
+  public async Task List_ForClientWithExcludedGroups_FiltersByTheVisibleGroups()
+  {
+    var other = Guid.NewGuid();
+    authClient.Setup(a => a.GetGroups("client", true)).ReturnsAsync([group, other]);
+    repository.Setup(r => r.List(null, true, It.IsAny<IList<Guid>>(), 0, 10)).Returns(new Application.Models.Livestreams());
+
+    await Create(null).List(null, 0, 10, [group]);
+
+    repository.Verify(r => r.List(null, true, It.Is<IList<Guid>>(g => g.SequenceEqual(new[] { other })), 0, 10));
+  }
+
+  [Fact]
   public async Task Get_ForClientInGroup_ReturnsOnlyPublicFields()
   {
     repository.Setup(r => r.IsInGroup(id, It.Is<IList<Guid>>(g => g.Contains(group)))).Returns(true);

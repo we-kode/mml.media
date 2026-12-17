@@ -55,4 +55,10 @@ public class AuditFilter
   /// Entries are sorted newest first without sort columns.
   /// </summary>
   public IList<string>? Sort { get; set; }
+
+  /// <summary>
+  /// Names of the filters, which return the entries matching none of their values: <c>status</c>, <c>action</c>, <c>direction</c> and
+  /// <c>instance</c>.
+  /// </summary>
+  public IList<string>? Inverted { get; set; }
 }

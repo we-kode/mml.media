@@ -2,6 +2,7 @@
 using Media.Application.Types;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Media.Application.Contracts.Repositories;
 
@@ -74,6 +75,24 @@ public class TagFilter
   /// Only records in one of these synchronization states are returned if not empty.
   /// </summary>
   public IList<RecordSyncState> SyncStates { get; set; }
+
+  /// <summary>
+  /// Groups of the client whose records are hidden. A record stays visible while it is in another group of the client. Ignored for admins.
+  /// </summary>
+  public IList<Guid> ExcludedGroups { get; set; } = [];
+
+  /// <summary>
+  /// Names of the filters, which return the records matching none of their values instead of one of them, see
+  /// <see cref="Constants.FilterNames"/>.
+  /// </summary>
+  public IList<string> Inverted { get; set; } = [];
+
+  /// <summary>
+  /// Whether the filter with the name returns the records matching none of its values.
+  /// </summary>
+  /// <param name="name">Name of the filter, see <see cref="Constants.FilterNames"/>.</param>
+  /// <returns>True, if the filter is inverted.</returns>
+  public bool IsInverted(string name) => Inverted.Contains(name, StringComparer.OrdinalIgnoreCase);
 
   /// <summary>
   /// Records found by the semantic search for the filter text. They match the filter text in addition to the title and transcript matches.
