@@ -52,7 +52,7 @@ public class AiWorkerTests
     settings.Setup(s => s.Current()).Returns(new AiConfiguration { Enabled = true });
     using var worker = Create();
     await worker.StartAsync(CancellationToken.None);
-    await Task.Delay(100);
+    await Task.Delay(100, TestContext.Current.CancellationToken);
     var job = new AiJob { RecordId = Guid.NewGuid() };
     lock (transcriptionJobs)
     {
