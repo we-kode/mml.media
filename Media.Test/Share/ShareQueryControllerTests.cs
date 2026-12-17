@@ -22,6 +22,7 @@ public class ShareQueryControllerTests
     Assert.IsType<BadRequestResult>((await controller.Create(new ShareSearch())).Result);
     Assert.IsType<BadRequestResult>((await controller.Create(new ShareSearch { Q = new string('x', 501) })).Result);
     Assert.IsType<BadRequestResult>((await controller.Create(new ShareSearch { Q = "text", Genre = [.. new string[1000]] })).Result);
+    Assert.IsType<BadRequestResult>((await controller.Create(new ShareSearch { Q = "text", Exclude = ["records"] })).Result);
     repository.Verify(r => r.GetOrCreate(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
   }
 
@@ -50,7 +51,7 @@ public class ShareQueryControllerTests
       .Callback((string _, string json, string _, DateTime _) => stored = json)
       .ReturnsAsync("known");
     var controller = new ShareQueryController(repository.Object);
-    await controller.Create(new ShareSearch { Genre = ["b", "a"], Q = "text", From = "2026-01-01" });
+    await controller.Create(new ShareSearch { Genre = ["b", "a"], Q = "text", From = "2026-01-01", Exclude = ["genres", "artists"] });
     repository.Setup(r => r.Find("known", It.IsAny<DateTime>())).Returns(() => stored);
     repository.Setup(r => r.Find("invalid", It.IsAny<DateTime>())).Returns("""{"Q":["text"]}""");
 
@@ -59,6 +60,7 @@ public class ShareQueryControllerTests
     Assert.Equal(["a", "b"], result.Genre);
     Assert.Equal("text", result.Q);
     Assert.Equal("2026-01-01", result.From);
+    Assert.Equal(["artists", "genres"], result.Exclude);
     Assert.IsType<NotFoundResult>(controller.Get("unknown").Result);
     Assert.IsType<NotFoundResult>(controller.Get("invalid").Result);
   }

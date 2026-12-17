@@ -38,6 +38,15 @@ public class SqlGroupRepository(Func<ApplicationDBContext> contextFactory) : IGr
     };
   }
 
+  public IList<Group> Get(IList<Guid> ids)
+  {
+    using var context = _contextFactory();
+    return [.. context.Groups
+      .Where(group => ids.Contains(group.GroupId))
+      .OrderBy(group => group.Name)
+      .Select(g => new Group(g.GroupId, g.Name, g.IsDefault))];
+  }
+
   public async Task Create(Group group)
   {
     var context = _contextFactory();

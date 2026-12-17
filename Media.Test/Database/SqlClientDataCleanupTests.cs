@@ -59,7 +59,7 @@ public sealed class SqlClientDataCleanupTests : IAsyncLifetime
         new Notification { NotificationId = Guid.NewGuid(), Title = "shared", ClientIds = ["client", "other"] },
         new Notification { NotificationId = Guid.NewGuid(), Title = "group", ClientIds = ["client"], Groups = [new Group { GroupId = Guid.NewGuid(), Name = "G" }] },
         new Notification { NotificationId = Guid.NewGuid(), Title = "all" });
-      await context.SaveChangesAsync();
+      await context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     var repository = new SqlNotificationRepository(Context);

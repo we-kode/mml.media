@@ -26,7 +26,9 @@ namespace Media.API.Extensions
         EndDate = tagFilter.EndDate,
         Unassigned = tagFilter.Unassigned,
         Instances = tagFilter.Instances,
-        SyncStates = tagFilter.SyncStates
+        SyncStates = tagFilter.SyncStates,
+        ExcludedGroups = tagFilter.ExcludedGroups,
+        Inverted = tagFilter.Inverted
       };
     }
 
@@ -66,6 +68,7 @@ namespace Media.API.Extensions
         To = filter.To?.UtcDateTime,
         Message = filter.Message,
         Sort = ParseSort(filter.Sort),
+        Inverted = filter.Inverted ?? [],
       };
     }
 

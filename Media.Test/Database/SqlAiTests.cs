@@ -122,7 +122,7 @@ public sealed class SqlAiTests : IAsyncLifetime
         record.Groups.Add(entity);
       }
 
-      await context.SaveChangesAsync();
+      await context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     var found = new[] { first, second, semantic };
@@ -282,7 +282,7 @@ public sealed class SqlAiTests : IAsyncLifetime
     using (var context = Context())
     {
       // the job to prepare is due longer, so only the order by step returns the transcription first
-      await context.AiJobs.Where(j => j.RecordId == prepare).ExecuteUpdateAsync(setter => setter.SetProperty(j => j.NextAttemptAt, DateTime.UtcNow.AddHours(-1)));
+      await context.AiJobs.Where(j => j.RecordId == prepare).ExecuteUpdateAsync(setter => setter.SetProperty(j => j.NextAttemptAt, DateTime.UtcNow.AddHours(-1)), TestContext.Current.CancellationToken);
     }
 
     var now = DateTime.UtcNow.AddSeconds(1);

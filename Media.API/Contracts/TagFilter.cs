@@ -75,6 +75,17 @@ public class TagFilter
   /// </summary>
   public IList<RecordSyncState> SyncStates { get; set; }
 
+  /// <summary>
+  /// Groups of the client whose records are hidden. A record stays visible while it is in another group of the client. Ignored for admins.
+  /// </summary>
+  public IList<Guid> ExcludedGroups { get; set; } = [];
+
+  /// <summary>
+  /// Names of the filters, which return the records matching none of their values instead of one of them, see
+  /// <see cref="Application.Constants.FilterNames"/>.
+  /// </summary>
+  public IList<string> Inverted { get; set; } = [];
+
   public TagFilter()
   {
     Artists = [];

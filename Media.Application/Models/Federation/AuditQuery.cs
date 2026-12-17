@@ -1,6 +1,7 @@
 using Media.Application.Types;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Media.Application.Models.Federation;
 
@@ -53,4 +54,17 @@ public class AuditQuery
   /// The columns the entries are sorted by in order of priority. Entries are sorted newest first if empty.
   /// </summary>
   public IList<AuditSort> Sort { get; set; } = [];
+
+  /// <summary>
+  /// Names of the filters, which return the entries matching none of their values: <c>status</c>, <c>action</c>, <c>direction</c> and
+  /// <c>instance</c>.
+  /// </summary>
+  public IList<string> Inverted { get; set; } = [];
+
+  /// <summary>
+  /// Whether the filter with the name returns the entries matching none of its values.
+  /// </summary>
+  /// <param name="name">Name of the filter, see <see cref="Constants.FilterNames"/>.</param>
+  /// <returns>True, if the filter is inverted.</returns>
+  public bool IsInverted(string name) => Inverted.Contains(name, StringComparer.OrdinalIgnoreCase);
 }

@@ -132,12 +132,13 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
 
     if (filterByGroups)
     {
-      query = query.Where(rec => rec.Groups.Any(g => groups.Contains(g.GroupId)));
+      var visible = groups.Except(tagFilter.ExcludedGroups).ToList();
+      query = query.Where(rec => rec.Groups.Any(g => visible.Contains(g.GroupId)));
     }
 
     if (tagFilter.Groups.Count > 0)
     {
-      query = query.Where(rec => rec.Groups.Any(g => tagFilter.Groups.Contains(g.GroupId)));
+      query = query.Where(tagFilter.IsInverted(FilterNames.Groups), rec => rec.Groups.Any(g => tagFilter.Groups.Contains(g.GroupId)));
     }
 
     if (tagFilter.Unassigned)
@@ -147,7 +148,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
 
     if (tagFilter.Instances.Count > 0)
     {
-      query = query.Where(rec => tagFilter.Instances.Contains(rec.OwnerInstance));
+      query = query.Where(tagFilter.IsInverted(FilterNames.Instances), rec => tagFilter.Instances.Contains(rec.OwnerInstance));
     }
 
     if (tagFilter.SyncStates.Count > 0)
@@ -157,7 +158,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       var states = tagFilter.SyncStates;
       var outgoing = (int)SyncDirection.Outgoing;
       var push = (int)FederationJobType.PushRecord;
-      query = query.Where(rec =>
+      query = query.Where(tagFilter.IsInverted(FilterNames.SyncStates), rec =>
         (states.Contains(RecordSyncState.Problem)
           && context.FederationJobs.Any(j => j.RecordId == rec.RecordId && (j.Failed || j.LastError != null)))
         || (!context.FederationJobs.Any(j => j.RecordId == rec.RecordId && (j.Failed || j.LastError != null))
@@ -173,37 +174,40 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
 
     if (tagFilter.Artists.Count > 0)
     {
-      query = query.Where(rec => rec.ArtistId.HasValue && tagFilter.Artists.Contains(rec.ArtistId.Value));
+      query = query.Where(tagFilter.IsInverted(FilterNames.Artists), rec => rec.ArtistId.HasValue && tagFilter.Artists.Contains(rec.ArtistId.Value));
     }
 
     if (tagFilter.ArtistNames.Count > 0)
     {
-      query = query.Where(rec => rec.Artist != null && tagFilter.ArtistNames.Any(a => EF.Functions.ILike(rec.Artist.Name, $"%{a}%")));
+      var artistNames = Contains(tagFilter.ArtistNames);
+      query = query.Where(tagFilter.IsInverted(FilterNames.Artists), rec => rec.Artist != null && artistNames.Any(a => EF.Functions.ILike(rec.Artist.Name, a)));
     }
 
     if (tagFilter.Genres.Count > 0)
     {
-      query = query.Where(rec => rec.GenreId.HasValue && tagFilter.Genres.Contains(rec.GenreId.Value));
+      query = query.Where(tagFilter.IsInverted(FilterNames.Genres), rec => rec.GenreId.HasValue && tagFilter.Genres.Contains(rec.GenreId.Value));
     }
 
     if (tagFilter.GenreNames.Count > 0)
     {
-      query = query.Where(rec => rec.Genre != null && tagFilter.GenreNames.Any(g => EF.Functions.ILike(rec.Genre.Name, $"%{g}%")));
+      var genreNames = Contains(tagFilter.GenreNames);
+      query = query.Where(tagFilter.IsInverted(FilterNames.Genres), rec => rec.Genre != null && genreNames.Any(g => EF.Functions.ILike(rec.Genre.Name, g)));
     }
 
     if (tagFilter.Albums.Count > 0)
     {
-      query = query.Where(rec => rec.AlbumId.HasValue && tagFilter.Albums.Contains(rec.AlbumId.Value));
+      query = query.Where(tagFilter.IsInverted(FilterNames.Albums), rec => rec.AlbumId.HasValue && tagFilter.Albums.Contains(rec.AlbumId.Value));
     }
 
     if (tagFilter.AlbumNames.Count > 0)
     {
-      query = query.Where(rec => rec.Album != null && tagFilter.AlbumNames.Any(a => EF.Functions.ILike(rec.Album.AlbumName, $"%{a}%")));
+      var albumNames = Contains(tagFilter.AlbumNames);
+      query = query.Where(tagFilter.IsInverted(FilterNames.Albums), rec => rec.Album != null && albumNames.Any(a => EF.Functions.ILike(rec.Album.AlbumName, a)));
     }
 
     if (tagFilter.Languages.Count > 0)
     {
-      query = query.Where(rec => rec.LanguageId.HasValue && tagFilter.Languages.Contains(rec.LanguageId.Value));
+      query = query.Where(tagFilter.IsInverted(FilterNames.Languages), rec => rec.LanguageId.HasValue && tagFilter.Languages.Contains(rec.LanguageId.Value));
     }
 
     if (filterByDate)
@@ -213,6 +217,9 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
 
     return query;
   }
+
+  // patterns matching names, which contain one of the values; computed before the query, since the database cannot format strings
+  private static string[] Contains(IEnumerable<string> values) => [.. values.Select(value => $"%{value}%")];
 
   public Record? Next(Guid id, string? filter, TagFilter tagFilter, bool filterByGroups, IEnumerable<Guid> clientGroups, bool repeat, bool shuffle)
   {
