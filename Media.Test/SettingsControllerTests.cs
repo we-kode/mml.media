@@ -1,4 +1,8 @@
 using Media.API.Contracts;
+using System.Threading.Tasks;
+using Media.API.Services;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Media.API.Controllers;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Models;
@@ -18,7 +22,10 @@ public class SettingsControllerTests
 
   private SettingsController Create(Dictionary<string, string?> config)
   {
-    return new SettingsController(repository.Object, new ConfigurationBuilder().AddInMemoryCollection(config).Build());
+    return new SettingsController(repository.Object, new ConfigurationBuilder().AddInMemoryCollection(config).Build(), new Mock<IAuthorizationClient>().GrantAll().Object)
+    {
+      ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", TestEnvironment.AdminSubject), new Claim("role", "Admin")], "test")) } },
+    };
   }
 
   [Fact]
@@ -53,23 +60,23 @@ public class SettingsControllerTests
   [InlineData("49")]
   [InlineData("100")]
   [InlineData("abc")]
-  public void Post_RejectsInvalidThreshold(string value)
+  public async Task Post_RejectsInvalidThreshold(string value)
   {
-    Assert.IsType<BadRequestResult>(Create([]).Post(StorageWarning.SettingKey, new ValueRequest { Value = value }));
+    Assert.IsType<BadRequestResult>(await Create([]).Post(StorageWarning.SettingKey, new ValueRequest { Value = value }));
     repository.Verify(r => r.Save(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
   }
 
   [Fact]
-  public void Post_SavesValidThreshold()
+  public async Task Post_SavesValidThreshold()
   {
-    Assert.IsType<OkResult>(Create([]).Post(StorageWarning.SettingKey, new ValueRequest { Value = "80" }));
+    Assert.IsType<OkResult>(await Create([]).Post(StorageWarning.SettingKey, new ValueRequest { Value = "80" }));
     repository.Verify(r => r.Save(StorageWarning.SettingKey, "80"), Times.Once);
   }
 
   [Fact]
-  public void Post_RejectsAiSettings()
+  public async Task Post_RejectsAiSettings()
   {
-    var result = Create([]).Post(AiSettings.ChatKeyKey, new ValueRequest { Value = "key" });
+    var result = await Create([]).Post(AiSettings.ChatKeyKey, new ValueRequest { Value = "key" });
 
     Assert.IsType<BadRequestResult>(result);
     repository.Verify(r => r.Save(It.IsAny<string>(), It.IsAny<string>()), Times.Never);

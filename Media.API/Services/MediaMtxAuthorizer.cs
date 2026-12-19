@@ -200,7 +200,9 @@ public class MediaMtxAuthorizer(
 
     if ((user.GetClaim(OpenIddictConstants.Claims.Role) ?? string.Empty).Contains(Roles.Admin, StringComparison.Ordinal))
     {
-      return (clientId, true, []);
+      return long.TryParse(clientId, out var userId) && (await authClient.GetAdminPermissions(userId).ConfigureAwait(false))?.HasAny(Permissions.Livestreams.View) == true
+        ? (clientId, true, [])
+        : null;
     }
 
     var groups = await authClient.GetGroups(clientId).ConfigureAwait(false) ?? [];

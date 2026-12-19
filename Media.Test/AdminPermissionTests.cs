@@ -1,0 +1,315 @@
+using Media.API.Authorization;
+using Media.API.Contracts;
+using Media.API.Controllers;
+using Media.API.Services;
+using Media.Application.Constants;
+using Media.Application.Contracts.IO;
+using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Services;
+using Media.Application.Models;
+using Media.Application.Types;
+using Messages.Events;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
+using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
+using Xunit;
+using Record = Media.Application.Models.Record;
+
+namespace Media.Test;
+
+public class AdminPermissionTests
+{
+  private readonly Guid group = Guid.NewGuid();
+  private readonly Mock<IRecordRepository> records = new();
+  private readonly Mock<IRecordService> recordService = new();
+  private readonly Mock<IAuthorizationClient> authClient = new();
+
+  public AdminPermissionTests()
+  {
+    records.Setup(r => r.Exists(It.IsAny<Guid>())).Returns(true);
+    records.Setup(r => r.GetRecord(It.IsAny<Guid>())).Returns(() => new Record(Guid.Empty, "Title", 1, "Artist", DateTime.UtcNow, TimeSpan.Zero, 0, [new Group(group, "Group", false)]));
+    records
+      .Setup(r => r.List(It.IsAny<string?>(), It.IsAny<Media.Application.Contracts.Repositories.TagFilter>(), It.IsAny<bool>(), It.IsAny<IList<Guid>>(), It.IsAny<int>(), It.IsAny<int>()))
+      .Returns(() => new Records());
+  }
+
+  private void Grant(params string[] permissions)
+    => authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync(new AdminPermissions(permissions, false));
+
+  private static HttpContext Context(bool admin) => new DefaultHttpContext
+  {
+    User = new ClaimsPrincipal(new ClaimsIdentity(
+      admin ? [new Claim("sub", TestEnvironment.AdminSubject), new Claim("role", Roles.Admin)] : [new Claim("sub", "client"), new Claim("role", Roles.Client)],
+      "test")),
+  };
+
+  private RecordController RecordController(bool admin = true) => new(
+    records.Object,
+    Mock.Of<IArtistRepository>(),
+    Mock.Of<IGenreRepository>(),
+    Mock.Of<IAlbumRepository>(),
+    recordService.Object,
+    Mock.Of<ILanguageRepository>(),
+    Mock.Of<ICoverLoader>(),
+    authClient.Object,
+    new ConfigurationBuilder().Build(),
+    Mock.Of<ISemanticSearch>(),
+    Mock.Of<ITranscriptRepository>(),
+    Mock.Of<Application.Contracts.Repositories.IAiRepository>())
+  {
+    ControllerContext = new ControllerContext { HttpContext = Context(admin) },
+  };
+
+  private static RecordChangeRequest Change(string title, Guid groupId) => new(Guid.NewGuid(), title, "Artist", [new Group(groupId, "Group", false)]);
+
+  [Fact]
+  public async Task SharedEndpoint_AdminWithoutPermission_IsForbidden()
+  {
+    Grant(Permissions.Livestreams.View);
+    Assert.IsType<ForbidResult>((await RecordController().List(new API.Contracts.TagFilter(), null)).Result);
+
+    Grant(Permissions.Records.View);
+    Assert.NotNull((await RecordController().List(new API.Contracts.TagFilter(), null)).Value);
+  }
+
+  [Fact]
+  public async Task SharedEndpoint_Client_IsNotAffected()
+  {
+    authClient.Setup(a => a.GetGroups("client", It.IsAny<bool>())).ReturnsAsync([group]);
+
+    Assert.NotNull((await RecordController(admin: false).List(new API.Contracts.TagFilter(), null)).Value);
+    authClient.Verify(a => a.GetAdminPermissions(It.IsAny<long>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task SharedEndpoint_PermissionsCannotBeLoaded_IsForbidden()
+  {
+    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync((AdminPermissions?)null);
+
+    Assert.IsType<ForbidResult>((await RecordController().List(new API.Contracts.TagFilter(), null)).Result);
+  }
+
+  [Fact]
+  public async Task RecordChange_RequiresPermissionOfEveryChangedPart()
+  {
+    Grant(Permissions.Records.AssignGroups);
+    Assert.IsType<OkResult>(await RecordController().Post(Change("Title", Guid.NewGuid())));
+    Assert.IsType<ForbidResult>(await RecordController().Post(Change("New title", group)));
+
+    Grant(Permissions.Records.Edit);
+    Assert.IsType<OkResult>(await RecordController().Post(Change("New title", group)));
+    Assert.IsType<ForbidResult>(await RecordController().Post(Change("New title", Guid.NewGuid())));
+  }
+
+  [Fact]
+  public async Task Upload_OnlyDefaultGroupsWithoutPermissionToAssign()
+  {
+    var defaultGroup = Guid.NewGuid();
+    var groups = new Mock<IGroupRepository>();
+    groups.Setup(g => g.GetDefaultGroups()).Returns([defaultGroup]);
+    async Task<IActionResult> Upload(Guid id)
+    {
+      var context = Context(true);
+      context.Request.Form = new FormCollection(new() { ["Groups"] = id.ToString() }, new FormFileCollection { new FormFile(System.IO.Stream.Null, 0, 0, "file", "a.mp3") });
+      return await new UploadController(Mock.Of<IIndexService>(), Mock.Of<IAudioInspector>(), groups.Object, authClient.Object, NullLogger<UploadController>.Instance)
+      {
+        ControllerContext = new ControllerContext { HttpContext = context },
+      }.Post();
+    }
+
+    Grant(Permissions.Records.Upload);
+    Assert.IsType<BadRequestObjectResult>(await Upload(defaultGroup));
+    Assert.IsType<ForbidResult>(await Upload(group));
+
+    Grant(Permissions.Records.Upload, Permissions.Records.AssignGroups);
+    Assert.IsType<BadRequestObjectResult>(await Upload(group));
+  }
+
+  [Fact]
+  public async Task Announcement_RequiresPermissionOfEveryChangedPart()
+  {
+    var id = Guid.NewGuid();
+    var repository = new Mock<INotificationRepository>();
+    repository.Setup(r => r.Exists(id)).Returns(true);
+    repository.Setup(r => r.Load(id)).Returns(new Notification { NotificationId = id, Title = "Title", Message = "Text", Groups = [new Group(group, "Group", false)] });
+    Task<IActionResult> Save(Guid? target, string title, params Guid[] groups) => new NotificationController(repository.Object, authClient.Object)
+    {
+      ControllerContext = new ControllerContext { HttpContext = Context(true) },
+    }.Post(new NotificationChangeRequest { NotificationId = target, Title = title, Message = "Text", Groups = [.. groups.Select(g => new Group(g, "Group", false))] });
+
+    Grant(Permissions.Announcements.AssignGroups);
+    Assert.IsType<OkResult>(await Save(id, "Title", Guid.NewGuid()));
+    Assert.IsType<ForbidResult>(await Save(id, "New", group));
+    Assert.IsType<ForbidResult>(await Save(null, "New"));
+
+    Grant(Permissions.Announcements.Edit);
+    Assert.IsType<OkResult>(await Save(id, "New", group));
+    Assert.IsType<ForbidResult>(await Save(id, "New"));
+
+    Grant(Permissions.Announcements.Create);
+    Assert.IsType<OkResult>(await Save(null, "New"));
+    Assert.IsType<ForbidResult>(await Save(null, "New", group));
+  }
+
+  [Theory]
+  [InlineData(StorageWarning.SettingKey, Permissions.Settings.Storage, true)]
+  [InlineData("UploadValidation", Permissions.Settings.Storage, false)]
+  [InlineData("UploadValidation", Permissions.Settings.UploadValidation, true)]
+  [InlineData("UnknownSetting", Permissions.Settings.UploadValidation, false)]
+  public async Task Setting_RequiresPermissionOfItsKey(string key, string permission, bool allowed)
+  {
+    Grant(permission);
+    var controller = new SettingsController(Mock.Of<ISettingRepository>(), new ConfigurationBuilder().Build(), authClient.Object)
+    {
+      ControllerContext = new ControllerContext { HttpContext = Context(true) },
+    };
+
+    var result = await controller.Post(key, new ValueRequest { Value = "80" });
+
+    if (allowed)
+    {
+      Assert.IsType<OkResult>(result);
+    }
+    else
+    {
+      Assert.IsType<ForbidResult>(result);
+    }
+  }
+
+  [Fact]
+  public async Task PermissionHandler_GrantsOnlyMatchingPermissions()
+  {
+    Grant(Permissions.Records.View);
+    var context = Context(true);
+    var handler = new PermissionHandler(authClient.Object);
+    var granted = new AuthorizationHandlerContext([new PermissionRequirement([Permissions.Records.Delete, Permissions.Records.View])], context.User, context);
+    var denied = new AuthorizationHandlerContext([new PermissionRequirement([Permissions.Records.Delete])], context.User, Context(true));
+
+    await handler.HandleAsync(granted);
+    await handler.HandleAsync(denied);
+
+    Assert.True(granted.HasSucceeded);
+    Assert.False(denied.HasSucceeded);
+  }
+
+  [Fact]
+  public void FullAccess_GrantsEveryPermission()
+  {
+    Assert.True(new AdminPermissions([Permissions.FullAccess], true).HasAny("feature.addedLater"));
+    Assert.False(AdminPermissions.None.HasAny(Permissions.Records.View));
+  }
+
+  [Fact]
+  public async Task AuthorizationClient_CachesPermissionsUntilTheyChange()
+  {
+    var handler = new CountingHandler();
+    var cache = new MemoryCache(new MemoryCacheOptions());
+    var client = new AuthorizationClient(new HttpClient(handler) { BaseAddress = new Uri("http://identity/") }, cache, Configuration(), NullLogger<AuthorizationClient>.Instance);
+
+    Assert.Equal([Permissions.Records.View], (await client.GetAdminPermissions(1))!.Permissions);
+    await client.GetAdminPermissions(1);
+    Assert.Equal(1, handler.PermissionRequests);
+
+    await client.Handle(new AdminPermissionsChanged(1));
+    await client.GetAdminPermissions(1);
+    Assert.Equal(2, handler.PermissionRequests);
+
+    await client.GetAdminPermissions(2);
+    Assert.Equal(3, handler.PermissionRequests);
+    await client.Handle(new AdminPermissionsChanged(null));
+    await client.GetAdminPermissions(1);
+    await client.GetAdminPermissions(2);
+    Assert.Equal(5, handler.PermissionRequests);
+  }
+
+  [Fact]
+  public async Task AuthorizationClient_IdentityError_ReturnsNull()
+  {
+    var handler = new CountingHandler { PermissionStatus = HttpStatusCode.InternalServerError };
+    var client = new AuthorizationClient(new HttpClient(handler) { BaseAddress = new Uri("http://identity/") }, new MemoryCache(new MemoryCacheOptions()), Configuration(), NullLogger<AuthorizationClient>.Instance);
+
+    Assert.Null(await client.GetAdminPermissions(1));
+  }
+
+  [Fact]
+  public void EveryAdminEndpoint_RequiresPermission()
+  {
+    // Endpoints every admin may use, because they only read lookup data, global settings or the instance name.
+    var anyAdmin = new HashSet<string>
+    {
+      "AiController.GetSettings", "FederationController.ListInstances", "GenreController.Bitrates", "GroupController.List", "RecordController.Bitrates",
+      "SettingsController.Get", "SettingsController.Post", "StatisticsController.Status", "SyncController.GetInstance",
+    };
+
+    var missing = new List<string>();
+    foreach (var type in typeof(RecordController).Assembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) || typeof(Hub).IsAssignableFrom(t)))
+    {
+      var classAdmin = IsAdminOnly(type);
+      if (typeof(Hub).IsAssignableFrom(type))
+      {
+        if (classAdmin && type.GetCustomAttribute<RequirePermissionAttribute>() == null)
+        {
+          missing.Add(type.Name);
+        }
+
+        continue;
+      }
+
+      foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+      {
+        var name = $"{type.Name}.{method.Name}";
+        var isGet = method.GetCustomAttributes<Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute>().Any(a => a.HttpMethods.Contains("GET"));
+        if ((classAdmin || IsAdminOnly(method))
+          && method.GetCustomAttribute<RequirePermissionAttribute>() == null
+          && !(anyAdmin.Contains(name) && (isGet || name == "SettingsController.Post")))
+        {
+          missing.Add(name);
+        }
+      }
+    }
+
+    Assert.Empty(missing);
+  }
+
+  private static bool IsAdminOnly(MemberInfo member)
+    => member.GetCustomAttributes<AuthorizeAttribute>().Any(a => a.Policy == Roles.Admin && a is not RequirePermissionAttribute);
+
+  private static IConfiguration Configuration() => new ConfigurationBuilder()
+    .AddInMemoryCollection(new Dictionary<string, string?> { ["ApiClient:ClientId"] = "media", ["ApiClient:ClientSecret"] = "secret" })
+    .Build();
+
+  private class CountingHandler : HttpMessageHandler
+  {
+    public int PermissionRequests { get; private set; }
+
+    public HttpStatusCode PermissionStatus { get; init; } = HttpStatusCode.OK;
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+      if (request.RequestUri!.AbsolutePath.EndsWith("/token"))
+      {
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"access_token\":\"t\",\"expires_in\":3600}") });
+      }
+
+      PermissionRequests++;
+      return Task.FromResult(new HttpResponseMessage(PermissionStatus)
+      {
+        Content = new StringContent($"{{\"permissions\":[\"{Permissions.Records.View}\"],\"isSuperadmin\":false}}", System.Text.Encoding.UTF8, "application/json"),
+      });
+    }
+  }
+}

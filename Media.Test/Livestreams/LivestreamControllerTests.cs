@@ -36,7 +36,7 @@ public class LivestreamControllerTests
   private readonly Guid id = Guid.NewGuid();
   private readonly Guid group = Guid.NewGuid();
   private readonly Mock<ILivestreamRepository> repository = new();
-  private readonly Mock<IAuthorizationClient> authClient = new();
+  private readonly Mock<IAuthorizationClient> authClient = new Mock<IAuthorizationClient>().GrantAll();
   private readonly Mock<ILivestreamSourceValidator> validator = new();
   private readonly Mock<IChannelServerClient> channelClient = new();
   private readonly Mock<ILivestreamReconciler> reconciler = new();
@@ -74,7 +74,7 @@ public class LivestreamControllerTests
 
   private LivestreamController Create(string? role = "Admin")
   {
-    var claims = new List<Claim> { new("sub", "client") };
+    var claims = new List<Claim> { new("sub", role == "Admin" ? TestEnvironment.AdminSubject : "client") };
     if (role != null)
     {
       claims.Add(new Claim(Claims.Role, role));

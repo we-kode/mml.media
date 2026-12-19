@@ -1,4 +1,5 @@
-﻿using Asp.Versioning;
+﻿using Media.API.Authorization;
+using Asp.Versioning;
 using Media.API.Contracts;
 using Media.API.Extensions;
 using Media.API.HostedServices;
@@ -83,8 +84,13 @@ public class LivestreamController(
   /// <param name="excludedGroups">Groups of the client whose livestreams are hidden. A livestream stays visible while it is in another group of the client.</param>
   /// <returns><see cref="Records"/></returns>
   [HttpPost("list")]
-  public async Task<Livestreams> List([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take, [FromQuery] List<Guid>? excludedGroups = null)
+  public async Task<ActionResult<Livestreams>> List([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take, [FromQuery] List<Guid>? excludedGroups = null)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Livestreams.View))
+    {
+      return Forbid();
+    }
+
     var isAdmin = HttpContext.IsAdmin();
     var clientGroups = (await HttpContext.ClientGroups(authClient)).Except(excludedGroups ?? []).ToList();
     var livestreams = repository.List(filter, !isAdmin, clientGroups, skip, take);
@@ -104,7 +110,7 @@ public class LivestreamController(
   /// </summary>
   /// <param name="ids">ids of the livestreams to be removed.</param>
   [HttpPost("deleteList")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Livestreams.Delete)]
   public async Task<IActionResult> DeleteList([FromBody] IList<Guid> ids)
   {
     foreach (var id in ids)
@@ -122,7 +128,7 @@ public class LivestreamController(
   /// </summary>
   /// <param name="request">Livestreams to be assigned.</param>
   [HttpPost("assign")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Livestreams.AssignGroups)]
   public IActionResult Assign([FromBody] AssignmentRequest request)
   {
     repository.Assign(request.Items, request.InitGroups, request.Groups);
@@ -135,7 +141,7 @@ public class LivestreamController(
   /// </summary>
   /// <param name="ids">ids of the items to load groups from.</param>
   [HttpPost("assignedGroups")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Livestreams.AssignGroups, Permissions.Livestreams.View)]
   public Groups AssignedGroups([FromBody] List<Guid> items)
   {
     return repository.GetAssignedGroups(items);
@@ -155,6 +161,11 @@ public class LivestreamController(
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   public async Task<IActionResult> Get(Guid id)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Livestreams.View))
+    {
+      return Forbid();
+    }
+
     if (!repository.Exists(id))
     {
       return NotFound();
@@ -194,7 +205,7 @@ public class LivestreamController(
   [HttpPost()]
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Livestreams.Create, Permissions.Livestreams.Edit)]
   public async Task<IActionResult> Post([FromBody] LivestreamChangeRequest request, CancellationToken cancellationToken)
   {
     if (request.RecordId.HasValue && !repository.Exists(request.RecordId.Value))
@@ -203,6 +214,13 @@ public class LivestreamController(
     }
 
     var existing = request.RecordId.HasValue ? repository.Load(request.RecordId.Value) : null;
+    var changesGroups = !(existing?.Groups.Select(g => g.Id) ?? []).ToHashSet().SetEquals(request.Groups.Select(g => g.Id));
+    if (!await HttpContext.HasPermission(authClient, existing == null ? Permissions.Livestreams.Create : Permissions.Livestreams.Edit)
+      || (changesGroups && !await HttpContext.HasPermission(authClient, Permissions.Livestreams.AssignGroups)))
+    {
+      return Forbid();
+    }
+
     if (changes.Read(request, existing) is not { } change)
     {
       return Error(LivestreamErrors.InvalidUrl);
@@ -239,7 +257,7 @@ public class LivestreamController(
   /// <response code="404">If livestream does not exist.</response>
   [HttpPost("{id:Guid}/start")]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Livestreams.Control)]
   public Task<IActionResult> Start(Guid id) => SetEnabled(id, true);
 
   /// <summary>
@@ -249,7 +267,7 @@ public class LivestreamController(
   /// <response code="404">If livestream does not exist.</response>
   [HttpPost("{id:Guid}/stop")]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Livestreams.Control)]
   public Task<IActionResult> Stop(Guid id) => SetEnabled(id, false);
 
   /// <summary>
@@ -263,7 +281,7 @@ public class LivestreamController(
   [ProducesResponseType<PushCredentialsResponse>(StatusCodes.Status200OK)]
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Livestreams.Credentials)]
   public async Task<IActionResult> PushCredentials(Guid id)
   {
     if (!repository.Exists(id))
@@ -288,7 +306,7 @@ public class LivestreamController(
   /// <response code="404">If livestream does not exist.</response>
   [HttpDelete("{id:Guid}/pushCredentials")]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Livestreams.Credentials)]
   public async Task<IActionResult> RemovePushCredentials(Guid id)
   {
     if (!repository.Exists(id))
@@ -307,7 +325,7 @@ public class LivestreamController(
   /// <response code="404">If livestream does not exist.</response>
   [HttpDelete("{id:Guid}/secret")]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Livestreams.Credentials)]
   public async Task<IActionResult> RemoveSecret(Guid id)
   {
     if (!repository.Exists(id))
@@ -328,7 +346,7 @@ public class LivestreamController(
   /// <param name="cancellationToken">Cancels the request.</param>
   /// <returns>The inputs or an empty list, if no sound card or sound server is passed into the container.</returns>
   [HttpGet("devices")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Livestreams.Create, Permissions.Livestreams.Edit)]
   public async Task<IList<AudioDevice>> Devices([FromQuery] bool @virtual = false, CancellationToken cancellationToken = default) =>
     @virtual ? await audioDevices.ListVirtual(cancellationToken).ConfigureAwait(false) : audioDevices.List();
 
@@ -346,7 +364,7 @@ public class LivestreamController(
   [ProducesResponseType<LivestreamChannels>(StatusCodes.Status200OK)]
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
   [ProducesResponseType(StatusCodes.Status502BadGateway)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Livestreams.Create, Permissions.Livestreams.Edit)]
   public async Task<IActionResult> Channels(
     [FromBody] LivestreamChannelsRequest request,
     [FromQuery] string? filter,
@@ -380,7 +398,7 @@ public class LivestreamController(
   [HttpPost("test")]
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Livestreams.Create, Permissions.Livestreams.Edit)]
   public async Task<IActionResult> Test([FromBody] LivestreamChangeRequest request, CancellationToken cancellationToken)
   {
     if (request.RecordId.HasValue && !repository.Exists(request.RecordId.Value))

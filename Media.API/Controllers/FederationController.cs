@@ -1,3 +1,4 @@
+using Media.API.Authorization;
 using Asp.Versioning;
 using Media.API.Contracts;
 using Media.API.Extensions;
@@ -46,6 +47,7 @@ public class FederationController(
   /// <param name="take">Size of chunk to be loaded.</param>
   /// <returns><see cref="Peers"/></returns>
   [HttpGet("peers")]
+  [RequirePermission(Permissions.FederationPeers.View, Permissions.Records.Sync)]
   public ActionResult<Peers> ListPeers([FromQuery] string? filter, [FromQuery] int skip = List.Skip, [FromQuery] int take = List.Take)
   {
     return peerRepository.List(filter, skip, take);
@@ -59,6 +61,7 @@ public class FederationController(
   /// <response code="403">If the invitation code has an invalid format.</response>
   /// <response code="502">If the partner is not reachable or rejects the request, e.g. because the invitation is invalid.</response>
   [HttpPost("peers")]
+  [RequirePermission(Permissions.FederationPeers.Register)]
   public async Task<ActionResult<Peer>> RequestRegistration([FromBody] PeerRegistrationRequest request)
   {
     return await federationService.RequestRegistration(request.BaseUrl, request.InvitationCode).ConfigureAwait(false);
@@ -69,6 +72,7 @@ public class FederationController(
   /// </summary>
   /// <returns><see cref="Invitations"/></returns>
   [HttpGet("invitations")]
+  [RequirePermission(Permissions.FederationInvitations.View)]
   public ActionResult<Invitations> ListInvitations()
   {
     return invitationRepository.ListOpen(DateTime.UtcNow);
@@ -81,6 +85,7 @@ public class FederationController(
   /// <response code="400">If the validity is not between 1 hour and 90 days.</response>
   /// <response code="404">If the federation is disabled.</response>
   [HttpPost("invitations")]
+  [RequirePermission(Permissions.FederationInvitations.Create)]
   public async Task<ActionResult<Invitation>> CreateInvitation([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] InvitationRequest? request)
   {
     return await federationService.CreateInvitation(request?.ValidityHours ?? Invitation.DefaultValidityHours).ConfigureAwait(false);
@@ -91,6 +96,7 @@ public class FederationController(
   /// </summary>
   /// <param name="id">Id of the invitation.</param>
   [HttpDelete("invitations/{id:guid}")]
+  [RequirePermission(Permissions.FederationInvitations.Delete)]
   public async Task<IActionResult> DeleteInvitation(Guid id)
   {
     await invitationRepository.Delete(id).ConfigureAwait(false);
@@ -103,6 +109,7 @@ public class FederationController(
   /// <response code="404">If the partner does not exist.</response>
   /// <response code="409">If the partner does not wait for approval.</response>
   [HttpPost("peers/{id:guid}/approve")]
+  [RequirePermission(Permissions.FederationPeers.Approve)]
   public async Task<ActionResult<Peer>> Approve(Guid id)
   {
     return await federationService.Approve(id).ConfigureAwait(false);
@@ -114,6 +121,7 @@ public class FederationController(
   /// <response code="404">If the partner does not exist.</response>
   /// <response code="409">If the partner does not wait for approval.</response>
   [HttpPost("peers/{id:guid}/reject")]
+  [RequirePermission(Permissions.FederationPeers.Approve)]
   public async Task<IActionResult> Reject(Guid id)
   {
     await federationService.Reject(id).ConfigureAwait(false);
@@ -127,6 +135,7 @@ public class FederationController(
   /// <response code="502">If the partner cannot be informed and force is not set.</response>
   [HttpPost("peers/{id:guid}/unlink")]
   [ProducesResponseType(StatusCodes.Status502BadGateway)]
+  [RequirePermission(Permissions.FederationPeers.Unlink)]
   public async Task<IActionResult> Unlink(Guid id, [FromBody] PeerUnlinkRequest request)
   {
     await federationService.Unlink(id, request.DeleteRecords, request.Force).ConfigureAwait(false);
@@ -142,6 +151,7 @@ public class FederationController(
   /// <response code="502">If the partner is not reachable at the new address.</response>
   [HttpPost("peers/{id:guid}/address")]
   [ProducesResponseType(StatusCodes.Status502BadGateway)]
+  [RequirePermission(Permissions.FederationPeers.Address)]
   public async Task<ActionResult<Peer>> ChangeAddress(Guid id, [FromBody] PeerAddressRequest request)
   {
     var peer = peerRepository.Get(id) ?? throw new FederationException(FederationErrors.NotFound);
@@ -155,6 +165,7 @@ public class FederationController(
   /// <param name="peerId">Only rules which apply to this partner are returned if set, i.e. the rules for all partners and the rules restricted to the partner.</param>
   /// <returns><see cref="Rules"/></returns>
   [HttpGet("rules")]
+  [RequirePermission(Permissions.FederationRules.View)]
   public ActionResult<Rules> ListRules([FromQuery] SyncDirection? direction, [FromQuery] Guid? peerId)
   {
     return peerId.HasValue ? ruleRepository.ListFor(peerId.Value, direction) : ruleRepository.List(direction);
@@ -166,6 +177,7 @@ public class FederationController(
   /// <param name="request">The rule.</param>
   /// <response code="400">If a partner, artist, album or genre does not exist.</response>
   [HttpPost("rules")]
+  [RequirePermission(Permissions.FederationRules.Create)]
   public async Task<ActionResult<Rule>> CreateRule([FromBody] RuleRequest request)
   {
     return await ruleRepository.Create(ToRule(request)).ConfigureAwait(false);
@@ -179,6 +191,7 @@ public class FederationController(
   /// <response code="400">If a partner, artist, album or genre does not exist.</response>
   /// <response code="404">If the rule does not exist.</response>
   [HttpPost("rules/{ruleId:guid}")]
+  [RequirePermission(Permissions.FederationRules.Edit)]
   public async Task<IActionResult> UpdateRule(Guid ruleId, [FromBody] RuleRequest request)
   {
     if (ruleRepository.Get(ruleId) == null)
@@ -197,6 +210,7 @@ public class FederationController(
   /// </summary>
   /// <param name="ids">Ids of the rules.</param>
   [HttpPost("rules/deleteList")]
+  [RequirePermission(Permissions.FederationRules.Delete)]
   public async Task<IActionResult> DeleteRules([FromBody] IList<Guid> ids)
   {
     await ruleRepository.Delete(ids).ConfigureAwait(false);
@@ -221,6 +235,7 @@ public class FederationController(
   /// <param name="take">Size of chunk to be loaded.</param>
   /// <returns><see cref="AuditEntries"/></returns>
   [HttpGet("audit")]
+  [RequirePermission(Permissions.FederationAudit.View)]
   public ActionResult<AuditEntries> ListAudit([FromQuery] AuditFilter query, [FromQuery] int skip = List.Skip, [FromQuery] int take = List.Take)
   {
     var entries = auditRepository.List(query.Map(), skip, take);
@@ -233,6 +248,7 @@ public class FederationController(
   /// </summary>
   /// <returns>The instance names.</returns>
   [HttpGet("audit/instances")]
+  [RequirePermission(Permissions.FederationAudit.View)]
   public ActionResult<IList<string>> ListAuditInstances()
   {
     return Ok(auditRepository.ListInstances());
@@ -243,6 +259,7 @@ public class FederationController(
   /// </summary>
   /// <param name="ids">Ids of the entries.</param>
   [HttpPost("audit/deleteList")]
+  [RequirePermission(Permissions.FederationAudit.Delete)]
   public async Task<IActionResult> DeleteAudit([FromBody] IList<Guid> ids)
   {
     await auditRepository.Delete(ids).ConfigureAwait(false);
@@ -255,6 +272,7 @@ public class FederationController(
   /// <param name="query">Filter of the entries. The sort order is ignored.</param>
   /// <returns>The count of removed entries.</returns>
   [HttpDelete("audit")]
+  [RequirePermission(Permissions.FederationAudit.Delete)]
   public async Task<ActionResult<int>> ClearAudit([FromQuery] AuditFilter query)
   {
     return Ok(await auditRepository.Delete(query.Map()).ConfigureAwait(false));

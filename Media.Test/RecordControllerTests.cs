@@ -25,7 +25,7 @@ public class RecordControllerTests
 {
   private readonly Guid group = Guid.NewGuid();
   private readonly Mock<IRecordRepository> repository = new();
-  private readonly Mock<IAuthorizationClient> authClient = new();
+  private readonly Mock<IAuthorizationClient> authClient = new Mock<IAuthorizationClient>().GrantAll();
   private readonly Mock<ISemanticSearch> semanticSearch = new();
   private readonly Mock<ITranscriptRepository> transcripts = new();
   private readonly Mock<IAiRepository> ai = new();
@@ -48,7 +48,7 @@ public class RecordControllerTests
 
   private RecordController Create(string? role = null)
   {
-    var claims = new List<Claim> { new("sub", "client") };
+    var claims = new List<Claim> { new("sub", role == "Admin" ? TestEnvironment.AdminSubject : "client") };
     if (role != null)
     {
       claims.Add(new Claim(Claims.Role, role));
@@ -74,7 +74,7 @@ public class RecordControllerTests
 
   private async Task<IEnumerable<Record>> Load(RecordController controller, string endpoint) => endpoint switch
   {
-    "list" => (await controller.List(new API.Contracts.TagFilter(), null)).Items,
+    "list" => (await controller.List(new API.Contracts.TagFilter(), null)).Value!.Items,
     "get" => [(await controller.Get(Guid.NewGuid())).Value!],
     _ => (await controller.Check(["checksum"])).Value!,
   };

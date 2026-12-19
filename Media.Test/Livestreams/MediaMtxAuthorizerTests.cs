@@ -31,7 +31,7 @@ public class MediaMtxAuthorizerTests
   private readonly string pushPassword = LivestreamPushSecret.Generate();
   private readonly Mock<ILivestreamRepository> repository = new();
   private readonly Mock<IAccessTokenValidator> tokens = new();
-  private readonly Mock<IAuthorizationClient> authClient = new();
+  private readonly Mock<IAuthorizationClient> authClient = new Mock<IAuthorizationClient>().GrantAll();
   private readonly Mock<ILivestreamDemand> demand = new();
   private readonly MediaMtxCredentials credentials = new();
   private readonly LivestreamSessions sessions = new(new MediaMtxOptions());
@@ -47,7 +47,7 @@ public class MediaMtxAuthorizerTests
     repository.Setup(r => r.IsInGroup(id, It.Is<IList<Guid>>(g => g.Contains(group)))).Returns(true);
     tokens.Setup(t => t.Validate("client-token", It.IsAny<CancellationToken>())).ReturnsAsync(User("client", Roles.Client));
     tokens.Setup(t => t.Validate("other-token", It.IsAny<CancellationToken>())).ReturnsAsync(User("other", Roles.Client));
-    tokens.Setup(t => t.Validate("admin-token", It.IsAny<CancellationToken>())).ReturnsAsync(User("admin", Roles.Admin));
+    tokens.Setup(t => t.Validate("admin-token", It.IsAny<CancellationToken>())).ReturnsAsync(User(TestEnvironment.AdminSubject, Roles.Admin));
     authClient.Setup(a => a.GetGroups("client", It.IsAny<bool>())).ReturnsAsync([group]);
     authClient.Setup(a => a.GetGroups("other", It.IsAny<bool>())).ReturnsAsync([Guid.NewGuid()]);
   }

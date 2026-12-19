@@ -1,3 +1,4 @@
+using Media.API.Authorization;
 using Asp.Versioning;
 using Media.API.Contracts;
 using Media.API.Extensions;
@@ -42,6 +43,11 @@ public class ShareController(
   [HttpPost("check")]
   public async Task<ActionResult<ShareCheckResponse>> Check([FromBody] ShareRequest request)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Share.Create))
+    {
+      return Forbid();
+    }
+
     var requested = Requested(request);
     if (requested == null)
     {
@@ -63,7 +69,9 @@ public class ShareController(
   [HttpGet("capability")]
   public async Task<bool> Capability()
   {
-    return HttpContext.IsAdmin() || ruleRepository.HasRules(await HttpContext.ClientGroups(authClient));
+    return HttpContext.IsAdmin()
+      ? await HttpContext.HasPermission(authClient, Permissions.Share.Create)
+      : ruleRepository.HasRules(await HttpContext.ClientGroups(authClient));
   }
 
   /// <summary>
@@ -80,7 +88,7 @@ public class ShareController(
   /// </summary>
   /// <param name="settings">The settings.</param>
   [HttpPost("settings")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Settings.Share)]
   public IActionResult SaveSettings([FromBody] ShareSettingsRequest settings)
   {
     settingRepository.SaveShareSettings(new ShareSettings
@@ -103,6 +111,11 @@ public class ShareController(
   [HttpPost]
   public async Task<ActionResult<ShareResponse>> Create([FromBody] ShareRequest request)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Share.Create))
+    {
+      return Forbid();
+    }
+
     var requested = Requested(request);
     if (requested == null)
     {
@@ -139,9 +152,14 @@ public class ShareController(
   /// Returns the active links of the requester.
   /// </summary>
   [HttpGet("links")]
-  public IList<ShareLinkInfo> GetLinks()
+  public async Task<ActionResult<IList<ShareLinkInfo>>> GetLinks()
   {
-    return linkRepository.GetActive(Subject(), DateTime.UtcNow);
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Share.Create))
+    {
+      return Forbid();
+    }
+
+    return Ok(linkRepository.GetActive(Subject(), DateTime.UtcNow));
   }
 
   /// <summary>
@@ -152,6 +170,11 @@ public class ShareController(
   [HttpDelete("{id:guid}")]
   public async Task<IActionResult> DeleteLink(Guid id)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Share.Create))
+    {
+      return Forbid();
+    }
+
     return await linkRepository.Delete(id, Subject()).ConfigureAwait(false) ? Ok() : NotFound();
   }
 

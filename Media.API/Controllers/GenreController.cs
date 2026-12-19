@@ -1,3 +1,4 @@
+using Media.API.Authorization;
 using Asp.Versioning;
 using Media.API.Extensions;
 using Media.API.Services;
@@ -60,7 +61,7 @@ public class GenreController(IGenreRepository genresRepository, IAuthorizationCl
   /// Returns available bitrates.
   /// </summary>
   [HttpPost("bitrates")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Settings.Compression)]
   public async Task<IActionResult> Bitrates([FromBody] List<GenreBitrate> bitrates)
   {
     await genresRepository.UpdateBitrates(bitrates);
@@ -72,7 +73,7 @@ public class GenreController(IGenreRepository genresRepository, IAuthorizationCl
   /// </summary>
   [HttpDelete("bitrate/{genreId:Guid}")]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Settings.Compression)]
   public IActionResult Bitrate(Guid genreId)
   {
     if (!genresRepository.Exists(genreId))

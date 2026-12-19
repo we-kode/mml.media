@@ -1,3 +1,4 @@
+using Media.API.Authorization;
 using Asp.Versioning;
 using Media.API.Contracts;
 using Media.API.Extensions;
@@ -81,7 +82,7 @@ public class StatisticsController(
   /// <param name="yearly">Whether the whole years of the period are evaluated.</param>
   /// <response code="400">If the period is invalid or too long.</response>
   [HttpGet("summary")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Statistics.View)]
   public ActionResult<StatisticsSummary> Summary([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] bool yearly = false) =>
     Evaluate(from, to, yearly, repository.Summary);
 
@@ -96,7 +97,7 @@ public class StatisticsController(
   /// <param name="yearly">Whether the whole years of the period are evaluated.</param>
   /// <response code="400">If the period is invalid or too long.</response>
   [HttpGet("top")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Statistics.View)]
   public ActionResult<IList<StatisticsTopItem>> Top(
     [FromQuery] DateOnly from,
     [FromQuery] DateOnly to,
@@ -116,7 +117,7 @@ public class StatisticsController(
   /// <param name="yearly">Whether the whole years of the period are evaluated.</param>
   /// <response code="400">If the period is invalid or too long.</response>
   [HttpGet("trends")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Statistics.View)]
   public ActionResult<StatisticsTrends> Trends(
     [FromQuery] DateOnly from,
     [FromQuery] DateOnly to,
@@ -134,7 +135,7 @@ public class StatisticsController(
   /// <param name="yearly">Whether the whole years of the period are evaluated.</param>
   /// <response code="400">If the period is invalid or too long.</response>
   [HttpGet("discovered")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Statistics.View)]
   public ActionResult<IList<StatisticsTopItem>> Discovered(
     [FromQuery] DateOnly from,
     [FromQuery] DateOnly to,
@@ -151,7 +152,7 @@ public class StatisticsController(
   /// <param name="yearly">Whether the whole years of the period are evaluated.</param>
   /// <response code="400">If the period is invalid or too long.</response>
   [HttpGet("genres")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Statistics.View)]
   public ActionResult<StatisticsGenreTrend> Genres(
     [FromQuery] DateOnly from,
     [FromQuery] DateOnly to,
@@ -169,7 +170,7 @@ public class StatisticsController(
   /// <param name="yearly">Whether the whole years of the period are evaluated.</param>
   /// <response code="400">If the period is invalid or too long.</response>
   [HttpGet("heatmap")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Statistics.View)]
   public ActionResult<IList<StatisticsHeatmapCell>> Heatmap(
     [FromQuery] DateOnly from,
     [FromQuery] DateOnly to,
@@ -186,7 +187,7 @@ public class StatisticsController(
   /// <param name="yearly">Whether the whole years of the period are evaluated.</param>
   /// <response code="400">If the period is invalid or too long.</response>
   [HttpGet("timeline")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Statistics.View)]
   public ActionResult<IList<StatisticsTimelinePoint>> Timeline([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] bool yearly = false) =>
     Evaluate(from, to, yearly, repository.Timeline);
 
@@ -198,7 +199,7 @@ public class StatisticsController(
   /// <param name="yearly">Whether the whole years of the period are evaluated.</param>
   /// <response code="400">If the period is invalid or too long.</response>
   [HttpGet("livestreams")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Statistics.View)]
   public ActionResult<IList<StatisticsLivestreamUsage>> Livestreams([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] bool yearly = false) =>
     Evaluate(from, to, yearly, repository.Livestreams);
 
@@ -212,7 +213,7 @@ public class StatisticsController(
   /// <param name="take">Size of the chunk.</param>
   /// <response code="400">If the period is invalid or too long.</response>
   [HttpGet("unplayed")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Statistics.View)]
   public ActionResult<Records> Unplayed(
     [FromQuery] DateOnly from,
     [FromQuery] DateOnly to,

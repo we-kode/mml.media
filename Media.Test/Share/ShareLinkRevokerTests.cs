@@ -15,7 +15,7 @@ public class ShareLinkRevokerTests
   private readonly Mock<IShareLinkRepository> links = new();
   private readonly Mock<IShareRuleRepository> rules = new();
   private readonly Mock<IRecordRepository> records = new();
-  private readonly Mock<IAuthorizationClient> auth = new();
+  private readonly Mock<IAuthorizationClient> auth = new Mock<IAuthorizationClient>().GrantAll();
   private readonly List<Guid> groups = [Guid.NewGuid()];
   private readonly Guid allowed = Guid.NewGuid();
   private readonly Guid forbidden = Guid.NewGuid();

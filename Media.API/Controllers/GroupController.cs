@@ -1,3 +1,4 @@
+using Media.API.Authorization;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Constants;
 using Media.Application.Models;
