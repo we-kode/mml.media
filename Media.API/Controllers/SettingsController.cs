@@ -1,5 +1,11 @@
-﻿using Asp.Versioning;
+﻿using Media.API.Authorization;
+using Asp.Versioning;
 using Media.API.Contracts;
+using Media.API.Extensions;
+using Media.API.Services;
+using Media.Application.Constants;
+using Media.Application.Models.Federation;
+using System.Threading.Tasks;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Models;
 using Media.Application.Models.Ai;
@@ -19,7 +25,7 @@ namespace Media.API.Controllers;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Application.Constants.Roles.Admin)]
-public class SettingsController(ISettingRepository settingsRepository, IConfiguration configuration) : ControllerBase
+public class SettingsController(ISettingRepository settingsRepository, IConfiguration configuration, IAuthorizationClient authClient) : ControllerBase
 {
   private static readonly Dictionary<string, string> defaultStoragePaths = new() { { "Records", "/records" }, { "Data", "/" } };
 
@@ -37,6 +43,7 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
   /// Storages whose path is not available are left out.
   /// </summary>
   [HttpGet("storage")]
+  [RequirePermission(Permissions.Settings.Storage)]
   public StorageResponse GetStorage()
   {
     var paths = configuration.GetSection("Storage:Paths").Get<Dictionary<string, string>>();
@@ -69,9 +76,15 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
   /// <param name="key">Key of setting to save.</param>
   /// <param name="value">value to save.</param>
   /// <response code="400">If an invalid storage warning threshold or statistics setting or an AI setting is passed. AI settings are only stored by the AI settings endpoint.</response>
+  /// <response code="403">If the admin may not change the setting.</response>
   [HttpPost("{key}")]
-  public IActionResult Post([FromRoute] string key, [FromBody] ValueRequest value)
+  public async Task<IActionResult> Post([FromRoute] string key, [FromBody] ValueRequest value)
   {
+    if (!await HttpContext.HasPermission(authClient, RequiredPermission(key)))
+    {
+      return Forbid();
+    }
+
     if ((key == StorageWarning.SettingKey && !StorageWarning.IsValid(value.Value)) || !StatisticsSettings.IsValid(key, value.Value) || AiSettings.IsAiKey(key))
     {
       return BadRequest();
@@ -86,6 +99,7 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
   /// </summary>
   /// <param name="settings">Settings map.</param>
   [HttpPost]
+  [RequirePermission(Permissions.Settings.Compression)]
   public IActionResult Post([FromBody] SettingsRequest settings)
   {
     settingsRepository.Save(new Settings
@@ -94,6 +108,15 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
     });
     return Ok();
   }
+
+  private static string RequiredPermission(string key) => key switch
+  {
+    "UploadValidation" => Permissions.Settings.UploadValidation,
+    AuditRetention.SettingKey => Permissions.Settings.Federation,
+    StorageWarning.SettingKey => Permissions.Settings.Storage,
+    StatisticsSettings.EnabledKey or StatisticsSettings.RetentionDaysKey or StatisticsSettings.YearsKey or StatisticsSettings.RolledUpYearKey => Permissions.Settings.Statistics,
+    _ => Permissions.FullAccess,
+  };
 
   private static StorageUsage? ReadUsage(string name, string path)
   {

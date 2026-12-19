@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Media.API.Authorization;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -21,4 +22,11 @@ public interface IAuthorizationClient
   /// <param name="clientId">The id of the client.</param>
   /// <returns>True, if the client exists, false if it is unknown or null, if the identity service answered with an error.</returns>
   public Task<bool?> Exists(string clientId);
+
+  /// <summary>
+  /// Loads the current permissions of an admin. They are cached until the identity service reports a change, at most one minute.
+  /// </summary>
+  /// <param name="userId">Id of the admin.</param>
+  /// <returns>The permissions or null, if the identity service answered with an error.</returns>
+  public Task<AdminPermissions?> GetAdminPermissions(long userId);
 }

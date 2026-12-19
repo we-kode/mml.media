@@ -1,5 +1,7 @@
+using Media.API.Authorization;
 using Asp.Versioning;
 using Media.API.Contracts;
+using Media.API.Extensions;
 using Media.API.Services;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories;
@@ -34,7 +36,8 @@ namespace Media.API.Controllers;
 public class AiController(
   AiSettingsService settingsService,
   IAiRepository aiRepository,
-  AiActivity activity) : ControllerBase
+  AiActivity activity,
+  IAuthorizationClient authClient) : ControllerBase
 {
   /// <summary>
   /// Returns which AI features are available. Clients use it to show transcripts and the semantic search.
@@ -55,7 +58,7 @@ public class AiController(
   /// </summary>
   /// <response code="400">If an endpoint is no http(s) URL, the language code or the effort level is invalid.</response>
   [HttpPost("settings")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Settings.Ai)]
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
   public async Task<IActionResult> SaveSettings([FromBody] AiSettingsRequest request)
   {
@@ -77,7 +80,7 @@ public class AiController(
   /// <response code="400">If an endpoint is no http(s) URL, the language code or the effort level is invalid.</response>
   /// <response code="404">If the API is unknown.</response>
   [HttpPost("test/{api}")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Settings.Ai)]
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   public async Task<ActionResult<AiTestResponse>> Test(
@@ -97,7 +100,7 @@ public class AiController(
   /// Returns the built-in and the admin defined prompt templates.
   /// </summary>
   [HttpGet("templates")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.AiTemplates.View, Permissions.AiGenres.View)]
   public IList<AiPromptTemplate> Templates() => aiRepository.Templates();
 
   /// <summary>
@@ -105,10 +108,15 @@ public class AiController(
   /// </summary>
   /// <response code="404">If the template does not exist or is built-in.</response>
   [HttpPost("templates")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.AiTemplates.Create, Permissions.AiTemplates.Edit)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  public ActionResult<AiPromptTemplate> SaveTemplate([FromBody] AiPromptTemplateRequest request)
+  public async Task<ActionResult<AiPromptTemplate>> SaveTemplate([FromBody] AiPromptTemplateRequest request)
   {
+    if (!await HttpContext.HasPermission(authClient, request.TemplateId.HasValue ? Permissions.AiTemplates.Edit : Permissions.AiTemplates.Create))
+    {
+      return Forbid();
+    }
+
     var template = aiRepository.SaveTemplate(new AiPromptTemplate
     {
       TemplateId = request.TemplateId ?? Guid.Empty,
@@ -124,7 +132,7 @@ public class AiController(
   /// </summary>
   /// <response code="404">If the template does not exist or is built-in.</response>
   [HttpDelete("templates/{templateId:Guid}")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.AiTemplates.Delete)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   public IActionResult DeleteTemplate([FromRoute] Guid templateId) => aiRepository.DeleteTemplate(templateId) ? Ok() : NotFound();
 
@@ -132,7 +140,7 @@ public class AiController(
   /// Returns the settings of all genres. The first entry is the setting of the records without genre.
   /// </summary>
   [HttpGet("genres")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.AiGenres.View, Permissions.AiGenres.Edit)]
   public IList<AiGenreSetting> Genres() => aiRepository.GenreSettings();
 
   /// <summary>
@@ -140,7 +148,7 @@ public class AiController(
   /// </summary>
   /// <response code="404">If the genre or the template does not exist.</response>
   [HttpPost("genres")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.AiGenres.Edit)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   public IActionResult SaveGenre([FromBody] AiGenreSettingRequest request)
   {
@@ -159,7 +167,7 @@ public class AiController(
   /// </summary>
   /// <param name="request">Filter and page of the jobs.</param>
   [HttpPost("jobs")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.AiJobs.View)]
   public AiJobs Jobs([FromBody] AiJobsRequest request)
   {
     var jobs = aiRepository.Jobs(request.FailedOnly, request.Filter, Math.Max(request.Skip, 0), Math.Clamp(request.Take, 1, List.Take));
@@ -184,7 +192,7 @@ public class AiController(
   /// </summary>
   /// <response code="404">If the record has no job.</response>
   [HttpDelete("jobs/{recordId:Guid}")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.AiJobs.Cancel)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   public IActionResult Cancel([FromRoute] Guid recordId)
   {
@@ -198,7 +206,7 @@ public class AiController(
   /// </summary>
   /// <response code="404">If the record has no job.</response>
   [HttpPost("jobs/{recordId:Guid}/retry")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.AiJobs.Start)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   public IActionResult Retry([FromRoute] Guid recordId) => aiRepository.Retry(recordId) ? Ok() : NotFound();
 
@@ -207,7 +215,7 @@ public class AiController(
   /// </summary>
   /// <returns>The number of created jobs.</returns>
   [HttpPost("backfill")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.AiJobs.Reprocess)]
   public int Backfill() => aiRepository.EnqueueMissing();
 
   /// <summary>
@@ -215,7 +223,7 @@ public class AiController(
   /// Transcripts edited by an admin are only replaced if forced.
   /// </summary>
   [HttpPost("reprocess")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.AiJobs.Reprocess)]
   public IActionResult Reprocess([FromBody] AiReprocessRequest request)
   {
     aiRepository.Enqueue(request.RecordIds, AiJobStep.Transcribe, request.Force);

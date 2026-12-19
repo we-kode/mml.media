@@ -1,4 +1,5 @@
-﻿using Asp.Versioning;
+﻿using Media.API.Authorization;
+using Asp.Versioning;
 using Media.API.Contracts;
 using Media.API.Extensions;
 using Media.API.Services;
@@ -51,8 +52,13 @@ public class RecordController(
   /// <param name="take">Size of chunk to be loaded</param>
   /// <returns><see cref="Records"/></returns>
   [HttpPost("list")]
-  public async Task<Records> List([FromBody] Contracts.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
+  public async Task<ActionResult<Records>> List([FromBody] Contracts.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
+    {
+      return Forbid();
+    }
+
     var isAdmin = HttpContext.IsAdmin();
     var clientGroups = await HttpContext.ClientGroups(authClient);
     var records = recordRepository.List(filter, await WithSemanticMatches(tagFilter.Map(), filter), !isAdmin, clientGroups, skip, take);
@@ -68,8 +74,13 @@ public class RecordController(
   /// <param name="take">Size of chunk to be loaded</param>
   /// <returns><see cref="RecordFolders"/></returns>
   [HttpPost("listFolder")]
-  public async Task<RecordFolders> ListFolder([FromBody] Contracts.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
+  public async Task<ActionResult<RecordFolders>> ListFolder([FromBody] Contracts.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
+    {
+      return Forbid();
+    }
+
     var isAdmin = HttpContext.IsAdmin();
     var clientGroups = await HttpContext.ClientGroups(authClient);
     return recordRepository.ListFolder(filter, await WithSemanticMatches(tagFilter.Map(), filter), !isAdmin, clientGroups, skip, take);
@@ -92,6 +103,11 @@ public class RecordController(
   [ProducesResponseType(StatusCodes.Status403Forbidden)]
   public async Task<ActionResult<Transcript>> GetTranscript(Guid id)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Transcripts.View))
+    {
+      return Forbid();
+    }
+
     if (!recordRepository.Exists(id))
     {
       return NotFound();
@@ -114,7 +130,7 @@ public class RecordController(
   /// <response code="404">If the record does not exist.</response>
   [HttpPut("{id:Guid}/transcript")]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Transcripts.Edit)]
   public IActionResult SaveTranscript(Guid id, [FromBody] TranscriptRequest request)
   {
     if (!recordRepository.Exists(id))
@@ -145,6 +161,11 @@ public class RecordController(
   [ProducesResponseType(StatusCodes.Status403Forbidden)]
   public async Task<ActionResult<Records>> Similar(Guid id, [FromQuery] int take = 20)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
+    {
+      return Forbid();
+    }
+
     if (!recordRepository.Exists(id))
     {
       return NotFound();
@@ -168,7 +189,7 @@ public class RecordController(
   /// </summary>
   /// <param name="ids">ids of the records to be removed.</param>
   [HttpPost("deleteList")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Records.Delete)]
   public async Task<IActionResult> DeleteList([FromBody] IList<Guid> ids)
   {
     foreach (var id in ids)
@@ -184,7 +205,7 @@ public class RecordController(
   /// </summary>
   /// <param name="data"><see cref="RecordFolder"/> to be deleted.</param>
   [HttpPost("deleteFolders")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Records.Delete)]
   public async Task<IActionResult> DeleteFolders([FromBody] IList<Contracts.RecordFolder> data)
   {
     await recordsService.DeleteFolders(data.Select(f => f.Map())).ConfigureAwait(false);
@@ -196,7 +217,7 @@ public class RecordController(
   /// </summary>
   /// <param name="request">Records to be assigned.</param>
   [HttpPost("assign")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Records.AssignGroups)]
   public IActionResult Assign([FromBody] AssignmentRequest request)
   {
     recordRepository.Assign(request.Items, request.InitGroups, request.Groups);
@@ -208,7 +229,7 @@ public class RecordController(
   /// </summary>
   /// <param name="request">Folders to be assigned.</param>
   [HttpPost("assignFolder")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Records.AssignGroups)]
   public IActionResult AssignFolder([FromBody] AssignFolderRequest request)
   {
     recordRepository.AssignFolder(request.Items.Select(f => f.Map()), request.InitGroups, request.Groups);
@@ -220,7 +241,7 @@ public class RecordController(
   /// </summary>
   /// <param name="ids">ids of the items to load groups from.</param>
   [HttpPost("assignedGroups")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Records.AssignGroups, Permissions.Records.View)]
   public Groups AssignedGroups([FromBody] List<Guid> items)
   {
     return recordRepository.GetAssignedGroups(items);
@@ -231,7 +252,7 @@ public class RecordController(
   /// </summary>
   /// <param name="ids">ids of the items to load groups from.</param>
   [HttpPost("assignedFolderGroups")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Records.AssignGroups, Permissions.Records.View)]
   public Groups AssignedFolderGroups([FromBody] List<Contracts.RecordFolder> items)
   {
     return recordRepository.GetAssignedFolderGroups(items.Select(f => f.Map()));
@@ -242,7 +263,7 @@ public class RecordController(
   /// </summary>
   /// <param name="request">Records to be locked or unlocked.</param>
   [HttpPost("lock")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Records.Lock)]
   public IActionResult Lock([FromBody] ItemsRequest request)
   {
     recordRepository.Lock(request.Items);
@@ -254,7 +275,7 @@ public class RecordController(
   /// </summary>
   /// <param name="request">Folders to be locked or unlocked.</param>
   [HttpPost("lockFolder")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Records.Lock)]
   public IActionResult LockFolder([FromBody] FolderItemsRequest request)
   {
     recordRepository.LockFolder(request.Items.Select(f => f.Map()));
@@ -273,6 +294,11 @@ public class RecordController(
   [ProducesResponseType(StatusCodes.Status403Forbidden)]
   public async Task<ActionResult<Record>> Get(Guid id)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
+    {
+      return Forbid();
+    }
+
     if (!recordRepository.Exists(id))
     {
       return NotFound();
@@ -297,12 +323,27 @@ public class RecordController(
   [HttpPost()]
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Records.Edit, Permissions.Records.AssignGroups, Permissions.Records.Lock)]
   public async Task<IActionResult> Post([FromBody] RecordChangeRequest request)
   {
     if (!recordRepository.Exists(request.RecordId))
     {
       return NotFound();
+    }
+
+    var existing = recordRepository.GetRecord(request.RecordId);
+    var changesMetadata = request.Cover?.Length > 0 || request.RemoveCover
+      || existing.Title != request.Title
+      || (existing.Artist ?? string.Empty) != (request.Artist ?? string.Empty)
+      || (existing.Genre ?? string.Empty) != (request.Genre ?? string.Empty)
+      || (existing.Album ?? string.Empty) != (request.Album ?? string.Empty)
+      || (existing.Language ?? string.Empty) != (request.Language ?? string.Empty);
+    var changesGroups = !existing.Groups.Select(g => g.Id).ToHashSet().SetEquals(request.Groups.Select(g => g.Id));
+    if ((changesMetadata && !await HttpContext.HasPermission(authClient, Permissions.Records.Edit))
+      || (changesGroups && !await HttpContext.HasPermission(authClient, Permissions.Records.AssignGroups))
+      || (existing.Locked != request.Locked && !await HttpContext.HasPermission(authClient, Permissions.Records.Lock)))
+    {
+      return Forbid();
     }
 
     var cover = request.Cover ?? [];
@@ -322,6 +363,11 @@ public class RecordController(
   [HttpPost("check")]
   public async Task<ActionResult<List<Record>>> Check([FromBody] List<string> checksums)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.Upload))
+    {
+      return Forbid();
+    }
+
     var clientGroups = await HttpContext.ClientGroups(authClient);
     var records = recordRepository.GetRecords(checksums, clientGroups);
     HideGroups(records);
@@ -376,7 +422,7 @@ public class RecordController(
   /// Returns available bitrates.
   /// </summary>
   [HttpPost("bitrates")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Settings.Compression)]
   [MapToApiVersion(1.0)]
   [Obsolete("Use /media/genre/bitrates endpoint")]
   public IActionResult Bitrates([FromBody] List<GenreBitrate> bitrates)
@@ -390,7 +436,7 @@ public class RecordController(
   /// </summary>
   [HttpDelete("bitrate/{genreId:Guid}")]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Settings.Compression)]
   [MapToApiVersion(1.0)]
   [Obsolete("Use /media/genre/bitrate/{id} endpoint")]
   public IActionResult Bitrate(Guid genreId)

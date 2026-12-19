@@ -1,5 +1,7 @@
+using Media.API.Authorization;
 using Asp.Versioning;
 using Media.API.Contracts;
+using Media.API.Extensions;
 using Media.API.Services;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories;
@@ -18,7 +20,7 @@ namespace Media.API.Controllers;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
-public class ShareRuleController(IShareRuleRepository repository, IShareLinkRevocationQueue revocation) : ControllerBase
+public class ShareRuleController(IShareRuleRepository repository, IShareLinkRevocationQueue revocation, IAuthorizationClient authClient) : ControllerBase
 {
   /// <summary>
   /// Loads a list of the rules, which allow the clients of groups to share records.
@@ -27,6 +29,7 @@ public class ShareRuleController(IShareRuleRepository repository, IShareLinkRevo
   /// <param name="skip">Offset of the list.</param>
   /// <param name="take">Size of chunk to be loaded.</param>
   [HttpGet]
+  [RequirePermission(Permissions.ShareRules.View)]
   public ShareRules List([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
   {
     return repository.List(filter, skip, take);
@@ -38,6 +41,7 @@ public class ShareRuleController(IShareRuleRepository repository, IShareLinkRevo
   /// <param name="id">Id of the rule.</param>
   /// <response code="404">If the rule does not exist.</response>
   [HttpGet("{id:guid}")]
+  [RequirePermission(Permissions.ShareRules.View, Permissions.ShareRules.Edit)]
   public ActionResult<ShareRule> Get(Guid id)
   {
     var rule = repository.Load(id);
@@ -53,11 +57,17 @@ public class ShareRuleController(IShareRuleRepository repository, IShareLinkRevo
   /// <response code="400">If the rule matches neither all records nor has a criterion.</response>
   /// <response code="404">If the rule to be changed does not exist.</response>
   [HttpPost]
+  [RequirePermission(Permissions.ShareRules.Create, Permissions.ShareRules.Edit)]
   public async Task<IActionResult> Save([FromBody] ShareRuleRequest request)
   {
     if (!request.AllRecords && request.Genres.Count + request.Albums.Count + request.Artists.Count == 0)
     {
       return BadRequest();
+    }
+
+    if (!await HttpContext.HasPermission(authClient, request.Id.HasValue ? Permissions.ShareRules.Edit : Permissions.ShareRules.Create))
+    {
+      return Forbid();
     }
 
     var saved = await repository.Save(request.Id, request.Groups, request.AllRecords, request.Genres, request.Albums, request.Artists).ConfigureAwait(false);
@@ -75,6 +85,7 @@ public class ShareRuleController(IShareRuleRepository repository, IShareLinkRevo
   /// </summary>
   /// <param name="ids">Ids of the rules to be deleted.</param>
   [HttpPost("deleteList")]
+  [RequirePermission(Permissions.ShareRules.Delete)]
   public async Task<IActionResult> DeleteList([FromBody] IList<Guid> ids)
   {
     await repository.Delete(ids).ConfigureAwait(false);

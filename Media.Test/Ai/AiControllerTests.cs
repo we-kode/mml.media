@@ -1,4 +1,6 @@
 using Media.API.Contracts;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Media.API.Controllers;
 using Media.API.Services;
 using Media.Application.Contracts.Repositories;
@@ -34,7 +36,10 @@ public class AiControllerTests
     service = new AiSettingsService(settings.Object, vectors.Object, new EphemeralDataProtectionProvider(), client.Object, scheduler.Object, activity);
   }
 
-  private AiController Create() => new(service, ai.Object, activity);
+  private AiController Create() => new(service, ai.Object, activity, new Mock<IAuthorizationClient>().GrantAll().Object)
+  {
+    ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", TestEnvironment.AdminSubject), new Claim("role", "Admin")], "test")) } },
+  };
 
   private static AiSettingsRequest Request(string? chatKey = null, string embeddingModel = "embed") => new()
   {

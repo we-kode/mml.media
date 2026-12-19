@@ -1,3 +1,4 @@
+using Media.API.Authorization;
 using Media.API.Extensions;
 using Media.API.Services;
 using Media.Application.Constants;
@@ -38,6 +39,12 @@ public class LivestreamHub(LivestreamSessions sessions, IAuthorizationClient aut
     }
 
     var admin = context.IsAdmin();
+    if (admin && !await MayWatch(clientId).ConfigureAwait(false))
+    {
+      Context.Abort();
+      return;
+    }
+
     sessions.Connect(Context.ConnectionId, clientId, admin, admin ? [] : await authClient.GetGroups(clientId).ConfigureAwait(false) ?? [], DateTimeOffset.UtcNow, Context.Abort);
     await base.OnConnectedAsync().ConfigureAwait(false);
   }
@@ -93,6 +100,10 @@ public class LivestreamHub(LivestreamSessions sessions, IAuthorizationClient aut
     }
   }
 
+  // checks the current permissions, since the connection outlives changes of them.
+  private async Task<bool> MayWatch(string? userId)
+    => long.TryParse(userId, out var id) && (await authClient.GetAdminPermissions(id).ConfigureAwait(false))?.HasAny(Permissions.Livestreams.View) == true;
+
   private async Task<bool> MayRead(Guid id)
   {
     if (!repository.Exists(id) || Context.GetHttpContext() is not { } context)
@@ -102,7 +113,7 @@ public class LivestreamHub(LivestreamSessions sessions, IAuthorizationClient aut
 
     if (context.IsAdmin())
     {
-      return true;
+      return await MayWatch(Context.User?.GetClaim(OpenIddictConstants.Claims.Subject)).ConfigureAwait(false);
     }
 
     return repository.Load(id).Enabled && repository.IsInGroup(id, await context.ClientGroups(authClient).ConfigureAwait(false));

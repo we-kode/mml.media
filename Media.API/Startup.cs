@@ -186,6 +186,7 @@ public class Startup(IConfiguration configuration)
         await bus.Subscribe<GroupDeleted>();
         await bus.Subscribe<GroupUpdated>();
         await bus.Subscribe<ClientStateUpdated>();
+        await bus.Subscribe<AdminPermissionsChanged>();
       }, InfrastructureTimeout)
     );
 
@@ -252,6 +253,7 @@ public class Startup(IConfiguration configuration)
     services.AddAuthentication(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
       .AddScheme<AuthenticationSchemeOptions, FederationPeerAuthenticationHandler>(FederationPeerAuthenticationHandler.SchemeName, null);
 
+    services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, Media.API.Authorization.PermissionHandler>();
     services.AddAuthorizationBuilder()
       .AddPolicy(Roles.Admin, policy =>
       {

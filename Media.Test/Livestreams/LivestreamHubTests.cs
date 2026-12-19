@@ -28,7 +28,7 @@ public class LivestreamHubTests
   private readonly Guid group = Guid.NewGuid();
   private readonly LivestreamSessions sessions = new(new MediaMtxOptions());
   private readonly Mock<ILivestreamRepository> repository = new();
-  private readonly Mock<IAuthorizationClient> authClient = new();
+  private readonly Mock<IAuthorizationClient> authClient = new Mock<IAuthorizationClient>().GrantAll();
   private readonly LivestreamLevelReader levels = new(new MediaMtxCredentials(), new MediaMtxOptions(), NullLogger<LivestreamLevelReader>.Instance,
     (_, _, _, token) => Task.Delay(Timeout.Infinite, token).ContinueWith(_ => new FfmpegExit(null, false, []), TaskScheduler.Default));
   private readonly LivestreamSettings settings;
@@ -64,10 +64,10 @@ public class LivestreamHubTests
   [Fact]
   public async Task SubscribeLevels_OnlyAdminsAndClientsOfTheGroupsOfAStartedLivestream()
   {
-    await Hub("admin", Roles.Admin).SubscribeLevels(id);
+    await Hub(TestEnvironment.AdminSubject, Roles.Admin).SubscribeLevels(id);
     await Hub("member", Roles.Client).SubscribeLevels(id);
     await Assert.ThrowsAsync<HubException>(() => Hub("stranger", Roles.Client).SubscribeLevels(id));
-    await Assert.ThrowsAsync<HubException>(() => Hub("admin", Roles.Admin).SubscribeLevels(Guid.NewGuid()));
+    await Assert.ThrowsAsync<HubException>(() => Hub(TestEnvironment.AdminSubject, Roles.Admin).SubscribeLevels(Guid.NewGuid()));
 
     settings.Enabled = false;
     await Assert.ThrowsAsync<HubException>(() => Hub("member", Roles.Client).SubscribeLevels(id));

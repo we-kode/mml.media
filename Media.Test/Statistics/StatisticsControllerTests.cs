@@ -23,7 +23,7 @@ public class StatisticsControllerTests
   private readonly Mock<IStatisticsEvaluationRepository> repository = new();
   private readonly Mock<ISettingRepository> settings = new();
   private readonly Mock<IRecordRepository> records = new();
-  private readonly Mock<IAuthorizationClient> authClient = new();
+  private readonly Mock<IAuthorizationClient> authClient = new Mock<IAuthorizationClient>().GrantAll();
   private readonly ListenerCounter listeners = new();
   private readonly PlayBuffer buffer = new();
   private readonly HashSet<Guid> foreign = [];
@@ -38,7 +38,7 @@ public class StatisticsControllerTests
 
   private StatisticsController Create(string role = "Client")
   {
-    var claims = new List<Claim> { new("sub", "client"), new("role", role) };
+    var claims = new List<Claim> { new("sub", role == "Admin" ? TestEnvironment.AdminSubject : "client"), new("role", role) };
     var reports = new PlayReportService(settings.Object, records.Object, buffer, listeners);
     return new StatisticsController(repository.Object, settings.Object, authClient.Object, reports)
     {

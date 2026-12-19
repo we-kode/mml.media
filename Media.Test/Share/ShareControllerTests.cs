@@ -24,7 +24,7 @@ public class ShareControllerTests
   private readonly Mock<IShareRuleRepository> rules = new();
   private readonly Mock<IShareLinkRepository> links = new();
   private readonly Mock<ISettingRepository> settings = new();
-  private readonly Mock<IAuthorizationClient> auth = new();
+  private readonly Mock<IAuthorizationClient> auth = new Mock<IAuthorizationClient>().GrantAll();
   private readonly ShareOptions options = new() { MaxRecordsPerLink = 5 };
   private readonly List<Guid> groups = [Guid.NewGuid()];
   private DateTime createdExpires;
@@ -50,7 +50,7 @@ public class ShareControllerTests
 
   private ShareController Create(bool admin)
   {
-    var claims = new List<Claim> { new("sub", "client") };
+    var claims = new List<Claim> { new("sub", admin ? TestEnvironment.AdminSubject : "client") };
     if (admin)
     {
       claims.Add(new Claim("role", "Admin"));
@@ -244,12 +244,12 @@ public class ShareControllerTests
   }
 
   [Fact]
-  public void GetLinks_ReturnsOnlyLinksOfTheRequester()
+  public async Task GetLinks_ReturnsOnlyLinksOfTheRequester()
   {
     var info = new ShareLinkInfo(Guid.NewGuid(), DateTime.UtcNow, DateTime.UtcNow.AddDays(1), true, 3, true);
-    links.Setup(l => l.GetActive("client", It.IsAny<DateTime>())).Returns([info]);
+    links.Setup(l => l.GetActive(TestEnvironment.AdminSubject, It.IsAny<DateTime>())).Returns([info]);
 
-    Assert.Equal([info], Create(true).GetLinks());
+    Assert.Equal([info], (IList<ShareLinkInfo>)Assert.IsType<OkObjectResult>((await Create(true).GetLinks()).Result).Value!);
   }
 
   [Fact]

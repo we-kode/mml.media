@@ -19,6 +19,8 @@ ENV ASPNETCORE_ENVIRONMENT=Release
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG DOT_NET_BUILD_CONFIG=Release
 WORKDIR /src
+COPY ["nuget.config", "."]
+COPY ["nuget/", "nuget/"]
 COPY ["Media.API/Media.API.csproj", "Media.API/"]
 COPY ["Media.DBContext/Media.DBContext.csproj", "Media.DBContext/"]
 COPY ["Media.Application/Media.Application.csproj", "Media.Application/"]

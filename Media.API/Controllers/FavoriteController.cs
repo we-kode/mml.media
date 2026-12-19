@@ -1,3 +1,4 @@
+using Media.API.Authorization;
 using Asp.Versioning;
 using Media.API.Contracts;
 using Media.Application.Constants;
@@ -114,7 +115,7 @@ public class FavoriteController(IFavoriteRepository repository) : ControllerBase
   /// <param name="request">Source and target client.</param>
   /// <response code="400">If a client id is missing or both are the same.</response>
   [HttpPost("transfer")]
-  [Authorize(Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Clients.Register)]
   [DisableRateLimiting]
   public async Task<IActionResult> Transfer([FromBody] ClientTransferRequest request)
   {

@@ -1,4 +1,5 @@
 ﻿using Asp.Versioning;
+using Media.Application.Constants;
 using Media.Application.Contracts.Services;
 using Media.API.Extensions;
 using Media.API.Services;
@@ -32,6 +33,11 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
   [HttpGet("{id:Guid}.mp3")]
   public async Task<IActionResult> Get(Guid id)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
+    {
+      return Forbid();
+    }
+
     if (!repository.Exists(id))
     {
       return NotFound();
@@ -61,8 +67,13 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
   /// <param name="shuffle">True, if a random record should be loaded next.</param>
   /// <returns><see cref="Guid" /> or null if no next record exists.</returns>
   [HttpPost("next/{id:Guid}")]
-  public async Task<Record?> Next(Guid id, [FromBody] Contracts.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] bool? repeat, [FromQuery] bool? shuffle)
+  public async Task<ActionResult<Record?>> Next(Guid id, [FromBody] Contracts.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] bool? repeat, [FromQuery] bool? shuffle)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
+    {
+      return Forbid();
+    }
+
     var isAdmin = HttpContext.IsAdmin();
     var clientGroups = await HttpContext.ClientGroups(authClient);
     var filterModel = tagFilter.Map();
@@ -81,8 +92,13 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
   /// <param name="repeat">True, if the records should play endless.</param>
   /// <returns><see cref="Guid" /> or null if no previous record exists.</returns>
   [HttpPost("previous/{id:Guid}")]
-  public async Task<Record?> Previous(Guid id, [FromBody] Contracts.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] bool? repeat)
+  public async Task<ActionResult<Record?>> Previous(Guid id, [FromBody] Contracts.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] bool? repeat)
   {
+    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
+    {
+      return Forbid();
+    }
+
     var isAdmin = HttpContext.IsAdmin();
     var clientGroups = await HttpContext.ClientGroups(authClient);
     var filterModel = tagFilter.Map();

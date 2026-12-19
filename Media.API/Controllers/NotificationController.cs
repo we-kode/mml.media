@@ -1,4 +1,5 @@
-﻿using Asp.Versioning;
+﻿using Media.API.Authorization;
+using Asp.Versioning;
 using Media.API.Contracts;
 using Media.API.Extensions;
 using Media.API.Services;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenIddict.Validation.AspNetCore;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace Media.API.Controllers;
@@ -48,7 +50,7 @@ public class NotificationController(INotificationRepository repository, IAuthori
   /// <param name="skip">Offset of the list.</param>
   /// <param name="take">Size of chunk to be loaded.</param>
   [HttpGet("list")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Announcements.View)]
   public Notifications List([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
   {
     return repository.List(filter, skip, take);
@@ -61,7 +63,7 @@ public class NotificationController(INotificationRepository repository, IAuthori
   /// <response code="404">If the notification does not exist.</response>
   [HttpGet("{id:Guid}")]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Announcements.View, Permissions.Announcements.Edit)]
   public ActionResult<Notification> Get(Guid id)
   {
     var notification = repository.Load(id);
@@ -77,7 +79,7 @@ public class NotificationController(INotificationRepository repository, IAuthori
   [HttpPost]
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Announcements.Create, Permissions.Announcements.Edit, Permissions.Announcements.AssignGroups)]
   public async Task<IActionResult> Post([FromBody] NotificationChangeRequest request)
   {
     if (request.ValidFrom.HasValue && request.ValidTo.HasValue && request.ValidFrom >= request.ValidTo)
@@ -88,6 +90,17 @@ public class NotificationController(INotificationRepository repository, IAuthori
     if (request.NotificationId.HasValue && !repository.Exists(request.NotificationId.Value))
     {
       return NotFound();
+    }
+
+    var existing = request.NotificationId.HasValue ? repository.Load(request.NotificationId.Value) : null;
+    var changesTargets = !(existing?.Groups.Select(g => g.Id) ?? []).ToHashSet().SetEquals(request.Groups.Select(g => g.Id))
+      || !(existing?.ClientIds ?? []).ToHashSet().SetEquals(request.ClientIds);
+    var changesContent = existing == null || existing.Title != request.Title || existing.Message != request.Message || existing.Severity != request.Severity
+      || existing.ValidFrom != request.ValidFrom || existing.ValidTo != request.ValidTo;
+    if ((changesContent && !await HttpContext.HasPermission(authClient, existing == null ? Permissions.Announcements.Create : Permissions.Announcements.Edit))
+      || (changesTargets && !await HttpContext.HasPermission(authClient, Permissions.Announcements.AssignGroups)))
+    {
+      return Forbid();
     }
 
     await repository.Save(new Notification
@@ -109,7 +122,7 @@ public class NotificationController(INotificationRepository repository, IAuthori
   /// </summary>
   /// <param name="ids">Ids of the notifications to delete.</param>
   [HttpPost("deleteList")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Announcements.Delete)]
   public async Task<IActionResult> DeleteList([FromBody] IList<Guid> ids)
   {
     await repository.Delete(ids).ConfigureAwait(false);

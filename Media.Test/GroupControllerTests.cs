@@ -17,7 +17,7 @@ namespace Media.Test;
 public class GroupControllerTests
 {
   private readonly Mock<IGroupRepository> repository = new();
-  private readonly Mock<IAuthorizationClient> authClient = new();
+  private readonly Mock<IAuthorizationClient> authClient = new Mock<IAuthorizationClient>().GrantAll();
 
   private GroupController Create(string? role = null)
   {

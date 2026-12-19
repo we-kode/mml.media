@@ -1,4 +1,5 @@
-﻿using Asp.Versioning;
+﻿using Media.API.Authorization;
+using Asp.Versioning;
 using Media.API.Contracts;
 using Media.API.Extensions;
 using Media.API.Filters;
@@ -48,7 +49,7 @@ public class SyncController(
   /// <param name="request">Records, folders and partners to synchronize.</param>
   /// <returns><see cref="SyncResult"/></returns>
   [HttpPost]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Records.Sync)]
   public async Task<ActionResult<SyncResult>> Synchronize([FromBody] SyncRequest request)
   {
     var peerIds = request.PeerIds?.ToList();
@@ -65,7 +66,7 @@ public class SyncController(
   /// <param name="request">Records, folders and partners to revoke the synchronization for.</param>
   /// <returns><see cref="SyncResult"/> with the number of queued removals.</returns>
   [HttpPost("revoke")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Records.Sync)]
   public async Task<ActionResult<SyncResult>> Revoke([FromBody] SyncRequest request)
   {
     var recordIds = request.RecordIds.Concat(request.Folders.SelectMany(folder => recordRepository.GetRecords(folder.Map())));
@@ -78,7 +79,7 @@ public class SyncController(
   /// <param name="recordId">Id of the record.</param>
   /// <returns><see cref="RecordSyncInfo"/></returns>
   [HttpGet("records/{recordId:guid}")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Records.Sync, Permissions.Records.View)]
   public ActionResult<RecordSyncInfo> GetRecordSync(Guid recordId)
   {
     return new RecordSyncInfo

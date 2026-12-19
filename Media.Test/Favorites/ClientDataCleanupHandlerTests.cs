@@ -14,7 +14,7 @@ public class ClientDataCleanupHandlerTests
   private readonly Mock<IClientSettingsRepository> settings = new();
   private readonly Mock<IShareLinkRepository> shareLinks = new();
   private readonly Mock<INotificationRepository> notifications = new();
-  private readonly Mock<IAuthorizationClient> auth = new();
+  private readonly Mock<IAuthorizationClient> auth = new Mock<IAuthorizationClient>().GrantAll();
 
   private ClientDataCleanupHandler Handler() => new(repository.Object, settings.Object, shareLinks.Object, notifications.Object, auth.Object);
 
