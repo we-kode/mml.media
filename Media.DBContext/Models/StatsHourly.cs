@@ -25,7 +25,7 @@ public class StatsHourly
   public long ListenedSeconds { get; set; }
 
   /// <summary>
-  /// Number of different clients, which reported plays or listened to livestreams in this hour.
+  /// Number of different clients, which streamed records or listened to livestreams in this hour.
   /// </summary>
   public int Listeners { get; set; }
 

@@ -28,26 +28,53 @@ public class StreamPeaksTests
   private readonly Mock<IRecordRepository> repository = new();
   private readonly Mock<IAudioPeaks> audioPeaks = new();
 
+  private readonly ListenerCounter listeners = new();
   private readonly MemoryCache cache = new(new MemoryCacheOptions());
 
   public StreamPeaksTests()
   {
+    repository.Setup(r => r.StreamRecord(id)).Returns(() => new("audio/mpeg", new FileStream(Path.GetTempFileName(), FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 4096, FileOptions.DeleteOnClose)));
     repository.Setup(r => r.Exists(id)).Returns(true);
     repository.Setup(r => r.IsInGroup(id, It.IsAny<IEnumerable<Guid>>())).Returns(true);
     repository.Setup(r => r.AudioFile(id)).Returns(("record.mp3", TimeSpan.FromMinutes(3)));
     repository.Setup(r => r.Peaks(id)).Returns((byte[]?)null);
   }
 
-  private StreamController Controller()
+  private StreamController Controller(string role = "Client", string statistics = "")
   {
     var authClient = new Mock<IAuthorizationClient>().GrantAll();
     authClient.Setup(a => a.GetGroups("client")).ReturnsAsync([Guid.NewGuid()]);
-    var claims = new List<Claim> { new("sub", "client"), new(Claims.Role, "Client") };
+    var claims = new List<Claim> { new("sub", role == "Admin" ? TestEnvironment.AdminSubject : "client"), new(Claims.Role, role) };
     var peaks = new RecordPeaksService(repository.Object, audioPeaks.Object, cache, NullLogger<RecordPeaksService>.Instance);
-    return new StreamController(repository.Object, authClient.Object, Mock.Of<Media.Application.Contracts.Services.ISemanticSearch>(), peaks)
+    var settings = new Mock<ISettingRepository>();
+    settings.Setup(s => s.Get(It.IsAny<string>(), It.IsAny<string>())).Returns(statistics);
+    var reports = new PlayReportService(settings.Object, repository.Object, new PlayBuffer(), listeners);
+    return new StreamController(repository.Object, authClient.Object, Mock.Of<Media.Application.Contracts.Services.ISemanticSearch>(), peaks, reports)
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) } },
     };
+  }
+
+  [Fact]
+  public async Task Play_CountsTheClientOncePerHourWithoutAReport()
+  {
+    Assert.IsType<FileStreamResult>(await Controller().Play(id));
+    await Controller().Play(id);
+
+    var count = Assert.Single(listeners.Counts(DateTime.UtcNow));
+    Assert.Equal((1, 1), (count.HourListeners, count.DayListeners));
+  }
+
+  [Fact]
+  public async Task Play_DoesNotCountDownloadsAdminsRejectedRequestsOrDisabledStatistics()
+  {
+    await Controller().Get(id);
+    await Controller("Admin").Play(id);
+    await Controller(statistics: "false").Play(id);
+    repository.Setup(r => r.IsInGroup(id, It.IsAny<IEnumerable<Guid>>())).Returns(false);
+    Assert.IsType<ForbidResult>(await Controller().Play(id));
+
+    Assert.Empty(listeners.Counts(DateTime.UtcNow));
   }
 
   [Fact]

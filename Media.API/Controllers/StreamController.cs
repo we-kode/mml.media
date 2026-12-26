@@ -22,7 +22,7 @@ namespace Media.API.Controllers;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
-public class StreamController(IRecordRepository repository, IAuthorizationClient authClient, ISemanticSearch semanticSearch, IRecordPeaksService peaks) : ControllerBase
+public class StreamController(IRecordRepository repository, IAuthorizationClient authClient, ISemanticSearch semanticSearch, IRecordPeaksService peaks, PlayReportService reports) : ControllerBase
 {
 
   /// <summary>
@@ -33,7 +33,6 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
   /// <response code="404">If record does not exist.</response>
   /// <response code="403">If record is not in group of client.</response>
   [HttpGet("{id:Guid}")]
-  [HttpGet("{id:Guid}.mp3")]
   public async Task<IActionResult> Get(Guid id)
   {
     if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
@@ -55,6 +54,27 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
 
     var stream = repository.StreamRecord(id);
     return File(stream.Stream, stream.MimeType, true);
+  }
+
+  /// <summary>
+  /// Streams the given record to a player and counts the client as listener of the current hour, see <see cref="PlayReportService.Listened"/>.
+  /// Downloads use <see cref="Get"/> and are not counted.
+  /// </summary>
+  /// <param name="id">Record to be played.</param>
+  /// <returns>Stream of the given record.</returns>
+  /// <response code="404">If record does not exist.</response>
+  /// <response code="403">If record is not in group of client.</response>
+  [HttpGet("{id:Guid}.mp3")]
+  public async Task<IActionResult> Play(Guid id)
+  {
+    var result = await Get(id);
+    var clientId = User.FindFirst("sub")?.Value;
+    if (result is FileResult && !HttpContext.IsAdmin() && !string.IsNullOrEmpty(clientId))
+    {
+      reports.Listened(clientId, DateTime.UtcNow);
+    }
+
+    return result;
   }
 
   /// <summary>
