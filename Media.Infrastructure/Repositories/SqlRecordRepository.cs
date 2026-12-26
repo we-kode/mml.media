@@ -27,10 +27,19 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     using var context = contextFactory();
     var query = CreateFilterQuery(context, filter, tagFilter, filterByGroups, tagFilter.StartDate.HasValue && tagFilter.EndDate.HasValue && tagFilter.EndDate >= tagFilter.StartDate, groups);
 
-    query = query
-      .OrderByDescending(rec => rec.Date.Date)
-      .ThenBy(rec => rec.Date)
-      .ThenBy(rec => rec.RecordId);
+    var ordered = tagFilter.Sort switch
+    {
+      RecordSort.Album => query.OrderBy(rec => rec.Album == null).ThenBy(rec => rec.Album!.AlbumName).ThenBy(rec => rec.AlbumId)
+        .ThenByDescending(rec => rec.Date.Date).ThenBy(rec => rec.Date),
+      RecordSort.Artist => query.OrderBy(rec => rec.Artist == null).ThenBy(rec => rec.Artist!.Name).ThenBy(rec => rec.ArtistId)
+        .ThenByDescending(rec => rec.Date.Date).ThenBy(rec => rec.Date),
+      RecordSort.Genre => query.OrderBy(rec => rec.Genre == null).ThenBy(rec => rec.Genre!.Name).ThenBy(rec => rec.GenreId)
+        .ThenByDescending(rec => rec.Date.Date).ThenBy(rec => rec.Date),
+      RecordSort.Language => query.OrderBy(rec => rec.Language == null).ThenBy(rec => rec.Language!.Name).ThenBy(rec => rec.LanguageId)
+        .ThenByDescending(rec => rec.Date.Date).ThenBy(rec => rec.Date),
+      _ => query.OrderByDescending(rec => rec.Date.Date).ThenBy(rec => rec.Date),
+    };
+    query = ordered.ThenBy(rec => rec.RecordId);
 
     var count = query.Count();
     var records = query
@@ -235,6 +244,40 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     return WithTranscriptState(context, DetermineRecord(query, id, repeat, reverse: true));
   }
 
+  public IList<Record> Upcoming(Guid id, string? filter, TagFilter tagFilter, bool filterByGroups, IEnumerable<Guid> clientGroups, bool repeat, int count)
+  {
+    using var context = contextFactory();
+    var query = Filter(context, filter, tagFilter, filterByGroups, [.. clientGroups]);
+    // follows the same links as Next, so the preview matches what is played
+    var links = query.Select(r => new { r.RecordId, r.NextId, r.PreviousId }).ToList();
+    var next = links.ToDictionary(l => l.RecordId, l => l.NextId);
+    var first = links.FirstOrDefault(l => l.PreviousId == null)?.RecordId;
+    var current = next.TryGetValue(id, out var following) ? following : first;
+    var ids = new List<Guid>();
+    while (ids.Count < count)
+    {
+      if (current == null && repeat && ids.Count > 0)
+      {
+        current = first;
+      }
+
+      if (current is not { } value || value == id || ids.Contains(value))
+      {
+        break;
+      }
+
+      ids.Add(value);
+      current = next[value];
+    }
+
+    var records = query.Where(r => ids.Contains(r.RecordId)).AsEnumerable()
+      .Select(r => MapModel(r)!)
+      .OrderBy(r => ids.IndexOf(r.RecordId))
+      .ToList();
+    SetTranscriptStates(context, records);
+    return records;
+  }
+
   private static Record? WithTranscriptState(ApplicationDBContext context, Record? record)
   {
     if (record != null)
@@ -264,7 +307,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     // If actual record is not in result, then filter has changed, start from beginning.
     if (query.FirstOrDefault(rec => rec.RecordId == actualId) == null)
     {
-      return MapModel(query.FirstOrDefault());
+      return MapModel(query.FirstOrDefault(rec => rec.PreviousId == null));
     }
 
     // Skip all elements until id reached. Take the expected value. If previous is expected the query will be reversed.
@@ -281,7 +324,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       var nextId = actual.NextId;
       if (!nextId.HasValue && repeat)
       {
-        return MapModel(query.FirstOrDefault());
+        return MapModel(query.FirstOrDefault(rec => rec.PreviousId == null));
       }
 
       return MapModel(query.FirstOrDefault(rec => rec.RecordId == nextId));
@@ -291,7 +334,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     var previousId = actual.PreviousId;
     if (!previousId.HasValue && repeat)
     {
-      return MapModel(query.OrderByDescending(r => r.Date.Date).ThenBy(r => r.Date).ThenBy(r => r.RecordId).LastOrDefault());
+      return MapModel(query.FirstOrDefault(rec => rec.NextId == null));
     }
 
     return MapModel(query.FirstOrDefault(rec => rec.RecordId == previousId));
@@ -299,10 +342,20 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
 
   private static IQueryable<DBContext.Models.SeedRecord> Filter(ApplicationDBContext context, string? filter, TagFilter tagFilter, bool filterByGroups, IList<Guid> groups)
   {
-    var selectQuery = @"SELECT 
+    // Same order as List, so next and previous follow the shown list.
+    var byDate = "Cast(rec.date as Date) DESC, rec.date, rec.record_id";
+    var order = tagFilter.Sort switch
+    {
+      RecordSort.Album => $"(al.album_name IS NULL), al.album_name, rec.album_id, {byDate}",
+      RecordSort.Artist => $"(a.name IS NULL), a.name, rec.artist_id, {byDate}",
+      RecordSort.Genre => $"(g.name IS NULL), g.name, rec.genre_id, {byDate}",
+      RecordSort.Language => $"(l.name IS NULL), l.name, rec.language_id, {byDate}",
+      _ => byDate,
+    };
+    var selectQuery = $@"SELECT 
                   rec.*, a.name as artist_name, al.album_name as album_name, g.name as genre_name, l.name as language_name,
-                  LEAD(rec.record_id, 1) OVER(ORDER BY Cast(rec.date as Date) DESC, rec.date, rec.record_id) as next_id, 
-                  LAG(rec.record_id, 1) OVER(ORDER BY Cast(rec.date as Date) DESC, rec.date, rec.record_id) as previous_id
+                  LEAD(rec.record_id, 1) OVER(ORDER BY {order}) as next_id, 
+                  LAG(rec.record_id, 1) OVER(ORDER BY {order}) as previous_id
                   FROM public.records AS rec
                   LEFT JOIN public.artists AS a ON rec.artist_id = a.artist_id
                   LEFT JOIN public.albums AS al ON rec.album_id = al.album_id
@@ -341,7 +394,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     sb.AppendLine(filterAlbumQuery);
     sb.AppendLine(filterAlbumNamesQuery);
     sb.AppendLine(filterLanguageQuery);
-    sb.AppendLine("ORDER BY Cast(rec.date as Date) desc, rec.Date asc, rec.record_id asc");
+    sb.AppendLine($"ORDER BY {order}");
 
     var args = (object[])[
       ..groups,
@@ -548,7 +601,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       record.Cover ?? string.Empty,
       record.Locked,
       record.OwnerInstance)
-    { AlbumId = record.AlbumId };
+    { AlbumId = record.AlbumId, ArtistId = record.ArtistId, GenreId = record.GenreId, LanguageId = record.LanguageId };
   }
 
   public async Task Update(Record record, (Guid? artistId, Guid? albumId, Guid? genreId, Guid? languageId) references, bool fromOwner = false)
@@ -610,6 +663,44 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     await context.SaveChangesAsync().ConfigureAwait(false);
   }
 
+
+  public byte[]? Peaks(Guid id)
+  {
+    using var context = contextFactory();
+    return context.RecordPeaks.Where(p => p.RecordId == id).Select(p => p.Peaks).FirstOrDefault();
+  }
+
+  public void SavePeaks(Guid id, byte[] peaks)
+  {
+    using var context = contextFactory();
+    var stored = context.RecordPeaks.Find(id);
+    if (stored == null)
+    {
+      context.RecordPeaks.Add(new DBContext.Models.RecordPeaks { RecordId = id, Peaks = peaks });
+    }
+    else
+    {
+      stored.Peaks = peaks;
+    }
+
+    context.SaveChanges();
+  }
+
+  public IList<Guid> WithoutPeaks()
+  {
+    using var context = contextFactory();
+    return [.. context.Records
+      .Where(rec => !context.RecordPeaks.Any(p => p.RecordId == rec.RecordId))
+      .OrderByDescending(rec => rec.Date)
+      .Select(rec => rec.RecordId)];
+  }
+
+  public (string Path, TimeSpan Duration) AudioFile(Guid id)
+  {
+    using var context = contextFactory();
+    var record = context.Records.Where(rec => rec.RecordId == id).Select(rec => new { rec.FilePath, rec.Checksum, rec.Duration }).First();
+    return (Path.Combine(record.FilePath, record.Checksum), record.Duration);
+  }
 
   public RecordStream StreamRecord(Guid id)
   {

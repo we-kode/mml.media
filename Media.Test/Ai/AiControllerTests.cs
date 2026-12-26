@@ -132,7 +132,7 @@ public class AiControllerTests
   {
     var running = Guid.NewGuid();
     activity.Start(new AiJob { RecordId = running, Step = AiJobStep.Prepare }, System.Threading.CancellationToken.None).Report(0.4);
-    ai.Setup(a => a.Jobs(false, null, 0, It.IsAny<int>())).Returns(new AiJobs
+    ai.Setup(a => a.Jobs(It.IsAny<AiJobFilter>(), 0, It.IsAny<int>())).Returns(new AiJobs
     {
       TotalCount = 2,
       Items = [new AiJob { RecordId = running, Outline = "outline" }, new AiJob { RecordId = Guid.NewGuid() }],
@@ -142,10 +142,31 @@ public class AiControllerTests
 
     Assert.True(jobs.Items[0].Running);
     Assert.Equal(AiJobStep.Prepare, jobs.Items[0].Step);
-    Assert.Equal(0.4, jobs.Items[0].Progress);
+    // the preparation is the second of four steps
+    Assert.Equal(0.35, jobs.Items[0].Progress!.Value, 3);
     Assert.False(jobs.Items[1].Running);
     Assert.Null(jobs.Items[1].Progress);
     Assert.All(jobs.Items, j => Assert.Null(j.Outline));
+  }
+
+  [Fact]
+  public void Jobs_PassStatesStepsAndRunningJobs()
+  {
+    var running = Guid.NewGuid();
+    activity.Start(new AiJob { RecordId = running }, System.Threading.CancellationToken.None);
+    AiJobFilter? used = null;
+    ai.Setup(a => a.Jobs(It.IsAny<AiJobFilter>(), 0, It.IsAny<int>()))
+      .Callback<AiJobFilter, int, int>((filter, _, _) => used = filter)
+      .Returns(new AiJobs { TotalCount = 0, Items = [] });
+
+    Create().Jobs(new AiJobsRequest { States = [AiJobState.Running], Steps = [AiJobStep.Title], Filter = "a" });
+    Assert.Equal([AiJobState.Running], used!.States);
+    Assert.Equal([AiJobStep.Title], used.Steps);
+    Assert.Equal([running], used.Running);
+    Assert.Equal("a", used.Text);
+
+    Create().Jobs(new AiJobsRequest { FailedOnly = true });
+    Assert.Equal([AiJobState.Failed], used!.States);
   }
 
   [Fact]

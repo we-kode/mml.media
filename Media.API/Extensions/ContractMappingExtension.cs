@@ -28,7 +28,8 @@ namespace Media.API.Extensions
         Instances = tagFilter.Instances,
         SyncStates = tagFilter.SyncStates,
         ExcludedGroups = tagFilter.ExcludedGroups,
-        Inverted = tagFilter.Inverted
+        Inverted = tagFilter.Inverted,
+        Sort = tagFilter.Sort,
       };
     }
 

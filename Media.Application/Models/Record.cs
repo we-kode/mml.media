@@ -45,6 +45,21 @@ public class Record
   public Guid? AlbumId { get; set; }
 
   /// <summary>
+  /// Id of the artist of the record or null if no one provided.
+  /// </summary>
+  public Guid? ArtistId { get; set; }
+
+  /// <summary>
+  /// Id of the genre of the record or null if no one provided.
+  /// </summary>
+  public Guid? GenreId { get; set; }
+
+  /// <summary>
+  /// Id of the language of the record or null if no one provided.
+  /// </summary>
+  public Guid? LanguageId { get; set; }
+
+  /// <summary>
   /// Language of the record or null if no one provided.
   /// </summary>
   public string? Language { get; set; }

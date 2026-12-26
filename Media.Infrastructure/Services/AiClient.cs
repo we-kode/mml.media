@@ -25,7 +25,20 @@ public class AiClient(HttpClient httpClient) : IAiClient
 {
   private const int MaxErrorLength = 200;
 
-  public async Task<string> Transcribe(AiEndpoint endpoint, string? language, string filePath, string? prompt, CancellationToken cancellationToken)
+  public async Task<Transcription> Transcribe(AiEndpoint endpoint, string? language, string filePath, string? prompt, CancellationToken cancellationToken)
+  {
+    try
+    {
+      return await Transcribe(endpoint, language, filePath, prompt, withTimes: true, cancellationToken).ConfigureAwait(false);
+    }
+    catch (AiRequestException e) when (e.StatusCode == (int)HttpStatusCode.BadRequest)
+    {
+      // models like gpt-4o-transcribe only answer with the text
+      return await Transcribe(endpoint, language, filePath, prompt, withTimes: false, cancellationToken).ConfigureAwait(false);
+    }
+  }
+
+  private async Task<Transcription> Transcribe(AiEndpoint endpoint, string? language, string filePath, string? prompt, bool withTimes, CancellationToken cancellationToken)
   {
     using var content = new MultipartFormDataContent();
     await using var file = File.OpenRead(filePath);
@@ -33,7 +46,12 @@ public class AiClient(HttpClient httpClient) : IAiClient
     fileContent.Headers.ContentType = new MediaTypeHeaderValue(filePath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? "audio/wav" : "audio/mpeg");
     content.Add(fileContent, "file", Path.GetFileName(filePath));
     content.Add(new StringContent(endpoint.Model), "model");
-    content.Add(new StringContent("json"), "response_format");
+    content.Add(new StringContent(withTimes ? "verbose_json" : "json"), "response_format");
+    if (withTimes)
+    {
+      content.Add(new StringContent("segment"), "timestamp_granularities[]");
+    }
+
     if (!string.IsNullOrEmpty(language))
     {
       content.Add(new StringContent(language), "language");
@@ -47,12 +65,24 @@ public class AiClient(HttpClient httpClient) : IAiClient
     var body = await Send(endpoint, "audio/transcriptions", content, cancellationToken).ConfigureAwait(false);
     try
     {
-      return JsonNode.Parse(body)?["text"]?.GetValue<string>()?.Trim() ?? throw new AiRequestException("The transcription contains no text.");
+      var json = JsonNode.Parse(body);
+      return new Transcription
+      {
+        Text = json?["text"]?.GetValue<string>()?.Trim() ?? throw new AiRequestException("The transcription contains no text."),
+        Segments = [.. (json?["segments"] as JsonArray ?? [])
+          .Select(segment => new TranscriptSegment
+          {
+            Start = segment?["start"]?.GetValue<double>() ?? 0,
+            End = segment?["end"]?.GetValue<double>() ?? 0,
+            Text = segment?["text"]?.GetValue<string>()?.Trim() ?? string.Empty,
+          })
+          .Where(segment => segment.Text.Length > 0 && segment.End >= segment.Start)],
+      };
     }
     catch (JsonException)
     {
       // some servers answer with plain text despite the requested format
-      return body.Trim();
+      return new Transcription { Text = body.Trim() };
     }
   }
 

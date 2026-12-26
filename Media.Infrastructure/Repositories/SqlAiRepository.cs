@@ -256,12 +256,28 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
     return context.AiJobs.Where(j => j.RecordId == recordId).ExecuteDelete() > 0;
   }
 
-  public AiJobs Jobs(bool failedOnly, string? filter, int skip, int take)
+  public AiJobs Jobs(AiJobFilter filter, int skip, int take)
   {
     using var context = contextFactory();
+    var text = filter.Text;
+    var steps = filter.Steps.Select(s => (int)s).ToList();
+    var running = filter.Running.ToList();
+    var waiting = filter.States.Contains(AiJobState.Waiting);
+    var runs = filter.States.Contains(AiJobState.Running);
+    var retrying = filter.States.Contains(AiJobState.Retrying);
+    var failed = filter.States.Contains(AiJobState.Failed);
     var query = context.AiJobs
-      .Where(j => !failedOnly || j.Failed)
-      .Where(j => string.IsNullOrEmpty(filter) || EF.Functions.ILike(j.Record.Title, $"%{filter}%"));
+      .Where(j => string.IsNullOrEmpty(text) || EF.Functions.ILike(j.Record.Title, $"%{text}%"))
+      .Where(j => steps.Count == 0 || steps.Contains(j.Step));
+    if (filter.States.Count > 0)
+    {
+      query = query.Where(j =>
+        (runs && running.Contains(j.RecordId))
+        || (failed && j.Failed)
+        || (waiting && !j.Failed && j.Attempts == 0 && !running.Contains(j.RecordId))
+        || (retrying && !j.Failed && j.Attempts > 0 && !running.Contains(j.RecordId)));
+    }
+
     return new AiJobs
     {
       TotalCount = query.Count(),

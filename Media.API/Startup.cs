@@ -76,6 +76,7 @@ public class Startup(IConfiguration configuration)
     services.AddHostedService<MigrateBitrates>();
     services.AddHostedService<MigrateCovers>();
     services.AddHostedService<CleanupCovers>();
+    services.AddHostedService<MeasurePeaks>();
     services.AddHostedService<CleanupNotifications>();
     services.AddSingleton<ListenerCounter>();
     services.AddSingleton<PlayBuffer>();
@@ -388,6 +389,8 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<AiProcessor>().AsImplementedInterfaces();
     cBuilder.RegisterType<SemanticSearch>().AsImplementedInterfaces();
     cBuilder.RegisterType<AudioSegmenter>().AsImplementedInterfaces().SingleInstance();
+    cBuilder.RegisterType<AudioPeaks>().AsImplementedInterfaces().SingleInstance();
+    cBuilder.RegisterType<RecordPeaksService>().AsImplementedInterfaces();
 
     // federation
     cBuilder.RegisterInstance(federationOptions);

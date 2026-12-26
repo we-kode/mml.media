@@ -99,6 +99,21 @@ public class SharePagesTests : IDisposable
   }
 
   [Fact]
+  public void StylingFile_WithoutTheNewRoles_UsesTheirDefaults()
+  {
+    var page = new SharePages(Load("""
+      { "colors": { "light": { "surfaceContainerHighest": "#010203", "secondaryContainer": "#445566" } } }
+      """)).Download(1, true, DateTime.UtcNow);
+
+    Assert.Contains("--wkd-sys-color-surface-container-high:#E6E8EE;", page);
+    Assert.Contains("--wkd-sys-color-surface-container-high:#282A2F;", page);
+    Assert.Contains("--wkd-sys-color-surface-container:#ECEEF4;", page);
+    Assert.Contains("--wkd-sys-color-secondary-container:#445566;", page);
+    Assert.Contains("--wkd-sys-color-on-secondary-container:#D7E3F7;", page);
+    Assert.DoesNotContain("#010203", page);
+  }
+
+  [Fact]
   public void StylingFile_TitlesAreEncoded()
   {
     var page = new SharePages(Load("""{ "title": { "default": "<b>Archive</b>", "de": "</script><i>" } }""")).Invalid();

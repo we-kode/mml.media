@@ -1,4 +1,5 @@
 using Media.Application.Contracts.Repositories;
+using Media.Application.Types;
 using Media.DBContext;
 using Media.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -102,6 +103,139 @@ public sealed class SqlRecordOrderTests : IAsyncLifetime
 
     Assert.Equal(list, next);
     Assert.Equal(list.AsEnumerable().Reverse(), previous);
+  }
+
+  [Theory]
+  [InlineData(RecordSort.Album)]
+  [InlineData(RecordSort.Artist)]
+  public async Task NextAndUpcoming_FollowTheSortOfTheList(RecordSort sort)
+  {
+    RequireDatabase();
+    using (var context = Context())
+    {
+      var albums = new[] { "Beta", "Alpha" }.Select(name => new DBContext.Models.Album { AlbumId = Guid.NewGuid(), AlbumName = name }).ToArray();
+      var artists = new[] { "Zoe", "Adam" }.Select(name => new DBContext.Models.Artist { ArtistId = Guid.NewGuid(), Name = name }).ToArray();
+      for (var i = 0; i < 9; i++)
+      {
+        context.Records.Add(new DBContext.Models.Record
+        {
+          RecordId = Guid.NewGuid(),
+          Title = $"{i}",
+          FilePath = $"{i}.mp3",
+          Checksum = Guid.NewGuid().ToString("N"),
+          Date = DateTime.SpecifyKind(new DateTime(2025, 1, 1 + i), DateTimeKind.Utc),
+          Album = i % 3 == 0 ? null : albums[i % 2],
+          Artist = i % 4 == 0 ? null : artists[i % 2],
+        });
+      }
+
+      await context.SaveChangesAsync();
+    }
+
+    var filter = new TagFilter { Sort = sort };
+    var list = repository.List(null, filter, false, [], 0, 100).Items.Select(r => r.RecordId).ToList();
+
+    var next = new List<Guid> { list[0] };
+    while (repository.Next(next[^1], null, filter, false, [], false, false) is { } record)
+    {
+      next.Add(record.RecordId);
+    }
+
+    Assert.Equal(list, next);
+    Assert.Equal(list.Skip(1), repository.Upcoming(list[0], null, filter, false, [], false, 50).Select(r => r.RecordId));
+    Assert.Equal(list[^1], repository.Previous(list[0], null, filter, false, [], true)!.RecordId);
+  }
+
+  [Fact]
+  public async Task Peaks_AreStoredAndListedAsMissingUntilThen()
+  {
+    RequireDatabase();
+    await AddRecords();
+    var newest = repository.List(null, new TagFilter(), false, [], 0, 100).Items.MaxBy(r => r.Date)!.RecordId;
+
+    Assert.Equal(36, repository.WithoutPeaks().Count);
+    Assert.Equal(newest, repository.WithoutPeaks()[0]);
+    Assert.Null(repository.Peaks(newest));
+
+    repository.SavePeaks(newest, [1, 2]);
+    repository.SavePeaks(newest, [3]);
+
+    Assert.Equal([3], repository.Peaks(newest));
+    Assert.DoesNotContain(newest, repository.WithoutPeaks());
+  }
+
+  [Fact]
+  public async Task Upcoming_ListsTheRecordsNextPlays()
+  {
+    RequireDatabase();
+    await AddRecords();
+    var filter = new TagFilter();
+    var list = repository.List(null, filter, false, [], 0, 100).Items.Select(r => r.RecordId).ToList();
+
+    Assert.Equal(list.Skip(3).Take(5), repository.Upcoming(list[2], null, filter, false, [], false, 5).Select(r => r.RecordId));
+    Assert.Equal(list.Skip(34), repository.Upcoming(list[33], null, filter, false, [], false, 5).Select(r => r.RecordId));
+    Assert.Equal([list[35], list[0], list[1]], repository.Upcoming(list[34], null, filter, false, [], true, 3).Select(r => r.RecordId));
+    Assert.Equal(list.Take(2), repository.Upcoming(Guid.NewGuid(), null, filter, false, [], false, 2).Select(r => r.RecordId));
+  }
+
+  [Fact]
+  public async Task List_SortsByAlbumWithRecordsWithoutAlbumLast()
+  {
+    RequireDatabase();
+    using (var context = Context())
+    {
+      var beta = new DBContext.Models.Album { AlbumId = Guid.NewGuid(), AlbumName = "Beta" };
+      var alpha = new DBContext.Models.Album { AlbumId = Guid.NewGuid(), AlbumName = "Alpha" };
+      DBContext.Models.Record Record(string title, DBContext.Models.Album? album, int day) => new()
+      {
+        RecordId = Guid.NewGuid(),
+        Title = title,
+        FilePath = $"{title}.mp3",
+        Checksum = Guid.NewGuid().ToString("N"),
+        Date = DateTime.SpecifyKind(new DateTime(2025, 1, day), DateTimeKind.Utc),
+        Album = album,
+      };
+      context.Records.AddRange(
+        Record("none", null, 9),
+        Record("beta old", beta, 1),
+        Record("alpha", alpha, 2),
+        Record("beta new", beta, 5));
+      await context.SaveChangesAsync();
+    }
+
+    var titles = repository.List(null, new TagFilter { Sort = RecordSort.Album }, false, [], 0, 10).Items.Select(r => r.Title);
+
+    Assert.Equal(["alpha", "beta new", "beta old", "none"], titles);
+  }
+
+  [Fact]
+  public async Task List_SortsByLanguageAndReturnsTheIdsOfTheTags()
+  {
+    RequireDatabase();
+    var german = new DBContext.Models.Language { LanguageId = Guid.NewGuid(), Name = "de" };
+    var artist = new DBContext.Models.Artist { ArtistId = Guid.NewGuid(), Name = "Choir" };
+    using (var context = Context())
+    {
+      var english = new DBContext.Models.Language { LanguageId = Guid.NewGuid(), Name = "en" };
+      DBContext.Models.Record Record(string title, DBContext.Models.Language? language) => new()
+      {
+        RecordId = Guid.NewGuid(),
+        Title = title,
+        FilePath = $"{title}.mp3",
+        Checksum = Guid.NewGuid().ToString("N"),
+        Date = DateTime.SpecifyKind(new DateTime(2025, 1, 1), DateTimeKind.Utc),
+        Language = language,
+        Artist = artist,
+      };
+      context.Records.AddRange(Record("none", null), Record("english", english), Record("german", german));
+      await context.SaveChangesAsync();
+    }
+
+    var records = repository.List(null, new TagFilter { Sort = RecordSort.Language }, false, [], 0, 10).Items;
+
+    Assert.Equal(["german", "english", "none"], records.Select(r => r.Title));
+    Assert.Equal(german.LanguageId, records[0].LanguageId);
+    Assert.Equal(artist.ArtistId, records[0].ArtistId);
   }
 
   [Fact]

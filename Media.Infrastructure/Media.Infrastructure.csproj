@@ -14,6 +14,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Media.Test" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Media.Application\Media.Application.csproj" />
     <ProjectReference Include="..\Media.DBContext\Media.DBContext.csproj" />
   </ItemGroup>

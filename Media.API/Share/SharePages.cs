@@ -40,7 +40,7 @@ public class SharePages(ShareStyling styling)
     <html lang="en">
     <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="referrer" content="no-referrer">
     <meta name="robots" content="noindex,nofollow">
     <meta name="color-scheme" content="light dark">
@@ -48,64 +48,69 @@ public class SharePages(ShareStyling styling)
     <style>
     @@COLORS@@
     :root{--wkd-space-1:.25rem;--wkd-space-2:.5rem;--wkd-space-3:.75rem;--wkd-space-4:1rem;--wkd-space-6:1.5rem;--wkd-space-8:2rem;
-    --wkd-sys-shape-corner-extra-small:.25rem;--wkd-sys-shape-corner-medium:.75rem;--wkd-sys-shape-corner-large:1rem;--wkd-sys-shape-corner-extra-large:1.75rem;--wkd-sys-shape-corner-full:999rem;
+    --wkd-sys-shape-corner-extra-small:.25rem;--wkd-sys-shape-corner-medium:.75rem;--wkd-sys-shape-corner-extra-large:1.75rem;--wkd-sys-shape-corner-full:999rem;
     --wkd-sys-state-hover-state-layer-opacity:.08;--wkd-sys-state-focus-state-layer-opacity:.1;--wkd-sys-state-pressed-state-layer-opacity:.1;
-    --wkd-spring-fast:cubic-bezier(.34,1.56,.64,1)}
+    --wkd-sys-elevation-level1:0 .0625rem .125rem 0 rgba(0,0,0,.3),0 .0625rem .1875rem .0625rem rgba(0,0,0,.15);
+    --wkd-motion-short:300ms cubic-bezier(.65,0,.35,1)}
     *{box-sizing:border-box}
     [hidden]{display:none!important}
-    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:var(--wkd-space-6) var(--wkd-space-4);font:400 1rem/1.5rem Roboto,"Roboto Flex",system-ui,-apple-system,sans-serif;color:var(--wkd-sys-color-on-surface);background:var(--wkd-sys-color-surface)}
-    main{width:100%;max-width:30rem;padding:var(--wkd-space-8) var(--wkd-space-6) var(--wkd-space-6);text-align:center;background:var(--wkd-sys-color-surface-container-highest);border-radius:var(--wkd-sys-shape-corner-extra-large)}
-    .eq{display:flex;align-items:flex-end;justify-content:center;gap:.375rem;height:3.5rem;margin:0 auto var(--wkd-space-6)}
-    .eq i{width:.625rem;border-radius:.3125rem;background:var(--wkd-sys-color-primary);animation:eq 1.1s ease-in-out infinite}
-    .eq i:nth-child(1){height:1.75rem;animation-delay:-.9s}.eq i:nth-child(2){height:3.25rem;animation-delay:-.6s}.eq i:nth-child(3){height:2.375rem;animation-delay:-.3s}.eq i:nth-child(4){height:3rem;animation-delay:-.75s}.eq i:nth-child(5){height:1.5rem;animation-delay:-.15s}
-    .eq.still i{animation:none}
-    @keyframes eq{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
-    h1{margin:0 0 var(--wkd-space-3);font-size:1.5rem;font-weight:400;line-height:2rem}
+    body{margin:0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:max(var(--wkd-space-6),env(safe-area-inset-top)) max(var(--wkd-space-4),env(safe-area-inset-right)) max(var(--wkd-space-6),env(safe-area-inset-bottom)) max(var(--wkd-space-4),env(safe-area-inset-left));font:400 1rem/1.5 Roboto,"Roboto Flex",system-ui,-apple-system,sans-serif;letter-spacing:.0312em;color:var(--wkd-sys-color-on-surface);background:var(--wkd-sys-color-surface)}
+    main{width:100%;max-width:35rem;padding:var(--wkd-space-8) var(--wkd-space-6) var(--wkd-space-6);text-align:center;background:var(--wkd-sys-color-surface-container-high);border-radius:var(--wkd-sys-shape-corner-extra-large)}
+    @media (prefers-color-scheme:light){main{box-shadow:var(--wkd-sys-elevation-level1)}}
+    .logo{display:flex;align-items:flex-end;justify-content:center;gap:.25rem;height:3.5rem;margin:0 auto var(--wkd-space-6)}
+    .logo i{width:.75rem;border-radius:.375rem;background:var(--wkd-sys-color-primary)}
+    .logo i:nth-child(1),.logo i:nth-child(5){height:3.5rem}.logo i:nth-child(2),.logo i:nth-child(4){height:2.59rem}.logo i:nth-child(3){height:1.75rem}
+    h1{margin:0 0 var(--wkd-space-3);font-size:1.5rem;font-weight:400;line-height:1.3333;letter-spacing:0}
     p{margin:0 0 var(--wkd-space-3);color:var(--wkd-sys-color-on-surface-variant)}
-    p.validity{font-size:.875rem;line-height:1.25rem}
-    .count{display:inline-block;margin:var(--wkd-space-1) 0 var(--wkd-space-4);padding:.375rem var(--wkd-space-4);border-radius:var(--wkd-sys-shape-corner-full);font-size:.875rem;font-weight:500;line-height:1.25rem;color:var(--wkd-sys-color-on-primary-container);background:var(--wkd-sys-color-primary-container)}
-    a.button,button{position:relative;display:inline-block;margin:var(--wkd-space-2) 0 var(--wkd-space-4);padding:var(--wkd-space-3) var(--wkd-space-6);border:0;border-radius:var(--wkd-sys-shape-corner-full);overflow:hidden;font:inherit;font-size:.875rem;font-weight:500;line-height:1.25rem;color:var(--wkd-sys-color-on-primary);text-decoration:none;cursor:pointer;background:var(--wkd-sys-color-primary);transition:border-radius .25s var(--wkd-spring-fast)}
-    a.button::after,button::after{content:"";position:absolute;inset:0;background:currentColor;opacity:0;transition:opacity .15s linear;pointer-events:none}
+    p.validity{font-size:.875rem;line-height:1.4286;letter-spacing:.0179em}
+    .count{display:inline-block;margin:var(--wkd-space-1) 0 var(--wkd-space-4);padding:var(--wkd-space-1) var(--wkd-space-2);border-radius:var(--wkd-sys-shape-corner-extra-small);font-size:.75rem;font-weight:500;line-height:1.3333;letter-spacing:.0417em;color:var(--wkd-sys-color-on-secondary-container);background:var(--wkd-sys-color-secondary-container)}
+    a.button,button{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:2.5rem;margin:var(--wkd-space-2) 0 var(--wkd-space-4);padding:var(--wkd-space-2) var(--wkd-space-6);border:0;border-radius:var(--wkd-sys-shape-corner-full);overflow:hidden;font:inherit;font-size:.875rem;font-weight:500;line-height:1.4286;letter-spacing:.0071em;color:var(--wkd-sys-color-on-secondary-container);text-decoration:none;cursor:pointer;background:var(--wkd-sys-color-secondary-container);transition:border-radius var(--wkd-motion-short)}
+    a.button::after,button::after{content:"";position:absolute;inset:0;background:currentColor;opacity:0;transition:opacity var(--wkd-motion-short);pointer-events:none}
     a.button:hover::after,button:hover::after{opacity:var(--wkd-sys-state-hover-state-layer-opacity)}
     a.button:focus-visible::after,button:focus-visible::after{opacity:var(--wkd-sys-state-focus-state-layer-opacity)}
     a.button:active::after,button:active::after{opacity:var(--wkd-sys-state-pressed-state-layer-opacity)}
     a.button:active,.actions button:active{border-radius:var(--wkd-sys-shape-corner-medium)}
     a.button:focus-visible,button:focus-visible{outline:.125rem solid var(--wkd-sys-color-primary);outline-offset:.125rem}
-    button.tonal{color:var(--wkd-sys-color-on-primary-container);background:var(--wkd-sys-color-primary-container)}
+    button.text{color:var(--wkd-sys-color-primary);background:transparent}
+    button:disabled{cursor:default;opacity:.38}
     .actions{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--wkd-space-2);margin:var(--wkd-space-2) 0 var(--wkd-space-4)}
     .actions form,.actions button{margin:0}
     #player{margin:0 0 var(--wkd-space-4);text-align:left}
     body.listening{height:100vh;height:100dvh}
     body.listening main{display:flex;flex-direction:column;max-height:100%;overflow-y:auto}
     body.listening main>*{flex-shrink:0}
-    body.listening main>.eq{display:none}
+    body.listening main>.logo{display:none}
     body.listening .count{align-self:center}
     body.listening #player{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
     body.listening ol.tracks{flex:1 1 auto;min-height:10rem;overflow-y:auto;overscroll-behavior:contain}
     #player .bar{padding:var(--wkd-space-3) 0}
     audio{display:block;width:100%}
-    ol.tracks{display:flex;flex-direction:column;gap:.125rem;margin:0;padding:0;list-style:none;border-radius:var(--wkd-sys-shape-corner-large)}
+    ol.tracks{display:flex;flex-direction:column;gap:.125rem;margin:0;padding:0;list-style:none;border-radius:var(--wkd-sys-shape-corner-medium)}
     ol.tracks li{flex-shrink:0}
-    ol.tracks button{display:flex;align-items:center;gap:var(--wkd-space-3);width:100%;margin:0;padding:var(--wkd-space-3) var(--wkd-space-4);border-radius:var(--wkd-sys-shape-corner-extra-small);text-align:left;font-size:1rem;font-weight:400;line-height:1.5rem;color:var(--wkd-sys-color-on-surface);background:var(--wkd-sys-color-surface)}
-    ol.tracks li:first-child button{border-top-left-radius:var(--wkd-sys-shape-corner-large);border-top-right-radius:var(--wkd-sys-shape-corner-large)}
-    ol.tracks li:last-child button{border-bottom-left-radius:var(--wkd-sys-shape-corner-large);border-bottom-right-radius:var(--wkd-sys-shape-corner-large)}
-    ol.tracks button[aria-current]{font-weight:500;color:var(--wkd-sys-color-on-primary-container);background:var(--wkd-sys-color-primary-container)}
+    ol.tracks button{display:flex;align-items:center;justify-content:flex-start;gap:var(--wkd-space-3);width:100%;min-height:3.5rem;margin:0;padding:var(--wkd-space-2) var(--wkd-space-4);border-radius:var(--wkd-sys-shape-corner-extra-small);text-align:left;font-size:1rem;font-weight:400;line-height:1.5;letter-spacing:.0312em;color:var(--wkd-sys-color-on-surface);background:var(--wkd-sys-color-surface-container)}
+    ol.tracks li:first-child button{border-top-left-radius:var(--wkd-sys-shape-corner-medium);border-top-right-radius:var(--wkd-sys-shape-corner-medium)}
+    ol.tracks li:last-child button{border-bottom-left-radius:var(--wkd-sys-shape-corner-medium);border-bottom-right-radius:var(--wkd-sys-shape-corner-medium)}
+    ol.tracks button[aria-current]{color:var(--wkd-sys-color-on-secondary-container);background:var(--wkd-sys-color-secondary-container)}
     ol.tracks .text{flex:1;min-width:0;overflow-wrap:break-word}
     ol.tracks .title,ol.tracks .artist{display:block}
-    ol.tracks .artist{font-size:.875rem;font-weight:400;line-height:1.25rem;color:var(--wkd-sys-color-on-surface-variant)}
+    ol.tracks .artist{font-size:.875rem;line-height:1.4286;letter-spacing:.0179em;color:var(--wkd-sys-color-on-surface-variant)}
     ol.tracks button[aria-current] .artist{color:inherit}
-    ol.tracks .eq{display:none;gap:.125rem;height:1rem;margin:0}
-    ol.tracks .eq i{width:.1875rem;border-radius:.125rem;background:currentColor}
-    ol.tracks .eq i:nth-child(1){height:.625rem}ol.tracks .eq i:nth-child(2){height:1rem}ol.tracks .eq i:nth-child(3){height:.75rem}
+    .eq{display:none;flex-shrink:0;align-items:center;justify-content:space-between;width:1rem;height:1rem}
+    .eq i{width:calc(1rem / 9);border-radius:calc(1rem / 18);background:currentColor;animation:wa 1.4s ease-in-out infinite}
+    .eq i:nth-child(1){height:.45rem;animation-name:wc}.eq i:nth-child(2){height:.8rem;animation-delay:-.28s}.eq i:nth-child(3){height:1rem;animation-delay:-.56s}
+    .eq i:nth-child(4){height:.65rem;animation-name:wb;animation-delay:-.84s}.eq i:nth-child(5){height:.4rem;animation-name:wc;animation-delay:-1.12s}
+    @keyframes wa{0%,50%,100%{transform:scaleY(.6)}25%{transform:scaleY(1)}75%{transform:scaleY(.2)}}
+    @keyframes wb{0%,50%,100%{transform:scaleY(.6)}25%{transform:scaleY(1)}75%{transform:scaleY(.31)}}
+    @keyframes wc{0%,50%,100%{transform:scaleY(.6)}25%{transform:scaleY(1)}75%{transform:scaleY(.47)}}
     ol.tracks button[aria-current] .eq{display:flex}
-    #player:not(.playing) ol.tracks .eq i{animation:none}
-    footer{margin-top:var(--wkd-space-4);font-size:.6875rem;font-weight:500;line-height:1rem;letter-spacing:.08em;text-transform:uppercase;color:var(--wkd-sys-color-on-surface-variant)}
-    @media (prefers-reduced-motion:reduce){.eq i{animation:none!important}a.button,button{transition:none}}
+    #player:not(.playing) .eq i{animation:none}
+    footer{margin-top:var(--wkd-space-4);font-size:.75rem;font-weight:500;line-height:1.3333;letter-spacing:.0417em;color:var(--wkd-sys-color-on-surface-variant)}
+    @media (prefers-reduced-motion:reduce){.eq i{animation:none!important}a.button,button,a.button::after,button::after{transition:none}}
     </style>
     </head>
     <body>
     <main>
-    <div class="eq@@STILL@@" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     @@BODY@@
     <footer id="app">@@APP@@</footer>
     </main>
@@ -156,10 +161,10 @@ public class SharePages(ShareStyling styling)
       {(listen && singleUse ? Text("listenSingleUse", "p", "validity") : string.Empty)}
       {Player(count, singleUse, listenToken)}
       <div class="actions">
-      {(listen ? $"""<button type="button" id="listen" class="tonal" data-i="listen">{Texts["listen"][0]}</button>""" : string.Empty)}
+      {(listen ? $"""<button type="button" id="listen" class="text" data-i="listen">{Texts["listen"][0]}</button>""" : string.Empty)}
       <form method="post"><button type="submit" data-i="download">{Texts["download"][0]}</button></form>
       </div>
-      """, listen ? PlayerScript : string.Empty, false);
+      """, listen ? PlayerScript : string.Empty);
   }
 
   /// <summary>
@@ -171,7 +176,7 @@ public class SharePages(ShareStyling styling)
     return Create($"""
       {Text("invalidTitle", "h1")}
       {Text("invalidText", "p")}
-      """, string.Empty, true);
+      """, string.Empty);
   }
 
   /// <summary>
@@ -189,7 +194,7 @@ public class SharePages(ShareStyling styling)
       var u="mml://open"+q+"server="+encodeURIComponent(location.host);
       document.getElementById("open").href=u;
       location.href=u;
-      """, false);
+      """);
   }
 
   private const string PlayerScript = """
@@ -229,7 +234,7 @@ public class SharePages(ShareStyling styling)
 
     var path = WebUtility.HtmlEncode(Uri.EscapeDataString(token));
     var tracks = Enumerable.Range(1, count).Select(n => string.Create(CultureInfo.InvariantCulture,
-      $"""<li><button type="button"><span class="text"><span class="title" data-i="track" data-n="{n}">{Texts["track"][0].Replace("{n}", n.ToString(CultureInfo.InvariantCulture))}</span><span class="artist"></span></span><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></button></li>"""));
+      $"""<li><button type="button"><span class="text"><span class="title" data-i="track" data-n="{n}">{Texts["track"][0].Replace("{n}", n.ToString(CultureInfo.InvariantCulture))}</span><span class="artist"></span></span><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></button></li>"""));
     return $"""
       <p id="gone" class="validity" data-i="invalidText" hidden>{WebUtility.HtmlEncode(Texts["invalidText"][0])}</p>
       <section id="player" data-src="../stream/{path}/"{(singleUse ? " data-single=\"1\"" : string.Empty)} hidden>
@@ -251,7 +256,7 @@ public class SharePages(ShareStyling styling)
     return $"<{tag}{attribute} data-i=\"{key}\">{WebUtility.HtmlEncode(Texts[key][0].Replace("{app}", styling.Title["Default"]))}</{tag}>";
   }
 
-  private string Create(string body, string script, bool still)
+  private string Create(string body, string script)
   {
     var languages = new[] { "en", "de", "ru", "uk" };
     var texts = languages
@@ -260,7 +265,6 @@ public class SharePages(ShareStyling styling)
 
     return Page
       .Replace("@@COLORS@@", Colors())
-      .Replace("@@STILL@@", still ? " still" : string.Empty)
       .Replace("@@BODY@@", body)
       .Replace("@@SCRIPT@@", script)
       .Replace("@@TEXTS@@", Json(texts))
@@ -281,8 +285,8 @@ public class SharePages(ShareStyling styling)
   private static string Variables(ShareColors colors)
   {
     return $"--wkd-sys-color-surface:{colors.Surface};--wkd-sys-color-on-surface:{colors.OnSurface};"
-      + $"--wkd-sys-color-surface-container-highest:{colors.SurfaceContainerHighest};--wkd-sys-color-on-surface-variant:{colors.OnSurfaceVariant};"
-      + $"--wkd-sys-color-primary:{colors.Primary};--wkd-sys-color-on-primary:{colors.OnPrimary};"
-      + $"--wkd-sys-color-primary-container:{colors.PrimaryContainer};--wkd-sys-color-on-primary-container:{colors.OnPrimaryContainer};";
+      + $"--wkd-sys-color-surface-container:{colors.SurfaceContainer};--wkd-sys-color-surface-container-high:{colors.SurfaceContainerHigh};"
+      + $"--wkd-sys-color-on-surface-variant:{colors.OnSurfaceVariant};--wkd-sys-color-primary:{colors.Primary};"
+      + $"--wkd-sys-color-secondary-container:{colors.SecondaryContainer};--wkd-sys-color-on-secondary-container:{colors.OnSecondaryContainer};";
   }
 }

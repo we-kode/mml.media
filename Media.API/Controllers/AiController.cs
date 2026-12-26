@@ -163,14 +163,21 @@ public class AiController(
   }
 
   /// <summary>
-  /// Returns a page of the pending, running and failed jobs, oldest first. The running job contains its step and progress.
+  /// Returns a page of the pending, running and failed jobs, oldest first. The running job contains its step and its progress over all steps.
   /// </summary>
   /// <param name="request">Filter and page of the jobs.</param>
   [HttpPost("jobs")]
   [RequirePermission(Permissions.AiJobs.View)]
   public AiJobs Jobs([FromBody] AiJobsRequest request)
   {
-    var jobs = aiRepository.Jobs(request.FailedOnly, request.Filter, Math.Max(request.Skip, 0), Math.Clamp(request.Take, 1, List.Take));
+    var filter = new AiJobFilter
+    {
+      States = request.States is { Count: > 0 } states ? states : request.FailedOnly ? [AiJobState.Failed] : [],
+      Steps = request.Steps ?? [],
+      Running = activity.Running,
+      Text = request.Filter,
+    };
+    var jobs = aiRepository.Jobs(filter, Math.Max(request.Skip, 0), Math.Clamp(request.Take, 1, List.Take));
     foreach (var job in jobs.Items)
     {
       var run = activity.Find(job.RecordId);

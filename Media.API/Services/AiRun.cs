@@ -1,32 +1,30 @@
 using Media.Application.Models.Ai;
+using Media.Application.Types;
 using System;
 using System.Threading;
 
 namespace Media.API.Services;
 
 /// <summary>
-/// An AI job processed right now with the progress of its current step. Cancelling it stops the processing.
+/// An AI job processed right now with its progress over all steps. Cancelling it stops the processing.
 /// </summary>
-public sealed class AiRun : IProgress<double>, IDisposable
+/// <remarks>
+/// Starts the processing of the job.
+/// </remarks>
+/// <param name="job">The processed job, whose step changes while it is processed.</param>
+/// <param name="stoppingToken">Cancels when the service stops.</param>
+public sealed class AiRun(AiJob job, CancellationToken stoppingToken) : IProgress<double>, IDisposable
 {
-  private readonly CancellationTokenSource cancellation;
-  private double progress;
+  // transcription, preparation, title and embedding count the same
+  private const int Steps = (int)AiJobStep.Embed + 1;
 
-  /// <summary>
-  /// Starts the processing of the job.
-  /// </summary>
-  /// <param name="job">The processed job, whose step changes while it is processed.</param>
-  /// <param name="stoppingToken">Cancels when the service stops.</param>
-  public AiRun(AiJob job, CancellationToken stoppingToken)
-  {
-    Job = job;
-    cancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-  }
+  private readonly CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+  private double progress = (double)(int)job.Step / Steps;
 
   /// <summary>
   /// The processed job.
   /// </summary>
-  public AiJob Job { get; }
+  public AiJob Job { get; } = job;
 
   /// <summary>
   /// Cancels the processing when the service stops or an admin cancels the job.
@@ -34,15 +32,28 @@ public sealed class AiRun : IProgress<double>, IDisposable
   public CancellationToken Token => cancellation.Token;
 
   /// <summary>
-  /// The progress of the current step from 0 to 1.
+  /// The progress of the whole job from 0 to 1. Every step counts the same, skipped steps count as done, and the progress never goes back.
   /// </summary>
   public double Progress => Volatile.Read(ref progress);
 
   /// <summary>
-  /// Reports the progress of the current step from 0 to 1.
+  /// Reports the progress of the current step of the job from 0 to 1.
   /// </summary>
-  /// <param name="value">The progress.</param>
-  public void Report(double value) => Volatile.Write(ref progress, Math.Clamp(value, 0, 1));
+  /// <param name="value">The progress of the current step.</param>
+  public void Report(double value)
+  {
+    var total = ((int)Job.Step + Math.Clamp(value, 0, 1)) / Steps;
+    double current;
+    do
+    {
+      current = Volatile.Read(ref progress);
+      if (total <= current)
+      {
+        return;
+      }
+    }
+    while (Interlocked.CompareExchange(ref progress, total, current) != current);
+  }
 
   /// <summary>
   /// Stops the processing.

@@ -38,7 +38,7 @@ public class AiJob
   /// <summary>Whether the job is processed right now.</summary>
   public bool Running { get; set; }
 
-  /// <summary>Progress of the current step of a running job from 0 to 1, otherwise null.</summary>
+  /// <summary>Progress of a running job over all its steps from 0 to 1, otherwise null.</summary>
   public double? Progress { get; set; }
 
   /// <summary>Date when the job was created.</summary>
