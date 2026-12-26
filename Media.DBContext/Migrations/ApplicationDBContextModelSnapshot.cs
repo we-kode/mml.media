@@ -1369,6 +1369,11 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("all_records");
 
+                    b.Property<string>("Name")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("name");
+
                     b.HasKey("ShareRuleId")
                         .HasName("pk_share_rules");
 

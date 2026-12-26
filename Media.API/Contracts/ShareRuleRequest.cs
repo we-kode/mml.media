@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 
 namespace Media.API.Contracts;
 
@@ -13,6 +14,12 @@ public class ShareRuleRequest
   /// Id of the rule to be changed or null for a new rule.
   /// </summary>
   public Guid? Id { get; set; }
+
+  /// <summary>
+  /// Optional name of the rule. Null keeps the current name, an empty name removes it.
+  /// </summary>
+  [MaxLength(1000)]
+  public string? Name { get; set; }
 
   /// <summary>
   /// Ids of the groups whose clients may share the matching records.

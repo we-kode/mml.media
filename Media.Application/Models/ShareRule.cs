@@ -14,6 +14,11 @@ public class ShareRule
   public Guid Id { get; set; }
 
   /// <summary>
+  /// Name of the rule or null, if it has none.
+  /// </summary>
+  public string? Name { get; set; }
+
+  /// <summary>
   /// Groups whose clients the rule allows to share records.
   /// </summary>
   public IList<Group> Groups { get; set; } = [];
