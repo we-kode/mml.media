@@ -95,6 +95,33 @@ public sealed class SqlRecordFilterTests : IAsyncLifetime
   }
 
   [Fact]
+  public void ExcludedGroups_AreSkippedByThePlayer()
+  {
+    RequireDatabase();
+    var filter = new TagFilter { ExcludedGroups = [first] };
+    var visible = repository.List(null, filter, true, [first, second], 0, 100).Items;
+
+    var next = repository.Next(visible[0].RecordId, null, filter, true, [first, second], false, false);
+    var previous = repository.Previous(visible[1].RecordId, null, filter, true, [first, second], false);
+    var upcoming = repository.Upcoming(visible[0].RecordId, null, filter, true, [first, second], true, 10);
+
+    Assert.Equal(visible[1].RecordId, next!.RecordId);
+    Assert.Null(repository.Next(next.RecordId, null, filter, true, [first, second], false, false));
+    Assert.Equal(visible[0].RecordId, previous!.RecordId);
+    Assert.Equal([visible[1].RecordId], upcoming.Select(r => r.RecordId));
+    Assert.Equal(2, repository.Upcoming(visible[0].RecordId, null, new TagFilter(), true, [first, second], true, 10).Count);
+  }
+
+  [Fact]
+  public void Next_ReturnsNothingWithoutVisibleGroups()
+  {
+    RequireDatabase();
+
+    Assert.Null(repository.Next(Guid.NewGuid(), null, new TagFilter { ExcludedGroups = [first, second] }, true, [first, second], true, false));
+    Assert.Null(repository.Next(Guid.NewGuid(), null, new TagFilter(), true, [], true, false));
+  }
+
+  [Fact]
   public void ExcludedGroups_AreIgnoredWithoutGroupFilter()
   {
     RequireDatabase();

@@ -1,5 +1,6 @@
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories;
+using Media.Application.Extensions;
 using Media.Application.Models;
 using Media.Application.Types;
 using Media.DBContext;
@@ -27,6 +28,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     using var context = contextFactory();
     var query = CreateFilterQuery(context, filter, tagFilter, filterByGroups, tagFilter.StartDate.HasValue && tagFilter.EndDate.HasValue && tagFilter.EndDate >= tagFilter.StartDate, groups);
 
+    var languageOrder = tagFilter.Sort == RecordSort.Language ? LanguagesByName(context) : [];
     var ordered = tagFilter.Sort switch
     {
       RecordSort.Album => query.OrderBy(rec => rec.Album == null).ThenBy(rec => rec.Album!.AlbumName).ThenBy(rec => rec.AlbumId)
@@ -35,7 +37,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
         .ThenByDescending(rec => rec.Date.Date).ThenBy(rec => rec.Date),
       RecordSort.Genre => query.OrderBy(rec => rec.Genre == null).ThenBy(rec => rec.Genre!.Name).ThenBy(rec => rec.GenreId)
         .ThenByDescending(rec => rec.Date.Date).ThenBy(rec => rec.Date),
-      RecordSort.Language => query.OrderBy(rec => rec.Language == null).ThenBy(rec => rec.Language!.Name).ThenBy(rec => rec.LanguageId)
+      RecordSort.Language => query.OrderBy(rec => rec.LanguageId == null).ThenBy(rec => languageOrder.IndexOf(rec.LanguageId!.Value))
         .ThenByDescending(rec => rec.Date.Date).ThenBy(rec => rec.Date),
       _ => query.OrderByDescending(rec => rec.Date.Date).ThenBy(rec => rec.Date),
     };
@@ -216,7 +218,8 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
 
     if (tagFilter.Languages.Count > 0)
     {
-      query = query.Where(tagFilter.IsInverted(FilterNames.Languages), rec => rec.LanguageId.HasValue && tagFilter.Languages.Contains(rec.LanguageId.Value));
+      var languages = WithCombinations(context, tagFilter.Languages);
+      query = query.Where(tagFilter.IsInverted(FilterNames.Languages), rec => rec.LanguageId.HasValue && languages.Contains(rec.LanguageId.Value));
     }
 
     if (filterByDate)
@@ -226,6 +229,21 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
 
     return query;
   }
+
+  // a single language is part of combinations like de/ru, a combination only matches itself
+  private static List<Guid> WithCombinations(ApplicationDBContext context, IList<Guid> languages)
+  {
+    var rows = context.Languages.Select(lang => new { lang.LanguageId, lang.Name }).ToList();
+    var names = rows.Where(lang => languages.Contains(lang.LanguageId)).Select(lang => lang.Name).ToHashSet();
+    return [.. languages.Union(rows.Where(lang => lang.Name.SplitLanguages().Any(names.Contains)).Select(lang => lang.LanguageId))];
+  }
+
+  private static List<Guid> LanguagesByName(ApplicationDBContext context) =>
+    [.. context.Languages.Select(lang => new { lang.LanguageId, lang.Name })
+      .AsEnumerable()
+      .OrderBy(lang => lang.Name.ToLanguageNames(), StringComparer.InvariantCultureIgnoreCase)
+      .ThenBy(lang => lang.LanguageId)
+      .Select(lang => lang.LanguageId)];
 
   // patterns matching names, which contain one of the values; computed before the query, since the database cannot format strings
   private static string[] Contains(IEnumerable<string> values) => [.. values.Select(value => $"%{value}%")];
@@ -349,7 +367,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       RecordSort.Album => $"(al.album_name IS NULL), al.album_name, rec.album_id, {byDate}",
       RecordSort.Artist => $"(a.name IS NULL), a.name, rec.artist_id, {byDate}",
       RecordSort.Genre => $"(g.name IS NULL), g.name, rec.genre_id, {byDate}",
-      RecordSort.Language => $"(l.name IS NULL), l.name, rec.language_id, {byDate}",
+      RecordSort.Language => $"(rec.language_id IS NULL), array_position({{0}}, rec.language_id), {byDate}",
       _ => byDate,
     };
     var selectQuery = $@"SELECT 
@@ -366,9 +384,11 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     var sb = new StringBuilder();
     sb.AppendLine(selectQuery);
 
-    var paramCount = 0;
+    var languageOrder = tagFilter.Sort == RecordSort.Language ? LanguagesByName(context).ToArray() : null;
+    var languages = tagFilter.Languages.Count > 0 ? WithCombinations(context, tagFilter.Languages) : [];
+    var paramCount = languageOrder == null ? 0 : 1;
 
-    var filterGroupsQuery = filterByGroups ? $"WHERE rec.record_id IN (SELECT g1.records_record_id FROM public.groups_records AS g1 WHERE g1.groups_group_id IN ({string.Join(',', groups.Select(id => $"{{{paramCount++}}}"))}))" : "WHERE TRUE";
+    var filterGroupsQuery = filterByGroups ? $"WHERE rec.record_id IN (SELECT g1.records_record_id FROM public.groups_records AS g1 WHERE g1.groups_group_id = ANY({{{paramCount++}}}))" : "WHERE TRUE";
     var ilikeFilter = string.IsNullOrEmpty(filter) ? "%%" : $"%{filter}%";
     var filterQuery = string.IsNullOrEmpty(filter)
       ? $"AND rec.title ILIKE {{{paramCount++}}}"
@@ -376,13 +396,13 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
 
 
     var filterDateQuery = tagFilter.StartDate.HasValue && tagFilter.EndDate.HasValue && tagFilter.EndDate >= tagFilter.StartDate ? $"AND (('{tagFilter.StartDate.Value.ToUniversalTime().Date:O}' <= date_trunc('day', rec.date::timestamptz, 'UTC')) AND date_trunc('day', rec.date::timestamptz, 'UTC') <= '{tagFilter.EndDate.Value.ToUniversalTime().Date:O}')" : string.Empty;
-    var filterArtistsQuery = tagFilter.Artists.Count > 0 ? $"AND rec.artist_id IN ({string.Join(',', tagFilter.Artists.Select(id => $"{{{paramCount++}}}"))})" : string.Empty;
-    var filterArtistNamesQuery = tagFilter.ArtistNames.Count > 0 ? $"AND ({string.Join(" OR ", tagFilter.ArtistNames.Select(name => $"a.name ILIKE {{{paramCount++}}}"))})" : string.Empty;
-    var filterGenreQuery = tagFilter.Genres.Count > 0 ? $"AND rec.genre_id IN ({string.Join(',', tagFilter.Genres.Select(id => $"{{{paramCount++}}}"))})" : string.Empty;
-    var filterGenreNamesQuery = tagFilter.GenreNames.Count > 0 ? $"AND ({string.Join(" OR ", tagFilter.GenreNames.Select(name => $"g.name ILIKE {{{paramCount++}}}"))})" : string.Empty;
-    var filterAlbumQuery = tagFilter.Albums.Count > 0 ? $"AND rec.album_id IN ({string.Join(',', tagFilter.Albums.Select(id => $"{{{paramCount++}}}"))})" : string.Empty;
-    var filterAlbumNamesQuery = tagFilter.AlbumNames.Count > 0 ? $"AND ({string.Join(" OR ", tagFilter.AlbumNames.Select(name => $"al.album_name ILIKE {{{paramCount++}}}"))})" : string.Empty;
-    var filterLanguageQuery = tagFilter.Languages.Count > 0 ? $"AND rec.language_id IN ({string.Join(',', tagFilter.Languages.Select(id => $"{{{paramCount++}}}"))})" : string.Empty;
+    var filterArtistsQuery = tagFilter.Artists.Count > 0 ? And(FilterNames.Artists, $"rec.artist_id IN ({string.Join(',', tagFilter.Artists.Select(id => $"{{{paramCount++}}}"))})") : string.Empty;
+    var filterArtistNamesQuery = tagFilter.ArtistNames.Count > 0 ? And(FilterNames.Artists, $"({string.Join(" OR ", tagFilter.ArtistNames.Select(name => $"a.name ILIKE {{{paramCount++}}}"))})") : string.Empty;
+    var filterGenreQuery = tagFilter.Genres.Count > 0 ? And(FilterNames.Genres, $"rec.genre_id IN ({string.Join(',', tagFilter.Genres.Select(id => $"{{{paramCount++}}}"))})") : string.Empty;
+    var filterGenreNamesQuery = tagFilter.GenreNames.Count > 0 ? And(FilterNames.Genres, $"({string.Join(" OR ", tagFilter.GenreNames.Select(name => $"g.name ILIKE {{{paramCount++}}}"))})") : string.Empty;
+    var filterAlbumQuery = tagFilter.Albums.Count > 0 ? And(FilterNames.Albums, $"rec.album_id IN ({string.Join(',', tagFilter.Albums.Select(id => $"{{{paramCount++}}}"))})") : string.Empty;
+    var filterAlbumNamesQuery = tagFilter.AlbumNames.Count > 0 ? And(FilterNames.Albums, $"({string.Join(" OR ", tagFilter.AlbumNames.Select(name => $"al.album_name ILIKE {{{paramCount++}}}"))})") : string.Empty;
+    var filterLanguageQuery = languages.Count > 0 ? And(FilterNames.Languages, $"rec.language_id IN ({string.Join(',', languages.Select(id => $"{{{paramCount++}}}"))})") : string.Empty;
 
     sb.AppendLine(filterGroupsQuery);
     sb.AppendLine(filterQuery);
@@ -397,7 +417,8 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     sb.AppendLine($"ORDER BY {order}");
 
     var args = (object[])[
-      ..groups,
+      ..(languageOrder == null ? Array.Empty<object>() : [languageOrder]),
+      ..(filterByGroups ? [groups.Except(tagFilter.ExcludedGroups).ToArray()] : Array.Empty<object>()),
       ilikeFilter,
       ..(string.IsNullOrEmpty(filter) ? Array.Empty<object>() : [filter, tagFilter.SemanticMatches.ToArray()]),
       ..tagFilter.Artists,
@@ -406,12 +427,15 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       ..tagFilter.GenreNames.Select(x => $"%{x}%"),
       ..tagFilter.Albums,
       ..tagFilter.AlbumNames.Select(x => $"%{x}%"),
-      ..tagFilter.Languages
+      ..languages.Cast<object>()
     ];
 
     var query = context.SeedRecords.FromSqlRaw(sb.ToString(), args);
 
     return query;
+
+    // an inverted filter also returns the records without the tag, for which the condition is null
+    string And(string name, string condition) => $"AND ({condition}){(tagFilter.IsInverted(name) ? " IS NOT TRUE" : string.Empty)}";
   }
 
   private static Record? MapModel(DBContext.Models.SeedRecord? record)
@@ -432,7 +456,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       null!,
       record.AlbumName ?? "",
       record.GenreName ?? "",
-      record.LanguageName ?? "",
+      record.LanguageName.ToLanguageNames(),
       checksum: record.Checksum,
       record.Cover ?? string.Empty
     )
@@ -596,7 +620,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
       [.. record.Groups.Select(g => new Group(g.GroupId, g.Name, g.IsDefault))],
       record.Album?.AlbumName ?? string.Empty,
       record.Genre?.Name ?? string.Empty,
-      record.Language?.Name ?? string.Empty,
+      (record.Language?.Name).ToLanguageNames(),
       record.Checksum,
       record.Cover ?? string.Empty,
       record.Locked,
