@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -28,7 +29,7 @@ public class ShareRuleControllerTests
     };
 
     Assert.IsType<BadRequestResult>(await controller.Save(new ShareRuleRequest { Groups = [Guid.NewGuid()] }));
-    repository.Verify(r => r.Save(It.IsAny<Guid?>(), It.IsAny<IList<Guid>>(), It.IsAny<bool>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>()), Times.Never);
+    repository.Verify(r => r.Save(It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<IList<Guid>>(), It.IsAny<bool>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>()), Times.Never);
   }
 
   [Fact]
@@ -37,8 +38,8 @@ public class ShareRuleControllerTests
     var id = Guid.NewGuid();
     var group = Guid.NewGuid();
     var album = Guid.NewGuid();
-    repository.Setup(r => r.Save(id, It.IsAny<IList<Guid>>(), false, It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>())).ReturnsAsync(true);
-    repository.Setup(r => r.Save(null, It.IsAny<IList<Guid>>(), It.IsAny<bool>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>())).ReturnsAsync(true);
+    repository.Setup(r => r.Save(id, It.IsAny<string?>(), It.IsAny<IList<Guid>>(), false, It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>())).ReturnsAsync(true);
+    repository.Setup(r => r.Save(null, It.IsAny<string?>(), It.IsAny<IList<Guid>>(), It.IsAny<bool>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>())).ReturnsAsync(true);
     var controller = new ShareRuleController(repository.Object, revocation.Object, new Mock<IAuthorizationClient>().GrantAll().Object)
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", TestEnvironment.AdminSubject), new Claim("role", "Admin")], "test")) } },
@@ -46,22 +47,48 @@ public class ShareRuleControllerTests
 
     Assert.IsType<OkResult>(await controller.Save(new ShareRuleRequest { Groups = [group], Albums = [album] }));
     Assert.IsType<OkResult>(await controller.Save(new ShareRuleRequest { Id = id, Groups = [group], Albums = [album] }));
-    repository.Verify(r => r.Save(null, new List<Guid> { group }, false, It.IsAny<IList<Guid>>(), new List<Guid> { album }, It.IsAny<IList<Guid>>()), Times.Once);
+    repository.Verify(r => r.Save(null, It.IsAny<string?>(), new List<Guid> { group }, false, It.IsAny<IList<Guid>>(), new List<Guid> { album }, It.IsAny<IList<Guid>>()), Times.Once);
     revocation.Verify(r => r.Enqueue(), Times.Exactly(2));
+  }
+
+  [Theory]
+  [InlineData(null)]
+  [InlineData("")]
+  [InlineData("Choir")]
+  public async Task Save_PassesOptionalName(string? name)
+  {
+    var id = Guid.NewGuid();
+    repository.Setup(r => r.Save(id, name, It.IsAny<IList<Guid>>(), true, It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>())).ReturnsAsync(true);
+    var controller = new ShareRuleController(repository.Object, revocation.Object, new Mock<IAuthorizationClient>().GrantAll().Object)
+    {
+      ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", TestEnvironment.AdminSubject), new Claim("role", "Admin")], "test")) } },
+    };
+
+    Assert.IsType<OkResult>(await controller.Save(new ShareRuleRequest { Id = id, Name = name, AllRecords = true }));
+  }
+
+  [Theory]
+  [InlineData(1000, true)]
+  [InlineData(1001, false)]
+  public void Request_LimitsLengthOfName(int length, bool valid)
+  {
+    var request = new ShareRuleRequest { Name = new string('a', length) };
+
+    Assert.Equal(valid, Validator.TryValidateObject(request, new ValidationContext(request), null, true));
   }
 
   [Fact]
   public async Task Save_AllowsRuleForAllRecordsWithoutCriterion()
   {
     var group = Guid.NewGuid();
-    repository.Setup(r => r.Save(null, It.IsAny<IList<Guid>>(), true, It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>())).ReturnsAsync(true);
+    repository.Setup(r => r.Save(null, It.IsAny<string?>(), It.IsAny<IList<Guid>>(), true, It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>())).ReturnsAsync(true);
     var controller = new ShareRuleController(repository.Object, revocation.Object, new Mock<IAuthorizationClient>().GrantAll().Object)
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", TestEnvironment.AdminSubject), new Claim("role", "Admin")], "test")) } },
     };
 
     Assert.IsType<OkResult>(await controller.Save(new ShareRuleRequest { Groups = [group], AllRecords = true }));
-    repository.Verify(r => r.Save(null, new List<Guid> { group }, true, It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>()), Times.Once);
+    repository.Verify(r => r.Save(null, It.IsAny<string?>(), new List<Guid> { group }, true, It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>(), It.IsAny<IList<Guid>>()), Times.Once);
     revocation.Verify(r => r.Enqueue(), Times.Once);
   }
 

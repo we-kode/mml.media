@@ -25,7 +25,7 @@ public class ShareRuleController(IShareRuleRepository repository, IShareLinkRevo
   /// <summary>
   /// Loads a list of the rules, which allow the clients of groups to share records.
   /// </summary>
-  /// <param name="filter">Text, which must be part of a group, genre, album or artist name of the rule.</param>
+  /// <param name="filter">Text, which must be part of the name or of a group, genre, album or artist name of the rule.</param>
   /// <param name="skip">Offset of the list.</param>
   /// <param name="take">Size of chunk to be loaded.</param>
   [HttpGet]
@@ -54,7 +54,7 @@ public class ShareRuleController(IShareRuleRepository repository, IShareLinkRevo
   /// </summary>
   /// <param name="request">The rule. It matches all records or needs at least one genre, album or artist. A rule without group allows nobody to
   /// share.</param>
-  /// <response code="400">If the rule matches neither all records nor has a criterion.</response>
+  /// <response code="400">If the rule matches neither all records nor has a criterion or its name is too long.</response>
   /// <response code="404">If the rule to be changed does not exist.</response>
   [HttpPost]
   [RequirePermission(Permissions.ShareRules.Create, Permissions.ShareRules.Edit)]
@@ -70,7 +70,7 @@ public class ShareRuleController(IShareRuleRepository repository, IShareLinkRevo
       return Forbid();
     }
 
-    var saved = await repository.Save(request.Id, request.Groups, request.AllRecords, request.Genres, request.Albums, request.Artists).ConfigureAwait(false);
+    var saved = await repository.Save(request.Id, request.Name, request.Groups, request.AllRecords, request.Genres, request.Albums, request.Artists).ConfigureAwait(false);
     if (!saved)
     {
       return NotFound();

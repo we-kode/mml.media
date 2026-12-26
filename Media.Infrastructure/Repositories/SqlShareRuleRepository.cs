@@ -17,6 +17,7 @@ public class SqlShareRuleRepository(Func<ApplicationDBContext> contextFactory) :
     using var context = contextFactory();
     var query = context.ShareRules
       .Where(r => string.IsNullOrEmpty(filter)
+        || EF.Functions.ILike(r.Name!, $"%{filter}%")
         || r.Groups.Any(g => EF.Functions.ILike(g.Name, $"%{filter}%"))
         || r.Genres.Any(g => EF.Functions.ILike(g.Name, $"%{filter}%"))
         || r.Albums.Any(a => EF.Functions.ILike(a.AlbumName, $"%{filter}%"))
@@ -42,7 +43,7 @@ public class SqlShareRuleRepository(Func<ApplicationDBContext> contextFactory) :
     return rule == null ? null : Map(rule);
   }
 
-  public async Task<bool> Save(Guid? id, IList<Guid> groups, bool allRecords, IList<Guid> genres, IList<Guid> albums, IList<Guid> artists)
+  public async Task<bool> Save(Guid? id, string? name, IList<Guid> groups, bool allRecords, IList<Guid> genres, IList<Guid> albums, IList<Guid> artists)
   {
     using var context = contextFactory();
     DBShareRule? rule;
@@ -63,6 +64,11 @@ public class SqlShareRuleRepository(Func<ApplicationDBContext> contextFactory) :
     if (allRecords)
     {
       genres = albums = artists = [];
+    }
+
+    if (name != null)
+    {
+      rule.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
     }
 
     rule.AllRecords = allRecords;
@@ -137,6 +143,7 @@ public class SqlShareRuleRepository(Func<ApplicationDBContext> contextFactory) :
     return new ShareRule
     {
       Id = rule.ShareRuleId,
+      Name = rule.Name,
       AllRecords = rule.AllRecords,
       Groups = [.. rule.Groups.OrderBy(g => g.Name).Select(g => new Group(g.GroupId, g.Name, g.IsDefault))],
       Genres = [.. rule.Genres.OrderBy(g => g.Name).Select(g => new Genre { GenreId = g.GenreId, Name = g.Name })],

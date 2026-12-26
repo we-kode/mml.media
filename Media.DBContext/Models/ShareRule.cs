@@ -20,6 +20,12 @@ public class ShareRule
   public Guid ShareRuleId { get; set; }
 
   /// <summary>
+  /// Name of the rule or null, if it has none.
+  /// </summary>
+  [MaxLength(1000)]
+  public string? Name { get; set; }
+
+  /// <summary>
   /// The groups whose clients the rule allows to share records.
   /// </summary>
   public ICollection<Group> Groups { get; set; } = [];

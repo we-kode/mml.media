@@ -10,7 +10,7 @@ public interface IShareRuleRepository
   /// <summary>
   /// Loads a chunk of the rules.
   /// </summary>
-  /// <param name="filter">Text, which must be part of a group, genre, album or artist name of the rule.</param>
+  /// <param name="filter">Text, which must be part of the name or of a group, genre, album or artist name of the rule.</param>
   /// <param name="skip">Offset of the list.</param>
   /// <param name="take">Size of the chunk to be loaded.</param>
   ShareRules List(string? filter, int skip, int take);
@@ -26,13 +26,14 @@ public interface IShareRuleRepository
   /// Creates or changes a rule. Unknown groups, genres, albums and artists are ignored.
   /// </summary>
   /// <param name="id">Id of the rule to be changed or null to create a new rule.</param>
+  /// <param name="name">Name of the rule. Null keeps the current name, an empty name removes it.</param>
   /// <param name="groups">Ids of the groups.</param>
   /// <param name="allRecords">True, if the rule matches all records. The criteria are not saved then.</param>
   /// <param name="genres">Ids of the genres.</param>
   /// <param name="albums">Ids of the albums.</param>
   /// <param name="artists">Ids of the artists.</param>
   /// <returns>True, if the rule was saved, false if the rule to be changed does not exist.</returns>
-  Task<bool> Save(Guid? id, IList<Guid> groups, bool allRecords, IList<Guid> genres, IList<Guid> albums, IList<Guid> artists);
+  Task<bool> Save(Guid? id, string? name, IList<Guid> groups, bool allRecords, IList<Guid> genres, IList<Guid> albums, IList<Guid> artists);
 
   /// <summary>
   /// Deletes rules.
