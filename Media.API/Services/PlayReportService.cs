@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 namespace Media.API.Services;
 
 /// <summary>
-/// Validates the plays reported by clients and buffers them for the anonymous statistics.
+/// Validates the plays reported by clients, buffers them for the anonymous statistics and counts the listeners.
 /// </summary>
 public class PlayReportService(
   ISettingRepository settings,
@@ -22,6 +22,20 @@ public class PlayReportService(
   /// Whether statistics are recorded.
   /// </summary>
   public bool IsEnabled() => StatisticsSettings.Enabled(settings.Get(StatisticsSettings.EnabledKey, string.Empty));
+
+  /// <summary>
+  /// Counts the client as listener of the hour and day without the played record, if statistics are recorded. Independent of the reports, which
+  /// clients only send with the consent of the user.
+  /// </summary>
+  /// <param name="clientId">Id of the listening client.</param>
+  /// <param name="nowUtc">The current time in UTC.</param>
+  public void Listened(string clientId, DateTime nowUtc)
+  {
+    if (IsEnabled())
+    {
+      listeners.Add(clientId, nowUtc);
+    }
+  }
 
   /// <summary>
   /// Buffers the valid plays and counts the client as listener of the hours they started in. Plays shorter than
