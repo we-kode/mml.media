@@ -30,7 +30,7 @@ public partial class AudioSegmenter : IAudioSegmenter
 
   private const string Executable = "ffmpeg";
 
-  public async Task<IList<(string Path, bool Overlaps)>> Split(string inputPath, string folder, CancellationToken cancellationToken)
+  public async Task<IList<(string Path, double Start, bool Overlaps)>> Split(string inputPath, string folder, CancellationToken cancellationToken)
   {
     var analysis = await Run(["-hide_banner", "-nostdin", "-i", inputPath, "-af", "silencedetect=noise=-35dB:d=0.4", "-f", "null", "-"], cancellationToken).ConfigureAwait(false);
     var duration = Duration().Match(analysis) is { Success: true } match
@@ -40,13 +40,13 @@ public partial class AudioSegmenter : IAudioSegmenter
       .Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) - (double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) / 2))
       .ToList();
 
-    var segments = new List<(string Path, bool Overlaps)>();
+    var segments = new List<(string Path, double Start, bool Overlaps)>();
     foreach (var (start, end, overlaps) in PlanCuts(duration, silences))
     {
       var path = Path.Combine(folder, $"segment_{segments.Count:D4}.mp3");
       await Run(["-hide_banner", "-nostdin", "-y", "-ss", Seconds(start), "-t", Seconds(end - start), "-i", inputPath,
         "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-f", "mp3", path], cancellationToken).ConfigureAwait(false);
-      segments.Add((path, overlaps));
+      segments.Add((path, start, overlaps));
     }
 
     return segments;

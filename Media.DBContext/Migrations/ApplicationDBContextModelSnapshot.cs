@@ -1075,6 +1075,23 @@ namespace Media.DBContext.Migrations
                     b.ToTable("records", "public");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.RecordPeaks", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<byte[]>("Peaks")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("peaks");
+
+                    b.HasKey("RecordId")
+                        .HasName("pk_record_peaks");
+
+                    b.ToTable("record_peaks", "public");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.RecordTranscript", b =>
                 {
                     b.Property<Guid>("RecordId")
@@ -1109,6 +1126,10 @@ namespace Media.DBContext.Migrations
                         .HasColumnName("search_vector")
                         .HasAnnotation("Npgsql:TsVectorConfig", "simple")
                         .HasAnnotation("Npgsql:TsVectorProperties", new[] { "RawText", "PreparedText" });
+
+                    b.Property<string>("Segments")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("segments");
 
                     b.HasKey("RecordId")
                         .HasName("pk_record_transcripts");
@@ -1980,6 +2001,18 @@ namespace Media.DBContext.Migrations
                     b.Navigation("Genre");
 
                     b.Navigation("Language");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.RecordPeaks", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Record", "Record")
+                        .WithOne()
+                        .HasForeignKey("Media.DBContext.Models.RecordPeaks", "RecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_peaks_records_record_id");
+
+                    b.Navigation("Record");
                 });
 
             modelBuilder.Entity("Media.DBContext.Models.RecordTranscript", b =>

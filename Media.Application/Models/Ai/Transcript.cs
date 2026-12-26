@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Media.Application.Models.Ai;
 
@@ -15,6 +16,9 @@ public class Transcript
 
   /// <summary>The prepared text or null if the record was only transcribed.</summary>
   public string? PreparedText { get; set; }
+
+  /// <summary>Parts of the raw text with the times they are spoken. Empty if unknown or the raw text was edited.</summary>
+  public IList<TranscriptSegment> Segments { get; set; } = [];
 
   /// <summary>Name of the prompt the text was prepared with or null.</summary>
   public string? Prompt { get; set; }

@@ -1,4 +1,6 @@
 using Media.Application.Constants;
+using Media.Application.Types;
+using System.Collections.Generic;
 
 namespace Media.API.Contracts;
 
@@ -7,8 +9,14 @@ namespace Media.API.Contracts;
 /// </summary>
 public class AiJobsRequest
 {
-  /// <summary>Whether only failed jobs are returned.</summary>
+  /// <summary>Whether only failed jobs are returned. Used, if no <see cref="States"/> are given.</summary>
   public bool FailedOnly { get; set; }
+
+  /// <summary>States of the returned jobs or null for all.</summary>
+  public List<AiJobState>? States { get; set; }
+
+  /// <summary>Steps of the returned jobs or null for all.</summary>
+  public List<AiJobStep>? Steps { get; set; }
 
   /// <summary>Text the title of the record contains or null.</summary>
   public string? Filter { get; set; }

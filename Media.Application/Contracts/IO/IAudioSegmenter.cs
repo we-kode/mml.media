@@ -15,6 +15,6 @@ public interface IAudioSegmenter
   /// <param name="inputPath">Path of the audio file.</param>
   /// <param name="folder">The empty folder the segments are written to.</param>
   /// <param name="cancellationToken">Cancels the splitting.</param>
-  /// <returns>The paths of the segments in their order and whether each overlaps the previous one.</returns>
-  Task<IList<(string Path, bool Overlaps)>> Split(string inputPath, string folder, CancellationToken cancellationToken);
+  /// <returns>The paths of the segments in their order, the second each starts at in the audio and whether each overlaps the previous one.</returns>
+  Task<IList<(string Path, double Start, bool Overlaps)>> Split(string inputPath, string folder, CancellationToken cancellationToken);
 }

@@ -40,11 +40,11 @@ public class AiProcessorTests
           return false;
         }
 
-        stored = new Transcript { RecordId = t.RecordId, RawText = t.RawText, PreparedText = t.PreparedText, Prompt = t.Prompt, EditedAt = edited ? DateTime.UtcNow : null };
+        stored = new Transcript { RecordId = t.RecordId, RawText = t.RawText, Segments = t.Segments, PreparedText = t.PreparedText, Prompt = t.Prompt, EditedAt = edited ? DateTime.UtcNow : null };
         return true;
       });
-    segmenter.Setup(s => s.Split(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([("segment.mp3", false)]);
-    client.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => spoken);
+    segmenter.Setup(s => s.Split(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([("segment.mp3", 0, false)]);
+    client.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => new Transcription { Text = spoken });
     client.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((AiConfiguration _, string system, string user, CancellationToken _) =>
       {
@@ -349,12 +349,23 @@ public class AiProcessorTests
   public async Task Process_JoinsTranscriptsOfOverlappingSegments()
   {
     Plan(null, generateTitle: false);
-    segmenter.Setup(s => s.Split(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([("a", false), ("b", true)]);
-    client.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), "a", null, It.IsAny<CancellationToken>())).ReturnsAsync("one two three four");
-    client.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), "b", "one two three four", It.IsAny<CancellationToken>())).ReturnsAsync("two three four five");
+    segmenter.Setup(s => s.Split(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([("a", 0, false), ("b", 597, true)]);
+    client.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), "a", null, It.IsAny<CancellationToken>())).ReturnsAsync(new Transcription
+    {
+      Text = "one two three four",
+      Segments = [new() { Start = 0, End = 300, Text = "one two" }, new() { Start = 300, End = 599, Text = "three four" }],
+    });
+    client.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), "b", "one two three four", It.IsAny<CancellationToken>())).ReturnsAsync(new Transcription
+    {
+      Text = "two three four five",
+      Segments = [new() { Start = 0, End = 2, Text = "four" }, new() { Start = 2, End = 10, Text = "five" }],
+    });
 
     await Create().Process(Job(), Configuration(), false, null, CancellationToken.None);
 
     Assert.Equal("one two three four five", stored!.RawText);
+    Assert.Equal(["one two", "three four", "five"], stored.Segments.Select(s => s.Text));
+    Assert.Equal(599, stored.Segments[2].Start);
+    Assert.Equal(607, stored.Segments[2].End);
   }
 }

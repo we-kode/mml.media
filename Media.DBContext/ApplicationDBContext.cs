@@ -40,6 +40,7 @@ namespace Media.DBContext
     public DbSet<StatsHeatmapYearly> StatsHeatmapYearly { get; set; } = null!;
     public DbSet<StatsMonthYearly> StatsMonthYearly { get; set; } = null!;
     public DbSet<RecordTranscript> RecordTranscripts { get; set; } = null!;
+    public DbSet<RecordPeaks> RecordPeaks { get; set; } = null!;
     public DbSet<AiJob> AiJobs { get; set; } = null!;
     public DbSet<AiPromptTemplate> AiPromptTemplates { get; set; } = null!;
     public DbSet<AiGenreSetting> AiGenreSettings { get; set; } = null!;
@@ -245,6 +246,13 @@ namespace Media.DBContext
        .HasOne(t => t.Record)
        .WithOne(r => r.Transcript)
        .HasForeignKey<RecordTranscript>(t => t.RecordId)
+       .OnDelete(DeleteBehavior.Cascade);
+
+      modelBuilder
+       .Entity<RecordPeaks>()
+       .HasOne(p => p.Record)
+       .WithOne()
+       .HasForeignKey<RecordPeaks>(p => p.RecordId)
        .OnDelete(DeleteBehavior.Cascade);
 
       modelBuilder

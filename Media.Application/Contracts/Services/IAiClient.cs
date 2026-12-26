@@ -11,15 +11,15 @@ namespace Media.Application.Contracts.Services;
 public interface IAiClient
 {
   /// <summary>
-  /// Transcribes an audio file of at most 25 MB.
+  /// Transcribes an audio file of at most 25 MB with the times of its parts, if the API returns them.
   /// </summary>
   /// <param name="endpoint">The transcription API.</param>
   /// <param name="language">The optional language hint.</param>
   /// <param name="filePath">Path of the audio file.</param>
   /// <param name="prompt">The end of the transcript of the previous segment or null.</param>
   /// <param name="cancellationToken">Cancels the request.</param>
-  /// <returns>The transcript.</returns>
-  Task<string> Transcribe(AiEndpoint endpoint, string? language, string filePath, string? prompt, CancellationToken cancellationToken);
+  /// <returns>The transcript with the times of its parts.</returns>
+  Task<Transcription> Transcribe(AiEndpoint endpoint, string? language, string filePath, string? prompt, CancellationToken cancellationToken);
 
   /// <summary>
   /// Sends one chat request without output limit.

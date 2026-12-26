@@ -71,7 +71,8 @@ public class AiProcessor(
 
     if (job.Step == AiJobStep.Transcribe)
     {
-      transcript = new Transcript { RecordId = job.RecordId, RawText = await Transcribe(plan.FilePath, configuration, report, cancellationToken).ConfigureAwait(false) };
+      var (rawText, timedSegments) = await Transcribe(plan.FilePath, configuration, report, cancellationToken).ConfigureAwait(false);
+      transcript = new Transcript { RecordId = job.RecordId, RawText = rawText, Segments = timedSegments };
       Advance(job, transcriptRepository.Save(transcript, edited: false, job.Force) ? AiJobStep.Prepare : AiJobStep.Embed, report);
       if (singleStep)
       {
@@ -173,26 +174,33 @@ public class AiProcessor(
   private static Action<double>? Part(Action<double>? report, double start, double end) =>
     report == null ? null : value => report(start + ((end - start) * value));
 
-  private async Task<string> Transcribe(string filePath, AiConfiguration configuration, Action<double>? report, CancellationToken cancellationToken)
+  // transcribes the audio in parts and returns the text with the times of its parts in the whole audio
+  private async Task<(string Text, List<TranscriptSegment> Segments)> Transcribe(string filePath, AiConfiguration configuration, Action<double>? report, CancellationToken cancellationToken)
   {
     var folder = Path.Combine(Path.GetTempPath(), "mml-ai", Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(folder);
     try
     {
       var text = string.Empty;
+      var timed = new List<TranscriptSegment>();
       var segments = await segmenter.Split(filePath, folder, cancellationToken).ConfigureAwait(false);
       report?.Invoke(0.05);
       for (var index = 0; index < segments.Count; index++)
       {
-        var (path, overlaps) = segments[index];
-        var part = await client.Transcribe(configuration.Transcription, configuration.TranscriptionLanguage, path,
+        var (path, start, overlaps) = segments[index];
+        var result = await client.Transcribe(configuration.Transcription, configuration.TranscriptionLanguage, path,
           text.Length > 0 ? text.Tail(TailWords) : null, cancellationToken).ConfigureAwait(false);
-        part = overlaps ? TranscriptTextExtensions.RemoveOverlap(text, part) : part.Trim();
+        var part = overlaps ? TranscriptTextExtensions.RemoveOverlap(text, result.Text) : result.Text.Trim();
         text = text.Length == 0 ? part : $"{text.TrimEnd()}{(overlaps ? " " : "\n\n")}{part}";
+        // parts spoken again at the start of an overlapping segment are already in the previous segment
+        var end = timed.Count == 0 ? 0 : timed[^1].End;
+        timed.AddRange(result.Segments
+          .Select(s => new TranscriptSegment { Start = start + s.Start, End = start + s.End, Text = s.Text })
+          .Where(s => !overlaps || s.Start >= end));
         report?.Invoke(0.05 + (0.95 * (index + 1) / segments.Count));
       }
 
-      return text.Trim();
+      return (text.Trim(), timed);
     }
     finally
     {

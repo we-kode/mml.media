@@ -59,10 +59,10 @@ public class AiPipelineSmokeTests
     var records = new Mock<IRecordService>();
     records.Setup(r => r.ApplyGeneratedTitle(recordId, It.IsAny<string>())).Callback<Guid, string>((_, t) => title = t).Returns(Task.CompletedTask);
     var segmenter = new Mock<IAudioSegmenter>();
-    segmenter.Setup(s => s.Split(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([("segment.mp3", false)]);
+    segmenter.Setup(s => s.Split(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([("segment.mp3", 0, false)]);
     var client = new AiClient(new HttpClient { Timeout = TimeSpan.FromMinutes(20) });
     var transcription = new Mock<IAiClient>();
-    transcription.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(raw);
+    transcription.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Transcription { Text = raw });
     transcription.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
       .Returns((AiConfiguration c, string s, string u, CancellationToken t) => client.Chat(c, s, u, t));
     transcription.Setup(c => c.Embed(It.IsAny<AiEndpoint>(), It.IsAny<IList<string>>(), It.IsAny<CancellationToken>()))

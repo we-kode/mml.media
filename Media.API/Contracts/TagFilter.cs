@@ -86,6 +86,11 @@ public class TagFilter
   /// </summary>
   public IList<string> Inverted { get; set; } = [];
 
+  /// <summary>
+  /// Order of the returned records, by date if not set. Lists of folders ignore it.
+  /// </summary>
+  public RecordSort Sort { get; set; }
+
   public TagFilter()
   {
     Artists = [];

@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Media.Infrastructure.Services;
@@ -21,7 +22,8 @@ public class IndexService(ISettingRepository settingsRepository,
   IRecordService recordsService,
   IGenreRepository genresRepository,
   ICoverLoader coverLoader,
-  IFederationSyncService federationSyncService) : IIndexService
+  IFederationSyncService federationSyncService,
+  IRecordPeaksService peaksService) : IIndexService
 {
 
   private readonly Engine engine = new($"/usr/bin/ffmpeg");
@@ -118,6 +120,8 @@ public class IndexService(ISettingRepository settingsRepository,
     var recordId = recordRepository.GetRecordIdByChecksum(metadata.Checksum);
     if (recordId.HasValue)
     {
+      // the waveform is ready with the first playback
+      await peaksService.Measure(recordId.Value, CancellationToken.None);
       await federationSyncService.Synchronize([recordId.Value]);
     }
   }

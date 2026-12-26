@@ -179,6 +179,32 @@ public sealed class SqlAiTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task Transcript_KeepsTheSegmentsUntilTheRawTextIsEdited()
+  {
+    RequireDatabase();
+    var id = await AddRecord("Song");
+    var transcripts = new SqlTranscriptRepository(Context);
+    transcripts.Save(new Transcript
+    {
+      RecordId = id,
+      RawText = "one two",
+      Segments = [new() { Start = 0.5, End = 1, Text = "one" }, new() { Start = 1, End = 2, Text = "two" }],
+    }, edited: false);
+
+    var saved = transcripts.Get(id)!;
+    Assert.Equal(["one", "two"], saved.Segments.Select(s => s.Text));
+    Assert.Equal(0.5, saved.Segments[0].Start);
+
+    saved.PreparedText = "One. Two.";
+    transcripts.Save(saved, edited: true);
+    Assert.Equal(2, transcripts.Get(id)!.Segments.Count);
+
+    saved.RawText = "one too";
+    transcripts.Save(saved, edited: true);
+    Assert.Empty(transcripts.Get(id)!.Segments);
+  }
+
+  [Fact]
   public async Task RemoveRecord_RemovesTranscriptAndJob()
   {
     RequireDatabase();
@@ -191,6 +217,33 @@ public sealed class SqlAiTests : IAsyncLifetime
     using var context = Context();
     Assert.False(context.RecordTranscripts.Any());
     Assert.False(context.AiJobs.Any());
+  }
+
+  [Fact]
+  public async Task Jobs_FilterByStateAndStep()
+  {
+    RequireDatabase();
+    var waiting = await AddRecord("Waiting");
+    var retrying = await AddRecord("Retrying");
+    var failed = await AddRecord("Failed");
+    var running = await AddRecord("Running");
+    var ai = new SqlAiRepository(Context);
+    ai.Enqueue([waiting, retrying, failed, running], AiJobStep.Transcribe, force: false);
+    using (var context = Context())
+    {
+      context.AiJobs.Where(j => j.RecordId == retrying).ExecuteUpdate(s => s.SetProperty(j => j.Attempts, 1));
+      context.AiJobs.Where(j => j.RecordId == failed).ExecuteUpdate(s => s.SetProperty(j => j.Failed, true).SetProperty(j => j.Attempts, 3));
+      context.AiJobs.Where(j => j.RecordId == running).ExecuteUpdate(s => s.SetProperty(j => j.Step, (int)AiJobStep.Embed));
+    }
+
+    Guid[] Ids(AiJobFilter filter) => [.. ai.Jobs(filter, 0, 10).Items.Select(j => j.RecordId).Order()];
+
+    Assert.Equal([waiting], Ids(new AiJobFilter { States = [AiJobState.Waiting], Running = [running] }));
+    Assert.Equal([retrying], Ids(new AiJobFilter { States = [AiJobState.Retrying], Running = [running] }));
+    Assert.Equal([failed], Ids(new AiJobFilter { States = [AiJobState.Failed], Running = [running] }));
+    Assert.Equal([running], Ids(new AiJobFilter { States = [AiJobState.Running], Running = [running] }));
+    Assert.Equal(new[] { waiting, failed }.Order(), Ids(new AiJobFilter { States = [AiJobState.Waiting, AiJobState.Failed], Running = [running] }));
+    Assert.Equal([running], Ids(new AiJobFilter { Steps = [AiJobStep.Embed] }));
   }
 
   [Fact]
@@ -211,8 +264,8 @@ public sealed class SqlAiTests : IAsyncLifetime
     Assert.Equal(2, ai.EnqueueMissing());
     Assert.Equal(0, ai.EnqueueMissing());
 
-    Assert.Equal(new[] { song, withoutGenre }.Order(), ai.Jobs(false, null, 0, 10).Items.Select(j => j.RecordId).Order());
-    Assert.Equal([song], ai.Jobs(false, "SON", 0, 10).Items.Select(j => j.RecordId));
+    Assert.Equal(new[] { song, withoutGenre }.Order(), ai.Jobs(new AiJobFilter(), 0, 10).Items.Select(j => j.RecordId).Order());
+    Assert.Equal([song], ai.Jobs(new AiJobFilter { Text = "SON" }, 0, 10).Items.Select(j => j.RecordId));
     var plan = ai.Plan(song)!;
     Assert.True(plan.Transcribe);
     Assert.Equal("Song", plan.Prompt!.Name);
@@ -249,23 +302,23 @@ public sealed class SqlAiTests : IAsyncLifetime
     var template = ai.SaveTemplate(new AiPromptTemplate { Name = "Lyrics", Prompt = "Format" })!;
 
     ai.SaveGenreSetting(new AiGenreSetting { GenreId = songs, Transcribe = true, TemplateId = template.TemplateId });
-    var jobs = ai.Jobs(false, null, 0, 10).Items;
+    var jobs = ai.Jobs(new AiJobFilter(), 0, 10).Items;
     Assert.Equal([song], jobs.Select(j => j.RecordId));
     Assert.Equal(AiJobStep.Prepare, jobs.Single().Step);
 
     ai.Remove(song);
     ai.SaveGenreSetting(new AiGenreSetting { GenreId = songs, Transcribe = true, TemplateId = template.TemplateId });
-    Assert.Equal(0, ai.Jobs(false, null, 0, 10).TotalCount);
+    Assert.Equal(0, ai.Jobs(new AiJobFilter(), 0, 10).TotalCount);
 
     ai.SaveTemplate(new AiPromptTemplate { TemplateId = template.TemplateId, Name = "Renamed", Prompt = "Format" });
-    Assert.Equal(0, ai.Jobs(false, null, 0, 10).TotalCount);
+    Assert.Equal(0, ai.Jobs(new AiJobFilter(), 0, 10).TotalCount);
 
     ai.SaveTemplate(new AiPromptTemplate { TemplateId = template.TemplateId, Name = "Renamed", Prompt = "Format better" });
-    Assert.Equal([song], ai.Jobs(false, null, 0, 10).Items.Select(j => j.RecordId));
+    Assert.Equal([song], ai.Jobs(new AiJobFilter(), 0, 10).Items.Select(j => j.RecordId));
 
     ai.Remove(song);
     ai.DeleteTemplate(template.TemplateId);
-    Assert.Equal([song], ai.Jobs(false, null, 0, 10).Items.Select(j => j.RecordId));
+    Assert.Equal([song], ai.Jobs(new AiJobFilter(), 0, 10).Items.Select(j => j.RecordId));
   }
 
   [Fact]

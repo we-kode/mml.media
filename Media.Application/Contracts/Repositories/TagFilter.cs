@@ -88,6 +88,11 @@ public class TagFilter
   public IList<string> Inverted { get; set; } = [];
 
   /// <summary>
+  /// Order of the returned records, by date if not set. Lists of folders ignore it.
+  /// </summary>
+  public RecordSort Sort { get; set; }
+
+  /// <summary>
   /// Whether the filter with the name returns the records matching none of its values.
   /// </summary>
   /// <param name="name">Name of the filter, see <see cref="Constants.FilterNames"/>.</param>

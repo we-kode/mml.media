@@ -34,6 +34,12 @@ public class RecordTranscript
   public string? Prompt { get; set; }
 
   /// <summary>
+  /// Parts of the raw text with the seconds they start and end at as JSON array or null if unknown. Removed when an admin changes the raw text.
+  /// </summary>
+  [Column(TypeName = "jsonb")]
+  public string? Segments { get; set; }
+
+  /// <summary>
   /// Date when the transcript was created.
   /// </summary>
   public DateTime CreatedAt { get; set; }

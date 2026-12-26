@@ -88,13 +88,12 @@ public interface IAiRepository
   bool Remove(Guid recordId);
 
   /// <summary>
-  /// Returns a page of the jobs, oldest first.
+  /// Returns a page of the jobs matching the <paramref name="filter"/>, oldest first.
   /// </summary>
-  /// <param name="failedOnly">Whether only failed jobs are returned.</param>
-  /// <param name="filter">Text the title of the record contains or null.</param>
+  /// <param name="filter">States, steps and text of the returned jobs.</param>
   /// <param name="skip">Number of skipped jobs.</param>
   /// <param name="take">Number of returned jobs.</param>
-  AiJobs Jobs(bool failedOnly, string? filter, int skip, int take);
+  AiJobs Jobs(AiJobFilter filter, int skip, int take);
 
   /// <summary>
   /// Makes a failed job due again.

@@ -3,7 +3,9 @@ using Media.Application.Models.Ai;
 using Media.DBContext;
 using Microsoft.EntityFrameworkCore;
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 
 namespace Media.Infrastructure.Repositories;
 
@@ -12,10 +14,10 @@ public class SqlTranscriptRepository(Func<ApplicationDBContext> contextFactory) 
   public Transcript? Get(Guid recordId)
   {
     using var context = contextFactory();
-    return context.RecordTranscripts
+    var transcript = context.RecordTranscripts
       .AsNoTracking()
       .Where(t => t.RecordId == recordId)
-      .Select(t => new Transcript
+      .Select(t => new { Transcript = new Transcript
       {
         RecordId = t.RecordId,
         RawText = t.RawText,
@@ -23,9 +25,23 @@ public class SqlTranscriptRepository(Func<ApplicationDBContext> contextFactory) 
         Prompt = t.Prompt,
         CreatedAt = t.CreatedAt,
         EditedAt = t.EditedAt,
-      })
+      }, t.Segments })
       .FirstOrDefault();
+    if (transcript == null)
+    {
+      return null;
+    }
+
+    transcript.Transcript.Segments = transcript.Segments == null
+      ? []
+      : JsonSerializer.Deserialize<List<TranscriptSegment>>(transcript.Segments, Json) ?? [];
+    return transcript.Transcript;
   }
+
+  private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+  private static string? Serialize(IList<TranscriptSegment> segments) =>
+    segments.Count == 0 ? null : JsonSerializer.Serialize(segments, Json);
 
   public bool Save(Transcript transcript, bool edited, bool force = false)
   {
@@ -41,6 +57,7 @@ public class SqlTranscriptRepository(Func<ApplicationDBContext> contextFactory) 
         RawText = transcript.RawText,
         PreparedText = prepared,
         Prompt = transcript.Prompt,
+        Segments = edited ? null : Serialize(transcript.Segments),
         EditedAt = edited ? now : null,
       });
       context.SaveChanges();
@@ -51,7 +68,10 @@ public class SqlTranscriptRepository(Func<ApplicationDBContext> contextFactory) 
     var query = context.RecordTranscripts.Where(t => t.RecordId == transcript.RecordId);
     if (edited)
     {
+      // the times belong to the transcribed text, so they are removed when an admin changes it
+      var rawText = transcript.RawText;
       return query.ExecuteUpdate(setter => setter
+        .SetProperty(t => t.Segments, t => t.RawText == rawText ? t.Segments : null)
         .SetProperty(t => t.RawText, transcript.RawText)
         .SetProperty(t => t.PreparedText, prepared)
         .SetProperty(t => t.Prompt, transcript.Prompt)
@@ -62,6 +82,7 @@ public class SqlTranscriptRepository(Func<ApplicationDBContext> contextFactory) 
       .Where(t => force || t.EditedAt == null)
       .ExecuteUpdate(setter => setter
         .SetProperty(t => t.RawText, transcript.RawText)
+        .SetProperty(t => t.Segments, Serialize(transcript.Segments))
         .SetProperty(t => t.PreparedText, prepared)
         .SetProperty(t => t.Prompt, transcript.Prompt)
         .SetProperty(t => t.CreatedAt, now)

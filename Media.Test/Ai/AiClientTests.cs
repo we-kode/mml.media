@@ -3,6 +3,7 @@ using Media.Application.Types;
 using Media.Infrastructure.Exceptions;
 using Media.Infrastructure.Services;
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -26,6 +27,15 @@ public class AiClientTests
       Request = request;
       Body = request.Content == null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
       return new HttpResponseMessage(status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };
+    }
+  }
+
+  private sealed class CallbackHandler(Func<string, (HttpStatusCode Status, string Answer)> answer) : HttpMessageHandler
+  {
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+      var (status, body) = answer(request.Content == null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken));
+      return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     }
   }
 
@@ -134,16 +144,64 @@ public class AiClientTests
   }
 
   [Fact]
+  public async Task Transcribe_ReturnsTheTimesOfTheSegments()
+  {
+    var handler = new RecordingHandler(HttpStatusCode.OK,
+      """{"text":"Hello world","segments":[{"start":0.5,"end":1.2,"text":" Hello "},{"start":1.2,"end":2,"text":"world"},{"start":2,"end":3,"text":" "}]}""");
+    var path = System.IO.Path.GetTempFileName();
+    try
+    {
+      var result = await new AiClient(new HttpClient(handler)).Transcribe(new AiEndpoint("http://stt", "whisper", null), null, path, null, CancellationToken.None);
+
+      Assert.Equal(["Hello", "world"], result.Segments.Select(s => s.Text));
+      Assert.Equal(0.5, result.Segments[0].Start);
+      Assert.Equal(2, result.Segments[1].End);
+    }
+    finally
+    {
+      System.IO.File.Delete(path);
+    }
+  }
+
+  [Fact]
+  public async Task Transcribe_AsksForTheTextOnlyIfTheTimesAreRejected()
+  {
+    var calls = 0;
+    var handler = new CallbackHandler(body =>
+    {
+      calls++;
+      return body.Contains("verbose_json")
+        ? (HttpStatusCode.BadRequest, """{"error":{"message":"response_format not supported"}}""")
+        : (HttpStatusCode.OK, """{"text":"Hello"}""");
+    });
+    var path = System.IO.Path.GetTempFileName();
+    try
+    {
+      var result = await new AiClient(new HttpClient(handler)).Transcribe(new AiEndpoint("http://stt", "gpt-4o-transcribe", null), null, path, null, CancellationToken.None);
+
+      Assert.Equal("Hello", result.Text);
+      Assert.Empty(result.Segments);
+      Assert.Equal(2, calls);
+    }
+    finally
+    {
+      System.IO.File.Delete(path);
+    }
+  }
+
+  [Fact]
   public async Task Transcribe_SendsTheFileAndReturnsTheText()
   {
     var handler = new RecordingHandler(HttpStatusCode.OK, """{"text":" Hello world "}""");
     var path = System.IO.Path.GetTempFileName();
     try
     {
-      var text = await new AiClient(new HttpClient(handler)).Transcribe(new AiEndpoint("http://stt", "whisper", null), "de", path, "previous", CancellationToken.None);
+      var result = await new AiClient(new HttpClient(handler)).Transcribe(new AiEndpoint("http://stt", "whisper", null), "de", path, "previous", CancellationToken.None);
 
-      Assert.Equal("Hello world", text);
+      Assert.Equal("Hello world", result.Text);
+      Assert.Empty(result.Segments);
       Assert.Equal("http://stt/v1/audio/transcriptions", handler.Request!.RequestUri!.AbsoluteUri);
+      Assert.Contains("verbose_json", handler.Body);
       Assert.Contains("name=model", handler.Body);
       Assert.Contains("name=language", handler.Body);
       Assert.Contains("name=prompt", handler.Body);

@@ -32,12 +32,16 @@ public class ShareStyling
   {
     Surface = "#111318",
     OnSurface = "#E1E2E8",
+    SurfaceContainer = "#1D2024",
+    SurfaceContainerHigh = "#282A2F",
     SurfaceContainerHighest = "#33353A",
     OnSurfaceVariant = "#C3C6CF",
     Primary = "#B3C6E8",
     OnPrimary = "#002E69",
     PrimaryContainer = "#004494",
     OnPrimaryContainer = "#D8E2FF",
+    SecondaryContainer = "#3B4858",
+    OnSecondaryContainer = "#D7E3F7",
     Outline = "#8D9199",
   };
 }

@@ -82,6 +82,46 @@ public interface IRecordRepository
   Record? Next(Guid id, string? filter, TagFilter tagFilter, bool filterByGroups, IEnumerable<Guid> clientGroups, bool repeat, bool shuffle);
 
   /// <summary>
+  /// Lists the records that follow the actual record in the filtered list, in the order <see cref="Next"/> plays them.
+  /// </summary>
+  /// <param name="id">Id of the actual record.</param>
+  /// <param name="filter">Record title will be filtered by given filter.</param>
+  /// <param name="tagFilter">Tags on which the records will be filtered.</param>
+  /// <param name="filterByGroups">True if records will be filtered by groups.</param>
+  /// <param name="clientGroups">List of groups for which the records will be loaded.</param>
+  /// <param name="repeat">If set, the list continues with the first record after the last one.</param>
+  /// <param name="count">Maximum number of records returned.</param>
+  /// <returns>The following records, empty if none follow.</returns>
+  IList<Record> Upcoming(Guid id, string? filter, TagFilter tagFilter, bool filterByGroups, IEnumerable<Guid> clientGroups, bool repeat, int count);
+
+  /// <summary>
+  /// Returns the stored loudness peaks of the record or null if they were not measured yet.
+  /// </summary>
+  /// <param name="id">Id of the record.</param>
+  /// <returns>The peaks or null.</returns>
+  byte[]? Peaks(Guid id);
+
+  /// <summary>
+  /// Stores the loudness <paramref name="peaks"/> of the record.
+  /// </summary>
+  /// <param name="id">Id of the record.</param>
+  /// <param name="peaks">The measured peaks.</param>
+  void SavePeaks(Guid id, byte[] peaks);
+
+  /// <summary>
+  /// Returns the ids of the records without stored peaks, the newest first.
+  /// </summary>
+  /// <returns>The ids.</returns>
+  IList<Guid> WithoutPeaks();
+
+  /// <summary>
+  /// Returns the path and the duration of the audio file of the record.
+  /// </summary>
+  /// <param name="id">Id of the record.</param>
+  /// <returns>Path and duration of the file.</returns>
+  (string Path, TimeSpan Duration) AudioFile(Guid id);
+
+  /// <summary>
   /// Checks if on record exists.
   /// </summary>
   /// <param name="id">Id of record to be checked.</param>
