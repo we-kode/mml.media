@@ -247,7 +247,7 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
             StatisticsDimension.Artist => top.Artist,
             StatisticsDimension.Album => top.Album,
             StatisticsDimension.Genre => top.Genre,
-            StatisticsDimension.Language => top.Language,
+            StatisticsDimension.Language => top.Language.ToLanguageNames(),
             _ => top.Title,
           },
           Detail = dimension is StatisticsDimension.Record or StatisticsDimension.TitleGroup or StatisticsDimension.Album ? top?.Artist : null,
@@ -343,7 +343,7 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
         .Take(take)
         .Select(r => new { r.RecordId, r.Title, r.TrackNumber, Artist = r.Artist != null ? r.Artist.Name : null, r.Date, r.Duration, r.Bitrate, Album = r.Album != null ? r.Album.AlbumName : string.Empty, Genre = r.Genre != null ? r.Genre.Name : string.Empty, Language = r.Language != null ? r.Language.Name : string.Empty, r.Checksum, r.Cover, r.Locked, r.OwnerInstance })
         .AsEnumerable()
-        .Select(r => new Record(r.RecordId, r.Title, r.TrackNumber, r.Artist, r.Date, r.Duration, r.Bitrate ?? 0, [], r.Album, r.Genre, r.Language, r.Checksum, r.Cover ?? string.Empty, r.Locked, r.OwnerInstance))],
+        .Select(r => new Record(r.RecordId, r.Title, r.TrackNumber, r.Artist, r.Date, r.Duration, r.Bitrate ?? 0, [], r.Album, r.Genre, r.Language.ToLanguageNames(), r.Checksum, r.Cover ?? string.Empty, r.Locked, r.OwnerInstance))],
     };
   }
 
