@@ -42,16 +42,10 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
       context.AiPromptTemplates.Add(entity);
     }
 
-    var changed = entity.Prompt != template.Prompt.Trim() || entity.Mode != (int)template.Mode;
     entity.Name = template.Name.Trim();
     entity.Prompt = template.Prompt.Trim();
     entity.Mode = (int)template.Mode;
     context.SaveChanges();
-    if (changed && template.TemplateId != Guid.Empty)
-    {
-      PrepareAgain([.. context.AiGenreSettings.Where(s => s.Transcribe && s.TemplateId == template.TemplateId).Select(s => s.GenreId)]);
-    }
-
     return Map(entity);
   }
 
@@ -64,11 +58,9 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
       return false;
     }
 
-    var genres = context.AiGenreSettings.Where(s => s.Transcribe && s.TemplateId == templateId).Select(s => s.GenreId).ToList();
     context.AiGenreSettings.Where(s => s.TemplateId == templateId).ExecuteUpdate(setter => setter.SetProperty(s => s.TemplateId, (Guid?)null));
     context.AiPromptTemplates.Remove(entity);
     context.SaveChanges();
-    PrepareAgain(genres);
     return true;
   }
 
@@ -105,20 +97,12 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
       context.AiGenreSettings.Add(entity);
     }
 
-    var customPrompt = string.IsNullOrWhiteSpace(setting.CustomPrompt) ? null : setting.CustomPrompt.Trim();
-    var promptChanged = entity.TemplateId != setting.TemplateId
-      || (setting.TemplateId == null && (entity.CustomPrompt != customPrompt || entity.CustomMode != (int)setting.CustomMode));
     entity.Transcribe = setting.Transcribe;
     entity.TemplateId = setting.TemplateId;
-    entity.CustomPrompt = customPrompt;
+    entity.CustomPrompt = string.IsNullOrWhiteSpace(setting.CustomPrompt) ? null : setting.CustomPrompt.Trim();
     entity.CustomMode = (int)setting.CustomMode;
     entity.TitleMode = (int)setting.TitleMode;
     context.SaveChanges();
-    if (promptChanged && setting.Transcribe)
-    {
-      PrepareAgain([setting.GenreId]);
-    }
-
     return true;
   }
 
@@ -203,25 +187,6 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
 
     context.SaveChanges();
     notifier?.JobsChanged();
-  }
-
-  // prepares the transcripts of the genres, null for the records without genre, again, except those changed by an admin
-  private void PrepareAgain(List<Guid?> genres)
-  {
-    if (genres.Count == 0)
-    {
-      return;
-    }
-
-    using var context = contextFactory();
-    var withoutGenre = genres.Contains(null);
-    var genreIds = genres.OfType<Guid>().ToList();
-    var ids = context.RecordTranscripts
-      .Where(t => t.EditedAt == null)
-      .Where(t => (t.Record.GenreId.HasValue && genreIds.Contains(t.Record.GenreId.Value)) || (withoutGenre && t.Record.GenreId == null))
-      .Select(t => t.RecordId)
-      .ToList();
-    Enqueue(ids, AiJobStep.Prepare, false);
   }
 
   public int EnqueueMissing()

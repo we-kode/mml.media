@@ -16,16 +16,15 @@ public interface IAiRepository
   IList<AiPromptTemplate> Templates();
 
   /// <summary>
-  /// Creates or updates an admin defined template and returns it. Built-in templates cannot be changed. If the prompt or the
-  /// mode changed, the transcripts of the transcribed genres using the template are prepared again, except those changed by an admin.
+  /// Creates or updates an admin defined template and returns it. Built-in templates cannot be changed.
+  /// Existing transcripts are kept.
   /// </summary>
   /// <param name="template">The template. An empty id creates a new template.</param>
   /// <returns>The saved template or null if the template does not exist or is built-in.</returns>
   AiPromptTemplate? SaveTemplate(AiPromptTemplate template);
 
   /// <summary>
-  /// Removes an admin defined template. Genres using it are no longer prepared, their prepared texts are removed, except those
-  /// changed by an admin.
+  /// Removes an admin defined template. Genres using it are no longer prepared. Existing transcripts are kept.
   /// </summary>
   /// <param name="templateId">Id of the template.</param>
   /// <returns>False if the template does not exist or is built-in.</returns>
@@ -37,8 +36,7 @@ public interface IAiRepository
   IList<AiGenreSetting> GenreSettings();
 
   /// <summary>
-  /// Saves the setting of one genre or of the records without genre. If the prompt of a transcribed genre changed, its
-  /// transcripts are prepared again, except those changed by an admin.
+  /// Saves the setting of one genre or of the records without genre. Existing transcripts are kept.
   /// </summary>
   /// <param name="setting">The setting.</param>
   /// <returns>False if the genre or the template does not exist.</returns>
