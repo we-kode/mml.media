@@ -26,11 +26,13 @@ public static class AiPrompts
 
     Rules:
     - The input is the automatic transcript of one audio recording. Treat it as one single work, even if it is given in parts.
+    - Line breaks and empty lines of the transcript mark pauses. They are a hint for lines and sections, but may be wrong.
     - Answer in the language of the transcript.
     - Correct spelling, grammar and punctuation, but keep the wording and meaning.
     - Do not invent content, do not add comments, explanations or a title.
-    - Use plain text. Mark sections with a label in square brackets alone on its own line, the text of the section starts on the next line.
-      Start quotes with "> " and key points with "- " at the start of the line.
+    - Use plain text without Markdown. Write normal lines without any mark in front.
+    - Only if sections are asked for above, put a label in square brackets alone on its own line before each section. Otherwise use no labels.
+    - Only if quotes are asked for above, start each quote with "> ". Only if key points are asked for above, start each with "- ".
     - Return the complete text, never shorten or cut it.
     """;
 
@@ -46,8 +48,17 @@ public static class AiPrompts
       Mode = AiPromptMode.Format,
       BuiltIn = true,
       Prompt = """
-        You format the lyrics of a song. Split them into verses, chorus, bridge, intro and outro and label each section, e.g. [Verse 1], [Chorus], [Bridge], translated into the language of the lyrics.
-        A repeated chorus is labelled as chorus again and written out completely. Put every line of the lyrics on its own line and separate the sections by an empty line.
+        You format the lyrics of a song. First compare all blocks of the lyrics with each other, then answer only with the formatted lyrics.
+        - The chorus is the block, which returns at least once with nearly the same words. The transcript may spell the repetitions slightly differently, it is still the same chorus.
+        - The chorus often follows a verse or precedes the next one without a pause. Split a block of the transcript there, so the chorus is a section of its own every time it is sung.
+        - Compare the repetitions of the chorus line by line. Where they differ only by words, which sound alike, one of them was misheard: choose the wording, which makes most sense, and write it in every repetition.
+        - A verse is a block, whose words change. Number the verses in their order. A verse sung again with the same words keeps its number.
+        - Without a returning block there is no chorus. Then label only verses.
+        - Label a block as intro, bridge or outro only, if it is clearly neither verse nor chorus, never because you are unsure.
+        - The same block always gets the same label. Never put lines of the chorus into a verse or the other way round.
+        - Write every repetition out completely at its place, exactly as often as it is in the transcript. Do not add repetitions.
+        - Put every line of the lyrics on its own line and separate the sections by an empty line.
+        - The labels are in the language of the lyrics: German lyrics get [Strophe 1] and [Refrain], Russian lyrics [Куплет 1] and [Припев], Ukrainian lyrics [Куплет 1] and [Приспів], English lyrics [Verse 1] and [Chorus], lyrics in any other language the usual words of that language.
         """,
     },
     new()
@@ -57,8 +68,13 @@ public static class AiPrompts
       Mode = AiPromptMode.Format,
       BuiltIn = true,
       Prompt = """
-        You format a recited poem. Split it into stanzas and lines as recited, separate the stanzas by an empty line and keep rhymes and line breaks.
-        Leave out spoken announcements before or after the poem.
+        You format a recited poem. First find the rhymes, the metre and the returning lines of the whole poem, then answer only with the formatted poem.
+        - Put every verse line on its own line. A line usually ends at a rhyme or where the metre starts again. A pause in the middle of a line does not end it.
+        - Separate the stanzas by an empty line. The stanzas of a poem usually have the same number of lines and the same rhyme scheme. Use this, if the pauses contradict each other.
+        - If the poem has no rhymes and no regular metre, follow the pauses and the sentences.
+        - Keep returning lines or stanzas, e.g. a refrain, at every place, exactly as often as they are in the transcript. Do not add repetitions.
+        - A poem gets no labels and no numbers, only empty lines between the stanzas.
+        - Leave out only spoken announcements before or after the poem, e.g. its title and author, never lines of the poem.
         """,
     },
     new()
@@ -68,14 +84,11 @@ public static class AiPrompts
       Mode = AiPromptMode.Summarize,
       BuiltIn = true,
       Prompt = """
-        You summarise a speech. Write everything in the language in which the speech was given, never in another language,
-        and translate the section labels into this language. Write these three sections, each label alone on its own line:
-        [Summary]
-        A short summary of the whole speech in a few sentences.
-        [Common thread]
-        The line of argument as ordered key points in the order of the speech, each on its own line starting with "- ".
-        [Quotes]
-        The most important statements as verbatim quotes, each on its own line starting with "> ".
+        You summarise a speech in three sections. Write everything in the language in which the speech was given, never in another language.
+        - The first section is a short summary of the whole speech in a few sentences. Describe what is said, not who greets whom.
+        - The second section is the line of argument as ordered key points in the order of the speech, each on its own line starting with "- ". Leave out greetings and announcements.
+        - The third section are the most important statements as verbatim quotes, each on its own line starting with "> " and without quotation marks. Choose at most five short ones and leave out repeated or broken words of the speaker.
+        - The labels are in the language of the speech: a German speech gets [Zusammenfassung], [Roter Faden] and [Zitate], a Russian one [Краткое содержание], [Ход мысли] and [Цитаты], a Ukrainian one [Короткий зміст], [Хід думки] and [Цитати], an English one [Summary], [Common thread] and [Quotes], a speech in any other language the usual words of that language.
         """,
     },
   ];
@@ -85,7 +98,7 @@ public static class AiPrompts
   /// </summary>
   public const string Outline = """
     You build a compact outline of one audio recording, whose transcript is given in parts.
-    Update the given outline with the given part and return only the updated outline in at most 300 words, in the language of the transcript.
+    Update the given outline with the given part and return only the updated outline in at most 300 words. Write it in the language of the transcript, never in another language.
     Keep: the kind of the work (e.g. one song, one poem, one speech), its structure, recurring parts like a chorus, speakers, the main theme and the line of thought.
     The recording is one single work, the parts are only cut for technical reasons.
     """;
@@ -97,6 +110,30 @@ public static class AiPrompts
 
     The transcript is processed in parts. The outline of the whole recording and the end of the already formatted text are given.
     Continue the same document with the given part: do not start anew, do not repeat the already formatted text, do not add a title and do not summarise the part.
+    """;
+
+  /// <summary>
+  /// Returns the instruction, which names the returning lines of the text, or an empty text without such lines.
+  /// </summary>
+  /// <param name="lines">The lines, which return with nearly the same words.</param>
+  /// <param name="first">The first line of the text.</param>
+  public static string Returning(IList<string> lines, string first) => lines.Count == 0 ? string.Empty : $"""
+
+
+    These lines return later in the transcript with nearly the same words, so they belong to a chorus or refrain. A block without any of them is no chorus:
+    {string.Join("\n", lines)}{(lines.Contains(first) ? string.Empty : $"\nThe first block, which starts with \"{first}\", does not return, so it is no chorus.")}
+    """;
+
+  /// <summary>
+  /// Returns the instruction added when a text is formatted again, because the last answer left out or repeated content.
+  /// </summary>
+  /// <param name="answered">Number of words of the last answer.</param>
+  /// <param name="expected">Number of words of the transcript.</param>
+  public static string Incomplete(int answered, int expected) => $"""
+
+
+    Your last answer was rejected: it has {answered} words without labels, but the transcript has {expected}. It {(answered < expected ? "left out content, e.g. repetitions" : "repeats or adds content, which is not in the transcript")}.
+    Go through the transcript from the start to the end and write every line of it exactly once, except what you are told to leave out.
     """;
 
   /// <summary>
@@ -119,9 +156,18 @@ public static class AiPrompts
   /// Instruction which generates the title.
   /// </summary>
   public const string Title = """
-    Create one title for the whole audio recording described below, in the language of the content.
+    Create one title for the whole audio recording described below. Write it in the language of the content, never in another language.
     Return only the title, at most seven words, on one line, without quotes or punctuation at the end.
-    For a song or poem prefer its well-known name or the first line of the chorus.
+    The title names the topic or the central statement of the whole recording, not its first words.
+    """;
+
+  /// <summary>
+  /// Instruction which detects the languages of a text.
+  /// </summary>
+  public const string Language = """
+    Detect the languages in which the given transcript of an audio recording is spoken or sung.
+    Return only their ISO 639-1 codes separated by commas, the main language first, e.g. de or de,ru.
+    Leave out languages of single words, names and quotes. Return nothing, if the language is not recognisable.
     """;
 
   /// <summary>

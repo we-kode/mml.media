@@ -17,9 +17,10 @@ public interface IAiClient
   /// <param name="language">The optional language hint.</param>
   /// <param name="filePath">Path of the audio file.</param>
   /// <param name="prompt">The end of the transcript of the previous segment or null.</param>
+  /// <param name="temperature">Randomness of the transcription, 0 for the most probable text.</param>
   /// <param name="cancellationToken">Cancels the request.</param>
   /// <returns>The transcript with the times of its parts.</returns>
-  Task<Transcription> Transcribe(AiEndpoint endpoint, string? language, string filePath, string? prompt, CancellationToken cancellationToken);
+  Task<Transcription> Transcribe(AiEndpoint endpoint, string? language, string filePath, string? prompt, double temperature, CancellationToken cancellationToken);
 
   /// <summary>
   /// Sends one chat request without output limit.
@@ -30,6 +31,13 @@ public interface IAiClient
   /// <param name="cancellationToken">Cancels the request.</param>
   /// <returns>The answer without reasoning and whether it was cut off, because the context was exhausted.</returns>
   Task<(string Content, bool Truncated)> Chat(AiConfiguration configuration, string system, string user, CancellationToken cancellationToken);
+
+  /// <summary>
+  /// Returns the models the API offers. The model of the endpoint is not used.
+  /// </summary>
+  /// <param name="endpoint">The API.</param>
+  /// <param name="cancellationToken">Cancels the request.</param>
+  Task<IList<AiModel>> Models(AiEndpoint endpoint, CancellationToken cancellationToken);
 
   /// <summary>
   /// Returns the embeddings of the texts in their order.

@@ -51,6 +51,18 @@ public interface IAiRepository
   AiRecordPlan? Plan(Guid recordId);
 
   /// <summary>
+  /// Returns what the titles of the records of a genre are created from.
+  /// </summary>
+  /// <param name="genre">Name of the genre or null for the records without genre.</param>
+  AiTitleMode TitleMode(string? genre);
+
+  /// <summary>
+  /// Returns whether the record has a job, which did not fail finally.
+  /// </summary>
+  /// <param name="recordId">The record.</param>
+  bool HasOpenJob(Guid recordId);
+
+  /// <summary>
   /// Creates jobs for the records or resets their existing jobs, keeping the earliest step.
   /// </summary>
   /// <param name="recordIds">The records.</param>

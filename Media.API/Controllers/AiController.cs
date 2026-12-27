@@ -36,9 +36,15 @@ namespace Media.API.Controllers;
 public class AiController(
   AiSettingsService settingsService,
   IAiRepository aiRepository,
+  IAiSuggester suggester,
   AiActivity activity,
   IAuthorizationClient authClient) : ControllerBase
 {
+  /// <summary>
+  /// Time after which a suggestion is given up.
+  /// </summary>
+  public static readonly TimeSpan SuggestionTimeout = TimeSpan.FromMinutes(5);
+
   /// <summary>
   /// Returns which AI features are available. Clients use it to show transcripts and the semantic search.
   /// </summary>
@@ -94,6 +100,103 @@ public class AiController(
 
     var result = await settingsService.Test(api, request).ConfigureAwait(false);
     return result == null ? NotFound() : result;
+  }
+
+  /// <summary>
+  /// Returns the models of the transcription, chat or embedding API with the passed settings; a key of null uses the stored key, an empty key none.
+  /// </summary>
+  /// <param name="api">transcription, chat or embedding.</param>
+  /// <param name="request">The settings to use.</param>
+  /// <response code="400">If an endpoint is no http(s) URL, the language code or the effort level is invalid.</response>
+  /// <response code="404">If the API is unknown.</response>
+  [HttpPost("models/{api}")]
+  [RequirePermission(Permissions.Settings.Ai)]
+  [ProducesResponseType(StatusCodes.Status400BadRequest)]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  public async Task<ActionResult<AiModelsResponse>> Models([FromRoute] string api, [FromBody] AiSettingsRequest request)
+  {
+    if (!request.IsValid())
+    {
+      return BadRequest();
+    }
+
+    var result = await settingsService.Models(api, request).ConfigureAwait(false);
+    return result == null ? NotFound() : result;
+  }
+
+  /// <summary>
+  /// Returns which values the AI can suggest for a record. Nothing is available, if the AI processing is disabled, a needed API is not
+  /// configured or the record belongs to another instance.
+  /// </summary>
+  /// <param name="recordId">The record.</param>
+  /// <param name="genre">Name of the genre, which determines how the title is created, or null without genre.</param>
+  /// <response code="404">If the record does not exist.</response>
+  [HttpGet("suggestions/{recordId:Guid}")]
+  [RequirePermission(Permissions.Records.Edit)]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  public ActionResult<AiSuggestions> Suggestions([FromRoute] Guid recordId, [FromQuery] string? genre = null)
+  {
+    var available = suggester.Available(recordId, genre, settingsService.Current());
+    return available == null ? NotFound() : available;
+  }
+
+  /// <summary>
+  /// Suggests a title for a record from its content. Nothing is stored.
+  /// </summary>
+  /// <param name="recordId">The record.</param>
+  /// <param name="genre">Name of the genre, which determines how the title is created, or null without genre.</param>
+  /// <param name="cancellationToken">Cancels the request.</param>
+  /// <response code="404">If the record does not exist.</response>
+  /// <response code="409">If no title can be suggested with the current settings.</response>
+  [HttpPost("suggestions/{recordId:Guid}/title")]
+  [RequirePermission(Permissions.Records.Edit)]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  [ProducesResponseType(StatusCodes.Status409Conflict)]
+  public Task<ActionResult<AiSuggestionResponse>> SuggestTitle([FromRoute] Guid recordId, [FromQuery] string? genre = null, CancellationToken cancellationToken = default) =>
+    Suggest(recordId, genre, available => available.Title, (configuration, token) => suggester.Title(recordId, genre, configuration, token), cancellationToken);
+
+  /// <summary>
+  /// Detects the languages of a record from its content, also if its genre is not transcribed. Nothing is stored.
+  /// </summary>
+  /// <param name="recordId">The record.</param>
+  /// <param name="cancellationToken">Cancels the request.</param>
+  /// <response code="404">If the record does not exist.</response>
+  /// <response code="409">If the language cannot be detected with the current settings.</response>
+  [HttpPost("suggestions/{recordId:Guid}/language")]
+  [RequirePermission(Permissions.Records.Edit)]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  [ProducesResponseType(StatusCodes.Status409Conflict)]
+  public Task<ActionResult<AiSuggestionResponse>> SuggestLanguage([FromRoute] Guid recordId, CancellationToken cancellationToken = default) =>
+    Suggest(recordId, null, available => available.Language, (configuration, token) => suggester.Language(recordId, configuration, token), cancellationToken);
+
+  private async Task<ActionResult<AiSuggestionResponse>> Suggest(
+    Guid recordId,
+    string? genre,
+    Func<AiSuggestions, bool> isAvailable,
+    Func<AiConfiguration, CancellationToken, Task<string?>> suggest,
+    CancellationToken cancellationToken)
+  {
+    var configuration = settingsService.Current();
+    if (suggester.Available(recordId, genre, configuration) is not { } available)
+    {
+      return NotFound();
+    }
+
+    if (!isAvailable(available))
+    {
+      return Conflict();
+    }
+
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    timeout.CancelAfter(SuggestionTimeout);
+    try
+    {
+      return new AiSuggestionResponse { Success = true, Value = await suggest(configuration, timeout.Token).ConfigureAwait(false) };
+    }
+    catch (Exception e) when (AiSettingsService.IsRequestError(e) && !cancellationToken.IsCancellationRequested)
+    {
+      return new AiSuggestionResponse { Success = false, Message = AiSettingsService.ErrorMessage(e) };
+    }
   }
 
   /// <summary>
@@ -159,6 +262,7 @@ public class AiController(
       TemplateId = request.TemplateId,
       CustomPrompt = request.CustomPrompt,
       CustomMode = request.CustomMode,
+      TitleMode = request.TitleMode,
     }) ? Ok() : NotFound();
   }
 
@@ -193,6 +297,17 @@ public class AiController(
 
     return jobs;
   }
+
+  /// <summary>
+  /// Returns whether a record is processed or waits for its processing, so an opened transcript is updated afterwards.
+  /// </summary>
+  /// <param name="recordId">The record.</param>
+  [HttpGet("jobs/{recordId:Guid}")]
+  [RequirePermission(Permissions.Transcripts.View, Permissions.AiJobs.View)]
+  public AiProcessingResponse Processing([FromRoute] Guid recordId) => new()
+  {
+    Processing = settingsService.Status().Enabled && (activity.Find(recordId) != null || aiRepository.HasOpenJob(recordId)),
+  };
 
   /// <summary>
   /// Cancels the job of a record. A running job is stopped. The record keeps the transcript created so far.

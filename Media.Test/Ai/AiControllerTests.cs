@@ -27,6 +27,7 @@ public class AiControllerTests
   private readonly AiActivity activity = new();
   private readonly Mock<IAiJobScheduler> scheduler = new();
   private readonly Mock<IAiClient> client = new();
+  private readonly Mock<IAiSuggester> suggester = new();
   private readonly AiSettingsService service;
 
   public AiControllerTests()
@@ -36,7 +37,7 @@ public class AiControllerTests
     service = new AiSettingsService(settings.Object, vectors.Object, new EphemeralDataProtectionProvider(), client.Object, scheduler.Object, activity);
   }
 
-  private AiController Create() => new(service, ai.Object, activity, new Mock<IAuthorizationClient>().GrantAll().Object)
+  private AiController Create() => new(service, ai.Object, suggester.Object, activity, new Mock<IAuthorizationClient>().GrantAll().Object)
   {
     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", TestEnvironment.AdminSubject), new Claim("role", "Admin")], "test")) } },
   };
@@ -286,5 +287,102 @@ public class AiControllerTests
 
     Assert.False(result.Success);
     Assert.Equal(429, result.StatusCode);
+  }
+
+  [Theory]
+  [InlineData("transcription", new[] { "plain", "whisper" })]
+  [InlineData("chat", new[] { "llm", "plain" })]
+  public async Task Models_AreSortedAndOnlyOfTheKindOfTheApi(string api, string[] expected)
+  {
+    client.Setup(c => c.Models(It.IsAny<AiEndpoint>(), It.IsAny<System.Threading.CancellationToken>()))
+      .ReturnsAsync([new("whisper", "automatic-speech-recognition"), new("plain", null), new("voice", "text-to-speech"), .. api == "chat" ? new AiModel[] { new("llm", "generate") } : []]);
+
+    var result = (await Create().Models(api, Request())).Value!;
+
+    Assert.True(result.Success);
+    Assert.Equal(expected, result.Models);
+  }
+
+  [Theory]
+  [InlineData("True", true, true)]
+  [InlineData("True", false, false)]
+  [InlineData("False", true, false)]
+  public void Processing_NeedsAnOpenJobAndActiveAi(string enabled, bool open, bool expected)
+  {
+    var record = Guid.NewGuid();
+    values[AiSettings.EnabledKey] = enabled;
+    ai.Setup(a => a.HasOpenJob(record)).Returns(open);
+
+    Assert.Equal(expected, Create().Processing(record).Processing);
+  }
+
+  [Fact]
+  public void Processing_IncludesARunningJob()
+  {
+    var job = new AiJob { RecordId = Guid.NewGuid() };
+    values[AiSettings.EnabledKey] = "True";
+    var run = activity.Start(job, System.Threading.CancellationToken.None);
+
+    Assert.True(Create().Processing(job.RecordId).Processing);
+    activity.Finish(run);
+    Assert.False(Create().Processing(job.RecordId).Processing);
+  }
+
+  [Theory]
+  [InlineData(null)]
+  [InlineData("transcription")]
+  public async Task Models_OfServersWithoutKnownTasksAreAllOffered(string? task)
+  {
+    client.Setup(c => c.Models(It.IsAny<AiEndpoint>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync([new("llm", null), new("whisper-1", task)]);
+
+    foreach (var api in new[] { "transcription", "chat", "embedding" })
+    {
+      Assert.Equal(["llm", "whisper-1"], (await Create().Models(api, Request())).Value!.Models);
+    }
+  }
+
+  [Fact]
+  public async Task Models_ReportErrorsAndRejectInvalidRequests()
+  {
+    client.Setup(c => c.Models(It.IsAny<AiEndpoint>(), It.IsAny<System.Threading.CancellationToken>()))
+      .ThrowsAsync(new Media.Infrastructure.Exceptions.AiRequestException("401 Unauthorized"));
+    var invalid = Request();
+    invalid.ChatEndpoint = "http://localhost";
+
+    var failed = (await Create().Models("chat", Request())).Value!;
+
+    Assert.False(failed.Success);
+    Assert.Equal("401 Unauthorized", failed.Message);
+    Assert.IsType<NotFoundResult>((await Create().Models("unknown", Request())).Result);
+    Assert.IsType<BadRequestResult>((await Create().Models("chat", invalid)).Result);
+  }
+
+  [Fact]
+  public async Task Suggest_ReturnsTheValueOrTheErrorOnlyIfAvailable()
+  {
+    var record = Guid.NewGuid();
+    Assert.IsType<NotFoundResult>((await Create().SuggestTitle(record)).Result);
+
+    suggester.Setup(s => s.Available(record, It.IsAny<string?>(), It.IsAny<AiConfiguration>())).Returns(new AiSuggestions(true, false));
+    suggester.Setup(s => s.Title(record, "Songs", It.IsAny<AiConfiguration>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync("Amazing Grace");
+    Assert.Equal("Amazing Grace", (await Create().SuggestTitle(record, "Songs")).Value!.Value);
+    Assert.IsType<ConflictResult>((await Create().SuggestLanguage(record)).Result);
+
+    suggester.Setup(s => s.Title(record, null, It.IsAny<AiConfiguration>(), It.IsAny<System.Threading.CancellationToken>()))
+      .ThrowsAsync(new Media.Infrastructure.Exceptions.AiRequestException("429"));
+    var failed = (await Create().SuggestTitle(record)).Value!;
+    Assert.False(failed.Success);
+    Assert.Equal("429", failed.Message);
+  }
+
+  [Theory]
+  [InlineData(nameof(AiController.Suggestions))]
+  [InlineData(nameof(AiController.SuggestTitle))]
+  [InlineData(nameof(AiController.SuggestLanguage))]
+  public void Suggestions_NeedOnlyThePermissionToEditRecords(string action)
+  {
+    var attribute = Assert.Single(typeof(AiController).GetMethod(action)!.GetCustomAttributes(typeof(Media.API.Authorization.RequirePermissionAttribute), false));
+
+    Assert.Equal([Media.Application.Constants.Permissions.Records.Edit], ((Media.API.Authorization.RequirePermissionAttribute)attribute).AnyOf);
   }
 }

@@ -5,85 +5,105 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Media.Infrastructure.IO;
 
 /// <summary>
-/// Splits audio files with ffmpeg into mono MP3 segments, which stay far below the upload limit of 25 MB of the transcription APIs.
+/// Splits audio files with ffmpeg into short mono MP3 parts for the transcription.
 /// </summary>
-public partial class AudioSegmenter : IAudioSegmenter
+public class AudioSegmenter : IAudioSegmenter
 {
-  /// <summary>Target length of a segment in seconds.</summary>
-  public const double SegmentSeconds = 600;
+  /// <summary>Maximum length of a part in seconds. Whisper models listen to 30 seconds at once.</summary>
+  public const double PartSeconds = 30;
 
-  /// <summary>Seconds before the target end of a segment, in which a silence is searched to cut at.</summary>
-  public const double SilenceWindow = 90;
+  /// <summary>Seconds before the maximum end of a part, in which the quietest moment is searched to cut at.</summary>
+  public const double QuietWindow = 8;
 
-  /// <summary>Seconds a segment overlaps the previous one, if it is not cut at a silence.</summary>
-  public const double Overlap = 3;
+  /// <summary>Length of a measured loudness in seconds.</summary>
+  public const double LoudnessStep = 0.1;
+
+  private const int LoudnessRate = 8000;
 
   /// <summary>Time after which a hanging ffmpeg is stopped, so the following jobs are not blocked.</summary>
   public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(30);
 
   private const string Executable = "ffmpeg";
 
-  public async Task<IList<(string Path, double Start, bool Overlaps)>> Split(string inputPath, string folder, CancellationToken cancellationToken)
+  public async Task<IList<(string Path, double Start, double End)>> Split(string inputPath, string folder, CancellationToken cancellationToken)
   {
-    var analysis = await Run(["-hide_banner", "-nostdin", "-i", inputPath, "-af", "silencedetect=noise=-35dB:d=0.4", "-f", "null", "-"], cancellationToken).ConfigureAwait(false);
-    var duration = Duration().Match(analysis) is { Success: true } match
-      ? TimeSpan.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture).TotalSeconds
-      : throw new InvalidOperationException("The duration of the audio could not be determined.");
-    var silences = SilenceEnd().Matches(analysis)
-      .Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) - (double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) / 2))
-      .ToList();
+    var raw = Path.Combine(folder, $"loudness_{Guid.NewGuid():N}.raw");
+    await Run(["-hide_banner", "-nostdin", "-y", "-i", inputPath, "-vn", "-ac", "1", "-ar", LoudnessRate.ToString(CultureInfo.InvariantCulture), "-f", "s16le", raw], cancellationToken).ConfigureAwait(false);
+    var cuts = PlanCuts(Loudness(raw));
+    File.Delete(raw);
 
-    var segments = new List<(string Path, double Start, bool Overlaps)>();
-    foreach (var (start, end, overlaps) in PlanCuts(duration, silences))
+    // one run of ffmpeg writes all parts, so long recordings are decoded only once
+    var pattern = $"part_{Guid.NewGuid():N}_";
+    var times = string.Join(',', cuts.Skip(1).Select(cut => Seconds(cut.Start)));
+    await Run(["-hide_banner", "-nostdin", "-y", "-i", inputPath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-f", "segment",
+      .. times.Length == 0 ? new[] { "-segment_time", Seconds(cuts[0].End + 1) } : ["-segment_times", times],
+      "-reset_timestamps", "1", "-segment_format", "mp3", Path.Combine(folder, $"{pattern}%05d.mp3")], cancellationToken).ConfigureAwait(false);
+    var files = Directory.GetFiles(folder, $"{pattern}*.mp3").Order(StringComparer.Ordinal).ToList();
+    if (files.Count != cuts.Count)
     {
-      var path = Path.Combine(folder, $"segment_{segments.Count:D4}.mp3");
-      await Run(["-hide_banner", "-nostdin", "-y", "-ss", Seconds(start), "-t", Seconds(end - start), "-i", inputPath,
-        "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-f", "mp3", path], cancellationToken).ConfigureAwait(false);
-      segments.Add((path, start, overlaps));
+      throw new InvalidOperationException($"ffmpeg wrote {files.Count} instead of {cuts.Count} parts.");
     }
 
-    return segments;
+    return [.. files.Zip(cuts, (path, cut) => (path, cut.Start, cut.End))];
   }
 
   /// <summary>
-  /// Returns the segments of an audio: each ends at the latest silence within the window before its target end, or at the target end overlapping the next segment.
-  /// The last segment may be longer than the target length by up to the window.
+  /// Returns the parts of an audio: each ends at the quietest moment within the window before its maximum end.
   /// </summary>
-  /// <param name="duration">Duration of the audio in seconds.</param>
-  /// <param name="silences">Middles of the silences in seconds.</param>
-  /// <returns>Start and end of each segment and whether it overlaps the previous one.</returns>
-  public static IList<(double Start, double End, bool Overlaps)> PlanCuts(double duration, IList<double> silences)
+  /// <param name="loudness">The loudness of each step of the audio.</param>
+  /// <returns>Start and end of each part in seconds.</returns>
+  public static IList<(double Start, double End)> PlanCuts(IReadOnlyList<double> loudness)
   {
-    var segments = new List<(double Start, double End, bool Overlaps)>();
-    var start = 0.0;
-    var overlaps = false;
-    while (duration - start > SegmentSeconds + SilenceWindow)
+    const int maximum = (int)(PartSeconds / LoudnessStep);
+    const int window = (int)(QuietWindow / LoudnessStep);
+    var parts = new List<(double Start, double End)>();
+    var start = 0;
+    while (loudness.Count - start > maximum)
     {
-      var target = start + SegmentSeconds;
-      var silence = silences.Where(s => s > target - SilenceWindow && s <= target).DefaultIfEmpty(double.NaN).Max();
-      if (!double.IsNaN(silence))
-      {
-        segments.Add((start, silence, overlaps));
-        start = silence;
-        overlaps = false;
-      }
-      else
-      {
-        segments.Add((start, target, overlaps));
-        start = target - Overlap;
-        overlaps = true;
-      }
+      // the neighbours count as well, so a pause is preferred to a short drop
+      var end = Enumerable.Range(start + maximum - window, window)
+        .MinBy(step => loudness[step - 1] + loudness[step] + loudness[Math.Min(step + 1, loudness.Count - 1)]);
+      parts.Add((start * LoudnessStep, end * LoudnessStep));
+      start = end;
     }
 
-    segments.Add((start, duration, overlaps));
-    return segments;
+    parts.Add((start * LoudnessStep, loudness.Count * LoudnessStep));
+    return parts;
+  }
+
+  // reads the samples step by step, because those of long recordings are large
+  private static List<double> Loudness(string path)
+  {
+    var loudness = new List<double>();
+    var buffer = new byte[(int)(LoudnessRate * LoudnessStep) * sizeof(short)];
+    using var file = File.OpenRead(path);
+    for (int read; (read = file.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false)) >= sizeof(short);)
+    {
+      var sum = 0d;
+      foreach (var value in MemoryMarshal.Cast<byte, short>(buffer.AsSpan(0, read / sizeof(short) * sizeof(short))))
+      {
+        sum += (double)value * value;
+      }
+
+      loudness.Add(sum / (read / sizeof(short)));
+    }
+
+    return loudness;
+  }
+
+  public async Task<string> Cut(string inputPath, string folder, double start, double seconds, CancellationToken cancellationToken)
+  {
+    var path = Path.Combine(folder, $"segment_{Guid.NewGuid():N}.mp3");
+    await Run(["-hide_banner", "-nostdin", "-y", "-ss", Seconds(start), "-t", Seconds(seconds), "-i", inputPath,
+      "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-f", "mp3", path], cancellationToken).ConfigureAwait(false);
+    return path;
   }
 
   private static string Seconds(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
@@ -127,10 +147,4 @@ public partial class AudioSegmenter : IAudioSegmenter
       }
     }
   }
-
-  [GeneratedRegex(@"Duration:\s*(\d+:\d{2}:\d{2}(?:\.\d+)?)")]
-  private static partial Regex Duration();
-
-  [GeneratedRegex(@"silence_end:\s*([\d\.]+)\s*\|\s*silence_duration:\s*([\d\.]+)")]
-  private static partial Regex SilenceEnd();
 }

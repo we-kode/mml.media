@@ -1,6 +1,7 @@
 using Media.Infrastructure.IO;
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -9,37 +10,6 @@ namespace Media.Test.Ai;
 
 public class AudioSegmenterTests
 {
-  [Fact]
-  public void PlanCuts_KeepsShortAudioInOneSegment()
-  {
-    var segment = Assert.Single(AudioSegmenter.PlanCuts(650, []));
-
-    Assert.Equal((0d, 650d, false), segment);
-  }
-
-  [Fact]
-  public void PlanCuts_CutsAtTheLatestSilenceBeforeTheTarget()
-  {
-    var segments = AudioSegmenter.PlanCuts(1250, [100, 540, 580, 700]);
-
-    Assert.Equal(2, segments.Count);
-    Assert.Equal((0d, 580d, false), segments[0]);
-    Assert.Equal((580d, 1250d, false), segments[1]);
-  }
-
-  [Fact]
-  public void PlanCuts_OverlapsWithoutSilence()
-  {
-    var segments = AudioSegmenter.PlanCuts(3600, []);
-
-    Assert.Equal(6, segments.Count);
-    Assert.Equal((0d, 600d, false), segments[0]);
-    Assert.Equal(600 - AudioSegmenter.Overlap, segments[1].Start);
-    Assert.True(segments[1].Overlaps);
-    Assert.Equal(3600d, segments[^1].End);
-    Assert.All(segments, s => Assert.True(s.End - s.Start <= AudioSegmenter.SegmentSeconds + AudioSegmenter.SilenceWindow));
-  }
-
   /// <summary>
   /// Runs ffmpeg on the recording, whose path is set in the environment variable MEDIA_TEST_AUDIO.
   /// </summary>
@@ -54,12 +24,36 @@ public class AudioSegmenterTests
       var segments = await new AudioSegmenter().Split(input!, folder, CancellationToken.None);
 
       Assert.NotEmpty(segments);
-      Assert.False(segments[0].Overlaps);
-      Assert.All(segments, segment => Assert.InRange(new FileInfo(segment.Path).Length, 1, 25L * 1024 * 1024));
+      Assert.Equal(0, segments[0].Start);
+      Assert.Equal(segments.OrderBy(segment => segment.Start), segments);
+      Assert.All(segments, segment => Assert.InRange(new FileInfo(segment.Path).Length, 1, 250L * 1024));
     }
     finally
     {
       Directory.Delete(folder, recursive: true);
     }
+  }
+
+  [Fact]
+  public void PlanCuts_CutsAtTheQuietestMoment()
+  {
+    var loudness = Enumerable.Repeat(100d, 500).ToArray();
+    loudness[249] = loudness[250] = loudness[251] = 1;
+    loudness[100] = 0;
+
+    var parts = AudioSegmenter.PlanCuts(loudness);
+
+    Assert.Equal(2, parts.Count);
+    Assert.Equal(25, parts[0].End, 3);
+    Assert.Equal((25d, 50d), (Math.Round(parts[1].Start, 3), Math.Round(parts[1].End, 3)));
+  }
+
+  [Fact]
+  public void PlanCuts_NeverExceedsHalfAMinute()
+  {
+    var parts = AudioSegmenter.PlanCuts(new double[6000]);
+
+    Assert.All(parts, part => Assert.InRange(part.End - part.Start, 0.1, AudioSegmenter.PartSeconds));
+    Assert.Equal(600, parts[^1].End, 3);
   }
 }

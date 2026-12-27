@@ -4,6 +4,7 @@ using Media.Infrastructure.Exceptions;
 using Media.Infrastructure.Services;
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -151,7 +152,7 @@ public class AiClientTests
     var path = System.IO.Path.GetTempFileName();
     try
     {
-      var result = await new AiClient(new HttpClient(handler)).Transcribe(new AiEndpoint("http://stt", "whisper", null), null, path, null, CancellationToken.None);
+      var result = await new AiClient(new HttpClient(handler)).Transcribe(new AiEndpoint("http://stt", "whisper", null), null, path, null, 0, CancellationToken.None);
 
       Assert.Equal(["Hello", "world"], result.Segments.Select(s => s.Text));
       Assert.Equal(0.5, result.Segments[0].Start);
@@ -177,7 +178,7 @@ public class AiClientTests
     var path = System.IO.Path.GetTempFileName();
     try
     {
-      var result = await new AiClient(new HttpClient(handler)).Transcribe(new AiEndpoint("http://stt", "gpt-4o-transcribe", null), null, path, null, CancellationToken.None);
+      var result = await new AiClient(new HttpClient(handler)).Transcribe(new AiEndpoint("http://stt", "gpt-4o-transcribe", null), null, path, null, 0, CancellationToken.None);
 
       Assert.Equal("Hello", result.Text);
       Assert.Empty(result.Segments);
@@ -196,7 +197,7 @@ public class AiClientTests
     var path = System.IO.Path.GetTempFileName();
     try
     {
-      var result = await new AiClient(new HttpClient(handler)).Transcribe(new AiEndpoint("http://stt", "whisper", null), "de", path, "previous", CancellationToken.None);
+      var result = await new AiClient(new HttpClient(handler)).Transcribe(new AiEndpoint("http://stt", "whisper", null), "de", path, "previous", 0.4, CancellationToken.None);
 
       Assert.Equal("Hello world", result.Text);
       Assert.Empty(result.Segments);
@@ -210,5 +211,67 @@ public class AiClientTests
     {
       System.IO.File.Delete(path);
     }
+  }
+
+  [Fact]
+  public async Task Models_ListsTheModelsWithoutAConfiguredModel()
+  {
+    var handler = new RecordingHandler(HttpStatusCode.OK, """{"data":[{"id":"whisper","task":"automatic-speech-recognition"},{"id":"llm"},{"name":"x"}]}""");
+
+    var models = await new AiClient(new HttpClient(handler)).Models(new AiEndpoint("http://llm:8000/v1/", string.Empty, "secret"), CancellationToken.None);
+
+    Assert.Equal([new AiModel("whisper", "automatic-speech-recognition"), new AiModel("llm", null)], models);
+    Assert.Equal(HttpMethod.Get, handler.Request!.Method);
+    Assert.Equal("http://llm:8000/v1/models", handler.Request.RequestUri!.ToString());
+    Assert.Equal("secret", handler.Request.Headers.Authorization!.Parameter);
+  }
+
+  [Theory]
+  [InlineData("""{"models":[]}""")]
+  [InlineData("[]")]
+  public async Task Models_FailsForOtherAnswers(string answer)
+  {
+    var client = new AiClient(new HttpClient(new RecordingHandler(HttpStatusCode.OK, answer)));
+
+    await Assert.ThrowsAsync<AiRequestException>(() => client.Models(new AiEndpoint("http://llm", string.Empty, null), CancellationToken.None));
+  }
+
+  [Theory]
+  [InlineData("""{"text":"Hallo","language":"german"}""", new[] { "german" })]
+  [InlineData("""{"text":"Hallo","languages":[{"code":"de"},{"code":"ru"}]}""", new[] { "de", "ru" })]
+  [InlineData("""{"text":"Hallo","language":null}""", new string[0])]
+  public async Task Transcribe_ReturnsTheDetectedLanguages(string answer, string[] expected)
+  {
+    var file = System.IO.Path.GetTempFileName();
+    try
+    {
+      var result = await new AiClient(new HttpClient(new RecordingHandler(HttpStatusCode.OK, answer)))
+        .Transcribe(new AiEndpoint("http://stt", "whisper", null), null, file, null, 0, CancellationToken.None);
+
+      Assert.Equal(expected, result.Languages);
+    }
+    finally
+    {
+      System.IO.File.Delete(file);
+    }
+  }
+
+  [Fact]
+  public async Task Chat_AsksModelsWithoutTemperatureAgainAndRemembersThem()
+  {
+    var temperatures = new List<bool>();
+    var client = new AiClient(new HttpClient(new CallbackHandler(body =>
+    {
+      var sent = body.Contains("\"temperature\"");
+      temperatures.Add(sent);
+      return sent ? (HttpStatusCode.BadRequest, """{"error":{"message":"Unsupported value: temperature"}}""") : (HttpStatusCode.OK, ChatAnswer);
+    })));
+    var configuration = Configuration();
+    configuration.Chat = new AiEndpoint("http://llm", "fixed-temperature", null);
+
+    await client.Chat(configuration, "system", "user", CancellationToken.None);
+    await client.Chat(configuration, "system", "user", CancellationToken.None);
+
+    Assert.Equal([true, false, false], temperatures);
   }
 }

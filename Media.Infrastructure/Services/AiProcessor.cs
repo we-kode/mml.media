@@ -26,8 +26,11 @@ public class AiProcessor(
   IRecordService recordService,
   IAiClient client,
   IAudioSegmenter segmenter,
-  IVectorStore vectorStore) : IAiProcessor
+  IVectorStore vectorStore,
+  AiPriority? priority = null) : IAiProcessor
 {
+  private readonly IAiClient client = priority == null ? client : new BackgroundAiClient(client, priority);
+
   /// <summary>Words of the previous text passed on to keep the context between parts.</summary>
   public const int TailWords = 150;
 
@@ -37,14 +40,14 @@ public class AiProcessor(
   /// <summary>Share of the words of a part, which a formatted answer must at least contain. Shorter answers left out content.</summary>
   public const double MinCompleteness = 0.8;
 
-  /// <summary>Share of the words of a part, which a formatted answer may at most contain besides section labels. Longer answers repeat content.</summary>
+  /// <summary>Share of the words of a part, which a formatted answer may at most contain. Longer answers repeat content.</summary>
   public const double MaxCompleteness = 1.15;
 
-  /// <summary>Words a formatted answer may at most contain for section labels in addition to <see cref="MaxCompleteness"/>, at most a fifth of the part.</summary>
-  public const int LabelWords = 20;
+  /// <summary>Words a formatted answer may always contain in addition to <see cref="MaxCompleteness"/>, so corrected spellings do not fail short parts.</summary>
+  public const int ExtraWords = 4;
 
-  /// <summary>Words a formatted answer may always contain for section labels, also for short parts.</summary>
-  public const int MinLabelWords = 4;
+  /// <summary>Estimated tokens of a text, e.g. of a song, up to which it is only formatted as a whole, because verses and chorus of separate parts do not match.</summary>
+  public const int WholeTextTokens = 1500;
 
   /// <summary>Estimated tokens of an embedded chunk.</summary>
   public const int EmbeddingChunkTokens = 400;
@@ -71,8 +74,8 @@ public class AiProcessor(
 
     if (job.Step == AiJobStep.Transcribe)
     {
-      var (rawText, timedSegments) = await Transcribe(plan.FilePath, configuration, report, cancellationToken).ConfigureAwait(false);
-      transcript = new Transcript { RecordId = job.RecordId, RawText = rawText, Segments = timedSegments };
+      var heard = await Transcribe(plan, configuration, report, cancellationToken).ConfigureAwait(false);
+      transcript = new Transcript { RecordId = job.RecordId, RawText = heard.Text, Segments = heard.Segments };
       Advance(job, transcriptRepository.Save(transcript, edited: false, job.Force) ? AiJobStep.Prepare : AiJobStep.Embed, report);
       if (singleStep)
       {
@@ -92,7 +95,7 @@ public class AiProcessor(
     {
       if (plan.Prompt != null)
       {
-        transcript.PreparedText = await Prepare(transcript.RawText, plan.Prompt, job, configuration, report, cancellationToken).ConfigureAwait(false);
+        transcript.PreparedText = await Prepare(plan.Prompt.Mode == AiPromptMode.Format ? transcript.RawLines() : transcript.RawText, plan.Language, plan.Prompt, job, configuration, report, cancellationToken).ConfigureAwait(false);
         transcript.Prompt = plan.Prompt.Name;
         if (!transcriptRepository.Save(transcript, edited: false, job.Force))
         {
@@ -123,8 +126,8 @@ public class AiProcessor(
 
     if (job.Step == AiJobStep.Title)
     {
-      if (configuration.TitleGeneration && plan.GenerateTitle && configuration.Chat.IsConfigured
-        && await GenerateTitle(transcript.Text, job, configuration, cancellationToken).ConfigureAwait(false) is { } title)
+      if (configuration.TitleGeneration && plan.GenerateTitle
+        && await GenerateTitle(transcript, plan.TitleMode, job, configuration, cancellationToken).ConfigureAwait(false) is { } title)
       {
         await recordService.ApplyGeneratedTitle(job.RecordId, title).ConfigureAwait(false);
       }
@@ -174,33 +177,14 @@ public class AiProcessor(
   private static Action<double>? Part(Action<double>? report, double start, double end) =>
     report == null ? null : value => report(start + ((end - start) * value));
 
-  // transcribes the audio in parts and returns the text with the times of its parts in the whole audio
-  private async Task<(string Text, List<TranscriptSegment> Segments)> Transcribe(string filePath, AiConfiguration configuration, Action<double>? report, CancellationToken cancellationToken)
+  private async Task<Transcription> Transcribe(AiRecordPlan plan, AiConfiguration configuration, Action<double>? report, CancellationToken cancellationToken)
   {
     var folder = Path.Combine(Path.GetTempPath(), "mml-ai", Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(folder);
     try
     {
-      var text = string.Empty;
-      var timed = new List<TranscriptSegment>();
-      var segments = await segmenter.Split(filePath, folder, cancellationToken).ConfigureAwait(false);
-      report?.Invoke(0.05);
-      for (var index = 0; index < segments.Count; index++)
-      {
-        var (path, start, overlaps) = segments[index];
-        var result = await client.Transcribe(configuration.Transcription, configuration.TranscriptionLanguage, path,
-          text.Length > 0 ? text.Tail(TailWords) : null, cancellationToken).ConfigureAwait(false);
-        var part = overlaps ? TranscriptTextExtensions.RemoveOverlap(text, result.Text) : result.Text.Trim();
-        text = text.Length == 0 ? part : $"{text.TrimEnd()}{(overlaps ? " " : "\n\n")}{part}";
-        // parts spoken again at the start of an overlapping segment are already in the previous segment
-        var end = timed.Count == 0 ? 0 : timed[^1].End;
-        timed.AddRange(result.Segments
-          .Select(s => new TranscriptSegment { Start = start + s.Start, End = start + s.End, Text = s.Text })
-          .Where(s => !overlaps || s.Start >= end));
-        report?.Invoke(0.05 + (0.95 * (index + 1) / segments.Count));
-      }
-
-      return (text.Trim(), timed);
+      return await new AiTranscriber(client, segmenter).Transcribe(
+        configuration.Transcription, plan.Language.ToTranscriptionLanguage() ?? configuration.TranscriptionLanguage, plan.FilePath, folder, report, cancellationToken).ConfigureAwait(false);
     }
     finally
     {
@@ -208,24 +192,42 @@ public class AiProcessor(
     }
   }
 
-  private async Task<string> Prepare(string text, AiPrompt prompt, AiJob job, AiConfiguration configuration, Action<double>? report, CancellationToken cancellationToken)
+  private async Task<string> Prepare(string text, string? languages, AiPrompt prompt, AiJob job, AiConfiguration configuration, Action<double>? report, CancellationToken cancellationToken)
   {
     var system = prompt.Text + AiPrompts.Rules;
+    if (prompt.Mode == AiPromptMode.Format && text.EstimateTokens() <= WholeTextTokens)
+    {
+      var returning = text.ReturningLines();
+      system += AiPrompts.Returning(returning, text.Split('\n')[0]);
+      text = text.SeparateReturning(returning);
+    }
+
     var budget = Budget(configuration, system);
     if (text.EstimateTokens() * 2 <= budget)
     {
       var (content, truncated) = await client.Chat(configuration, system, text, cancellationToken).ConfigureAwait(false);
+      if (!truncated && prompt.Mode == AiPromptMode.Format && !IsComplete(text, content))
+      {
+        (content, truncated) = await client.Chat(configuration, system + AiPrompts.Incomplete(content.WithoutLabels().WordCount(), text.WordCount()), text, cancellationToken).ConfigureAwait(false);
+      }
+
       if (!truncated && (prompt.Mode == AiPromptMode.Summarize || IsComplete(text, content)))
       {
-        return content;
+        return content.NormalizeLabels().LocalizeLabels(languages);
+      }
+
+      if (!truncated && text.EstimateTokens() <= WholeTextTokens)
+      {
+        return text;
       }
     }
 
     job.Outline ??= await Outline(text, configuration, Part(report, 0, 0.3), cancellationToken).ConfigureAwait(false);
     aiRepository.Update(job);
-    return prompt.Mode == AiPromptMode.Summarize
+    var prepared = prompt.Mode == AiPromptMode.Summarize
       ? await Summarize(text, system, job.Outline, budget, configuration, Part(report, 0.3, 1), cancellationToken).ConfigureAwait(false)
       : await Format(text, system + AiPrompts.Continue, job.Outline, budget, configuration, Part(report, 0.3, 1), cancellationToken).ConfigureAwait(false);
+    return prepared.NormalizeLabels().LocalizeLabels(languages);
   }
 
   private async Task<string> Outline(string text, AiConfiguration configuration, Action<double>? report, CancellationToken cancellationToken)
@@ -236,7 +238,7 @@ public class AiProcessor(
     var chunks = text.SplitIntoChunks(chunkTokens);
     for (var index = 0; index < chunks.Count; index++)
     {
-      outline = await Complete(configuration, AiPrompts.Outline, $"Outline so far:\n{outline}\n\nNext part of the transcript:\n{chunks[index]}", cancellationToken).ConfigureAwait(false);
+      outline = await client.Complete(configuration, AiPrompts.Outline, $"Outline so far:\n{outline}\n\nNext part of the transcript:\n{chunks[index]}", cancellationToken).ConfigureAwait(false);
       report?.Invoke((index + 1d) / chunks.Count);
     }
 
@@ -307,14 +309,14 @@ public class AiProcessor(
       for (var index = 0; index < notes.Count; index += 2)
       {
         condensed.Add(index + 1 < notes.Count
-          ? await Complete(configuration, AiPrompts.Condense, $"{notes[index]}\n\n{notes[index + 1]}", cancellationToken).ConfigureAwait(false)
+          ? await client.Complete(configuration, AiPrompts.Condense, $"{notes[index]}\n\n{notes[index + 1]}", cancellationToken).ConfigureAwait(false)
           : notes[index]);
       }
 
       notes = condensed;
     }
 
-    return await Complete(configuration, system,
+    return await client.Complete(configuration, system,
       $"Outline of the whole recording:\n{outline}\n\nNotes of all parts in their order:\n{string.Join("\n\n", notes)}", cancellationToken).ConfigureAwait(false);
   }
 
@@ -335,22 +337,26 @@ public class AiProcessor(
     return notes;
   }
 
-  private async Task<string?> GenerateTitle(string text, AiJob job, AiConfiguration configuration, CancellationToken cancellationToken)
+  private async Task<string?> GenerateTitle(Transcript transcript, AiTitleMode mode, AiJob job, AiConfiguration configuration, CancellationToken cancellationToken)
   {
-    if (job.Outline == null && text.EstimateTokens() > Budget(configuration, AiPrompts.Title) - OutlineTokens)
+    if (mode == AiTitleMode.Beginning)
     {
-      job.Outline = await Outline(text, configuration, null, cancellationToken).ConfigureAwait(false);
+      return transcript.SpokenText().ToBeginningTitle();
+    }
+
+    if (!configuration.Chat.IsConfigured)
+    {
+      return null;
+    }
+
+    var isLong = transcript.Text.EstimateTokens() > Budget(configuration, AiPrompts.Title) - OutlineTokens;
+    if (isLong && job.Outline == null)
+    {
+      job.Outline = await Outline(transcript.Text, configuration, null, cancellationToken).ConfigureAwait(false);
       aiRepository.Update(job);
     }
 
-    var source = job.Outline ?? text;
-    var answer = await Complete(configuration, AiPrompts.Title, source, cancellationToken).ConfigureAwait(false);
-    if (answer.WithoutThinking().Split('\n').FirstOrDefault()?.WordCount() > TranscriptTextExtensions.MaxTitleWords)
-    {
-      answer = await Complete(configuration, AiPrompts.Title + "\nYour last title was too long. Use at most seven words.", source, cancellationToken).ConfigureAwait(false);
-    }
-
-    return answer.ToTitle();
+    return await client.GenerateTitle(configuration, isLong ? job.Outline! : transcript.Text, cancellationToken).ConfigureAwait(false);
   }
 
   private async Task Embed(Guid recordId, string text, AiEndpoint endpoint, Action<double>? report, CancellationToken cancellationToken)
@@ -365,14 +371,6 @@ public class AiProcessor(
     }
 
     await vectorStore.Replace(recordId, endpoint.Model, embedded).ConfigureAwait(false);
-  }
-
-  private async Task<string> Complete(AiConfiguration configuration, string system, string user, CancellationToken cancellationToken)
-  {
-    var (content, truncated) = await client.Chat(configuration, system, user, cancellationToken).ConfigureAwait(false);
-    return truncated
-      ? throw new AiRequestException("The answer of the chat model was cut off. Increase the context window of the model.", permanent: true)
-      : content;
   }
 
   private static IList<string> Halve(string chunk)
@@ -397,8 +395,8 @@ public class AiProcessor(
   private static bool IsComplete(string input, string output)
   {
     var words = input.WordCount();
-    var answer = output.WordCount();
-    return answer >= words * MinCompleteness && answer <= (words * MaxCompleteness) + Math.Min(LabelWords, Math.Max(MinLabelWords, words / 5));
+    var answer = output.WithoutLabels().WordCount();
+    return answer >= words * MinCompleteness && answer <= (words * MaxCompleteness) + ExtraWords;
   }
 
   private static string Join(string text, string part) => text.Length == 0 ? part.Trim() : $"{text.TrimEnd()}\n\n{part.Trim()}";
