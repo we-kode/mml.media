@@ -372,39 +372,23 @@ public sealed class SqlAiTests : IAsyncLifetime
   }
 
   [Fact]
-  public async Task ChangedPrompts_PrepareTheTranscriptsOfTheGenreAgain()
+  public async Task ChangedPrompts_CreateNoJobs()
   {
     RequireDatabase();
     var songs = await AddGenre("Songs");
-    var other = await AddGenre("Other");
     var ai = new SqlAiRepository(Context);
     var transcripts = new SqlTranscriptRepository(Context);
     var song = await AddRecord("Song", songs);
-    var edited = await AddRecord("Edited", songs);
-    var otherSong = await AddRecord("Other", other);
-    transcripts.Save(new Transcript { RecordId = song, RawText = "text" }, edited: false);
-    transcripts.Save(new Transcript { RecordId = edited, RawText = "text" }, edited: true);
-    transcripts.Save(new Transcript { RecordId = otherSong, RawText = "text" }, edited: false);
+    transcripts.Save(new Transcript { RecordId = song, RawText = "text", PreparedText = "prepared" }, edited: false);
     var template = ai.SaveTemplate(new AiPromptTemplate { Name = "Lyrics", Prompt = "Format" })!;
 
     ai.SaveGenreSetting(new AiGenreSetting { GenreId = songs, Transcribe = true, TemplateId = template.TemplateId });
-    var jobs = ai.Jobs(new AiJobFilter(), 0, 10).Items;
-    Assert.Equal([song], jobs.Select(j => j.RecordId));
-    Assert.Equal(AiJobStep.Prepare, jobs.Single().Step);
-
-    ai.Remove(song);
-    ai.SaveGenreSetting(new AiGenreSetting { GenreId = songs, Transcribe = true, TemplateId = template.TemplateId });
-    Assert.Equal(0, ai.Jobs(new AiJobFilter(), 0, 10).TotalCount);
-
-    ai.SaveTemplate(new AiPromptTemplate { TemplateId = template.TemplateId, Name = "Renamed", Prompt = "Format" });
-    Assert.Equal(0, ai.Jobs(new AiJobFilter(), 0, 10).TotalCount);
-
     ai.SaveTemplate(new AiPromptTemplate { TemplateId = template.TemplateId, Name = "Renamed", Prompt = "Format better" });
-    Assert.Equal([song], ai.Jobs(new AiJobFilter(), 0, 10).Items.Select(j => j.RecordId));
-
-    ai.Remove(song);
     ai.DeleteTemplate(template.TemplateId);
-    Assert.Equal([song], ai.Jobs(new AiJobFilter(), 0, 10).Items.Select(j => j.RecordId));
+    ai.SaveGenreSetting(new AiGenreSetting { GenreId = songs, Transcribe = true, CustomPrompt = "Custom" });
+
+    Assert.Equal(0, ai.Jobs(new AiJobFilter(), 0, 10).TotalCount);
+    Assert.Equal("prepared", transcripts.Get(song)!.PreparedText);
   }
 
   [Fact]

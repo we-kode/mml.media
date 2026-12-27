@@ -54,6 +54,20 @@ public class RecordServiceFederationTests
     audit.Verify(a => a.Announce(pending), Times.Once);
   }
 
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task Update_WithNewGenreCreatesNoAiJob(bool fromOwner)
+  {
+    var record = AddRecord(fromOwner ? "partner" : TestEnvironment.Instance);
+    var changed = new Record(record.RecordId, "Title", string.Empty) { Genre = "Songs" };
+
+    await (fromOwner ? CreateService().UpdateFromOwner(changed, []) : CreateService().Update(changed, []));
+
+    records.Verify(r => r.Update(It.Is<Record>(u => u.Genre == "Songs"), It.IsAny<(Guid?, Guid?, Guid?, Guid?)>(), fromOwner), Times.Once);
+    scheduler.Verify(s => s.Schedule(It.IsAny<Guid>()), Times.Never);
+  }
+
   [Fact]
   public async Task Update_OnlyChangesGroupsOfForeignRecord()
   {

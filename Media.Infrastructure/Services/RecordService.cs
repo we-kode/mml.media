@@ -162,11 +162,6 @@ public class RecordService(
     }
 
     await recordRepository.Update(record, (artistId, albumId, genreId, languageId), fromOwner);
-    if (oldGenre != record.Genre)
-    {
-      aiJobScheduler.Schedule(record.RecordId);
-    }
-
     if (recordToUpdated.Cover != record.Cover)
     {
       TryRemoveCover(recordToUpdated.Cover);
