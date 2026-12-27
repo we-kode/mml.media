@@ -14,12 +14,17 @@ public static class RecordLanguages
   public const string Music = "zxx";
 
   /// <summary>
+  /// Code of an unknown language.
+  /// </summary>
+  public const string Unknown = "und";
+
+  /// <summary>
   /// Music and unknown first, then the languages ordered by their German name.
   /// </summary>
   public static readonly IReadOnlyList<RecordLanguage> All =
   [
     new(Music, "Musik", "Music", "Музыка", "Музика", "Instrumental"),
-    new("und", "Unbekannt", "Unknown", "Неизвестно", "Невідомо"),
+    new(Unknown, "Unbekannt", "Unknown", "Неизвестно", "Невідомо"),
     new("ab", "Abchasisch", "Abkhazian", "Абхазский", "Абхазька"),
     new("ady", "Adygeisch", "Adyghe", "Адыгейский", "Адигейська"),
     new("af", "Afrikaans", "Afrikaans", "Африкаанс", "Африкаанс"),

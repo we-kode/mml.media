@@ -59,10 +59,10 @@ public class AiPipelineSmokeTests
     var records = new Mock<IRecordService>();
     records.Setup(r => r.ApplyGeneratedTitle(recordId, It.IsAny<string>())).Callback<Guid, string>((_, t) => title = t).Returns(Task.CompletedTask);
     var segmenter = new Mock<IAudioSegmenter>();
-    segmenter.Setup(s => s.Split(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([("segment.mp3", 0, false)]);
+    segmenter.Setup(s => s.Split(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([("segment.mp3", 0, 10)]);
     var client = new AiClient(new HttpClient { Timeout = TimeSpan.FromMinutes(20) });
     var transcription = new Mock<IAiClient>();
-    transcription.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Transcription { Text = raw });
+    transcription.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<double>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Transcription { Text = raw });
     transcription.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
       .Returns((AiConfiguration c, string s, string u, CancellationToken t) => client.Chat(c, s, u, t));
     transcription.Setup(c => c.Embed(It.IsAny<AiEndpoint>(), It.IsAny<IList<string>>(), It.IsAny<CancellationToken>()))
@@ -93,5 +93,40 @@ public class AiPipelineSmokeTests
     Assert.InRange(title!.WordCount(), 1, TranscriptTextExtensions.MaxTitleWords);
     Assert.NotEmpty(embedded!);
     Console.WriteLine($"Title: {title}\n{stored.PreparedText}");
+  }
+
+  /// <summary>
+  /// Transcribes the recordings, whose paths are set in MEDIA_TEST_AUDIO separated by semicolons, with the server of MEDIA_TEST_STT_URL and the
+  /// model of MEDIA_TEST_STT_MODEL. The texts are written next to the path of MEDIA_TEST_STT_OUTPUT.
+  /// </summary>
+  [Fact]
+  public async Task Transcribe_NeverGetsStuckInRealRecordings()
+  {
+    var url = Environment.GetEnvironmentVariable("MEDIA_TEST_STT_URL");
+    Assert.SkipWhen(string.IsNullOrEmpty(url), "MEDIA_TEST_STT_URL is not set.");
+    var endpoint = new AiEndpoint(url!, Environment.GetEnvironmentVariable("MEDIA_TEST_STT_MODEL") ?? string.Empty, null);
+    var output = Environment.GetEnvironmentVariable("MEDIA_TEST_STT_OUTPUT");
+    var transcriber = new AiTranscriber(new AiClient(new HttpClient { Timeout = TimeSpan.FromMinutes(5) }), new Media.Infrastructure.IO.AudioSegmenter());
+    foreach (var path in Environment.GetEnvironmentVariable("MEDIA_TEST_AUDIO")!.Split(';'))
+    {
+      var folder = TestEnvironment.CreateTempFolder();
+      try
+      {
+        var result = await transcriber.Transcribe(endpoint, null, path, folder, null, CancellationToken.None);
+
+        if (!string.IsNullOrEmpty(output))
+        {
+          var text = new Transcript { RawText = result.Text, Segments = result.Segments }.RawLines();
+          await System.IO.File.WriteAllTextAsync($"{output}{System.IO.Path.GetFileName(path)}.txt", $"{string.Join(',', result.Languages)}\n{text.ToBeginningTitle()}\n\n{text}");
+        }
+
+        Assert.False(result.Text.IsStuck(), path);
+        Assert.Equal(result.Text.WordCount(), result.Segments.Sum(s => s.Text.WordCount()));
+      }
+      finally
+      {
+        System.IO.Directory.Delete(folder, recursive: true);
+      }
+    }
   }
 }

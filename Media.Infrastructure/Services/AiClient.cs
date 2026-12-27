@@ -4,7 +4,9 @@ using Media.Application.Models.Ai;
 using Media.Application.Types;
 using Media.Infrastructure.Exceptions;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -24,21 +26,25 @@ namespace Media.Infrastructure.Services;
 public class AiClient(HttpClient httpClient) : IAiClient
 {
   private const int MaxErrorLength = 200;
+  private const double ChatTemperature = 0.2;
 
-  public async Task<Transcription> Transcribe(AiEndpoint endpoint, string? language, string filePath, string? prompt, CancellationToken cancellationToken)
+  // the models, which reject a temperature
+  private static readonly ConcurrentDictionary<(string Url, string Model), bool> FixedTemperature = new();
+
+  public async Task<Transcription> Transcribe(AiEndpoint endpoint, string? language, string filePath, string? prompt, double temperature, CancellationToken cancellationToken)
   {
     try
     {
-      return await Transcribe(endpoint, language, filePath, prompt, withTimes: true, cancellationToken).ConfigureAwait(false);
+      return await Transcribe(endpoint, language, filePath, prompt, temperature, withTimes: true, cancellationToken).ConfigureAwait(false);
     }
     catch (AiRequestException e) when (e.StatusCode == (int)HttpStatusCode.BadRequest)
     {
       // models like gpt-4o-transcribe only answer with the text
-      return await Transcribe(endpoint, language, filePath, prompt, withTimes: false, cancellationToken).ConfigureAwait(false);
+      return await Transcribe(endpoint, language, filePath, prompt, temperature, withTimes: false, cancellationToken).ConfigureAwait(false);
     }
   }
 
-  private async Task<Transcription> Transcribe(AiEndpoint endpoint, string? language, string filePath, string? prompt, bool withTimes, CancellationToken cancellationToken)
+  private async Task<Transcription> Transcribe(AiEndpoint endpoint, string? language, string filePath, string? prompt, double temperature, bool withTimes, CancellationToken cancellationToken)
   {
     using var content = new MultipartFormDataContent();
     await using var file = File.OpenRead(filePath);
@@ -62,6 +68,11 @@ public class AiClient(HttpClient httpClient) : IAiClient
       content.Add(new StringContent(prompt), "prompt");
     }
 
+    if (temperature > 0)
+    {
+      content.Add(new StringContent(temperature.ToString(CultureInfo.InvariantCulture)), "temperature");
+    }
+
     var body = await Send(endpoint, "audio/transcriptions", content, cancellationToken).ConfigureAwait(false);
     try
     {
@@ -69,6 +80,11 @@ public class AiClient(HttpClient httpClient) : IAiClient
       return new Transcription
       {
         Text = json?["text"]?.GetValue<string>()?.Trim() ?? throw new AiRequestException("The transcription contains no text."),
+        Certainty = (json?["segments"] as JsonArray)?.Select(segment => segment?["avg_logprob"]).OfType<JsonValue>().Select(value => (double?)value.GetValue<double>()).Average(),
+        Languages = [.. (json?["languages"] as JsonArray ?? []).Select(language => language?["code"]).Append(json?["language"])
+          .OfType<JsonValue>()
+          .Select(language => language.ToString())
+          .Where(language => language.Length > 0)],
         Segments = [.. (json?["segments"] as JsonArray ?? [])
           .Select(segment => new TranscriptSegment
           {
@@ -104,11 +120,34 @@ public class AiClient(HttpClient httpClient) : IAiClient
       request["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = configuration.ReasoningEnabled };
     }
 
-    using var content = JsonContent.Create(request);
-    var body = await Send(configuration.Chat, "chat/completions", content, cancellationToken).ConfigureAwait(false);
+    var body = await SendChat(configuration.Chat, request, cancellationToken).ConfigureAwait(false);
     var choice = Parse(body)["choices"]?[0] ?? throw new AiRequestException("The chat answer contains no choice.");
     var text = choice["message"]?["content"]?.GetValue<string>() ?? string.Empty;
     return (text.WithoutThinking(), choice["finish_reason"]?.GetValue<string>() == "length");
+  }
+
+  // a low temperature keeps the structure of texts reliable; models like the reasoning models of OpenAI reject it, so they are asked without
+  private async Task<string> SendChat(AiEndpoint endpoint, JsonObject request, CancellationToken cancellationToken)
+  {
+    var model = (endpoint.Url, endpoint.Model);
+    if (!FixedTemperature.ContainsKey(model))
+    {
+      request["temperature"] = ChatTemperature;
+      try
+      {
+        using var content = JsonContent.Create(request);
+        return await Send(endpoint, "chat/completions", content, cancellationToken).ConfigureAwait(false);
+      }
+      catch (AiRequestException e) when (e.StatusCode == (int)HttpStatusCode.BadRequest)
+      {
+        request.Remove("temperature");
+      }
+    }
+
+    using var plain = JsonContent.Create(request);
+    var body = await Send(endpoint, "chat/completions", plain, cancellationToken).ConfigureAwait(false);
+    FixedTemperature[model] = true;
+    return body;
   }
 
   public async Task<IList<float[]>> Embed(AiEndpoint endpoint, IList<string> texts, CancellationToken cancellationToken)
@@ -133,15 +172,25 @@ public class AiClient(HttpClient httpClient) : IAiClient
     return vectors;
   }
 
-  private async Task<string> Send(AiEndpoint endpoint, string path, HttpContent content, CancellationToken cancellationToken)
+  public async Task<IList<AiModel>> Models(AiEndpoint endpoint, CancellationToken cancellationToken)
   {
-    if (!endpoint.IsConfigured)
+    var body = await Send(endpoint, "models", null, cancellationToken).ConfigureAwait(false);
+    return [.. (Parse(body) is JsonObject answer && answer["data"] is JsonArray models ? models : throw new AiRequestException("The answer contains no models."))
+      .OfType<JsonObject>()
+      .Where(model => model["id"] is JsonValue)
+      .Select(model => new AiModel(model["id"]!.ToString(), (model["task"] as JsonValue)?.ToString()))];
+  }
+
+  // sends the content or, without content, a GET request, which needs no model
+  private async Task<string> Send(AiEndpoint endpoint, string path, HttpContent? content, CancellationToken cancellationToken)
+  {
+    if (content == null ? string.IsNullOrWhiteSpace(endpoint.Url) : !endpoint.IsConfigured)
     {
       throw new AiRequestException("The API is not configured.", permanent: true);
     }
 
     var url = $"{AiSettings.BaseUrl(endpoint.Url)}/v1/{path}";
-    using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+    using var request = new HttpRequestMessage(content == null ? HttpMethod.Get : HttpMethod.Post, url) { Content = content };
     if (!string.IsNullOrEmpty(endpoint.Key))
     {
       request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.Key);

@@ -3,6 +3,7 @@ using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
 using Media.Application.Models;
 using Media.Application.Models.Ai;
+using Media.Application.Models.Federation;
 using Media.Application.Types;
 using Media.DBContext;
 using Media.Infrastructure.Repositories;
@@ -283,6 +284,91 @@ public sealed class SqlAiTests : IAsyncLifetime
 
     using var context = Context();
     Assert.True(context.Genres.Any(g => g.GenreId == genre));
+  }
+
+  [Fact]
+  public async Task HasOpenJob_IgnoresFinallyFailedJobs()
+  {
+    RequireDatabase();
+    var record = await AddRecord("250101-001");
+    var ai = new SqlAiRepository(Context);
+    Assert.False(ai.HasOpenJob(record));
+
+    ai.Enqueue([record], AiJobStep.Transcribe, false);
+    Assert.True(ai.HasOpenJob(record));
+
+    ai.Update(new AiJob { RecordId = record, Failed = true });
+    Assert.False(ai.HasOpenJob(record));
+  }
+
+  [Fact]
+  public async Task TitleMode_IsStoredForTheGenre()
+  {
+    RequireDatabase();
+    var genre = await AddGenre("Songs");
+    var record = await AddRecord("250101-001", genre);
+    var ai = new SqlAiRepository(Context);
+    Assert.Equal(AiTitleMode.Content, ai.TitleMode("Songs"));
+
+    ai.SaveGenreSetting(new AiGenreSetting { GenreId = genre, TitleMode = AiTitleMode.Beginning });
+
+    Assert.Equal(AiTitleMode.Beginning, ai.TitleMode("Songs"));
+    Assert.Equal(AiTitleMode.Beginning, ai.Plan(record)!.TitleMode);
+    Assert.True(ai.Plan(record)!.Owned);
+    Assert.Equal(AiTitleMode.Beginning, ai.GenreSettings().Single(s => s.GenreId == genre).TitleMode);
+    Assert.Equal(AiTitleMode.Content, ai.TitleMode(null));
+  }
+
+  [Theory]
+  [InlineData(true, false, true)]
+  [InlineData(false, true, true)]
+  [InlineData(false, false, false)]
+  public async Task DeleteBitrate_KeepsAnEmptyGenreOnlyWhileItIsUsed(bool aiSetting, bool federationRule, bool kept)
+  {
+    RequireDatabase();
+    var genre = await AddGenre("Songs");
+    using (var setup = Context())
+    {
+      await setup.Genres.ExecuteUpdateAsync(setter => setter.SetProperty(g => g.Bitrate, 128), TestContext.Current.CancellationToken);
+    }
+
+    if (aiSetting)
+    {
+      new SqlAiRepository(Context).SaveGenreSetting(new AiGenreSetting { GenreId = genre, Transcribe = true });
+    }
+
+    if (federationRule)
+    {
+      await new SqlFederationRuleRepository(Context).Create(new Rule { Genres = [new Genre { GenreId = genre }] });
+    }
+
+    new SqlGenreRepository(Context).DeleteBitrate(genre);
+
+    using var context = Context();
+    Assert.Equal(kept, context.Genres.Any(g => g.GenreId == genre && g.Bitrate == null));
+    Assert.Equal(aiSetting, context.AiGenreSettings.Any(s => s.GenreId == genre && s.Transcribe));
+  }
+
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public async Task DeletedFederationRule_KeepsAnEmptyGenreOnlyWithAiSetting(bool aiSetting)
+  {
+    RequireDatabase();
+    var genre = await AddGenre("Songs");
+    if (aiSetting)
+    {
+      new SqlAiRepository(Context).SaveGenreSetting(new AiGenreSetting { GenreId = genre, Transcribe = true });
+    }
+
+    var rules = new SqlFederationRuleRepository(Context);
+    var rule = await rules.Create(new Rule { Genres = [new Genre { GenreId = genre }] });
+
+    await rules.Delete([rule.RuleId]);
+
+    using var context = Context();
+    Assert.Equal(aiSetting, context.Genres.Any(g => g.GenreId == genre));
+    Assert.Equal(aiSetting, context.AiGenreSettings.Any(s => s.GenreId == genre && s.Transcribe));
   }
 
   [Fact]

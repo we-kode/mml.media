@@ -25,4 +25,7 @@ public class AiGenreSetting
 
   /// <summary>How the text is prepared with the custom prompt.</summary>
   public AiPromptMode CustomMode { get; set; }
+
+  /// <summary>What the titles of the records are created from.</summary>
+  public AiTitleMode TitleMode { get; set; }
 }

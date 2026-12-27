@@ -41,25 +41,15 @@ public class SqlGenreRepository(Func<ApplicationDBContext> contextFactory) : IGe
   public void DeleteBitrate(Guid genreId)
   {
     using var context = contextFactory();
-    var genre = context.Genres
-      .Include(g => g.Records)
-      .FirstOrDefault(g => g.GenreId == genreId);
-
+    var genre = context.Genres.FirstOrDefault(g => g.GenreId == genreId);
     if (genre == null)
     {
       return;
     }
 
-    if (genre.Records.Count == 0)
-    {
-      context.Remove(genre);
-    }
-    else
-    {
-      genre.Bitrate = null;
-    }
-
+    genre.Bitrate = null;
     context.SaveChanges();
+    TryRemove(genre.Name).Wait();
   }
 
   public async Task UpdateBitrate(string checksum, int bitrate)

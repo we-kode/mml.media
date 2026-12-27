@@ -92,7 +92,8 @@ public class SqlFederationRuleRepository(Func<ApplicationDBContext> contextFacto
     context.Albums.RemoveRange(context.Albums.Where(a => ids.Albums.Contains(a.AlbumId)
       && !a.Records.Any() && !context.FederationRules.Any(r => r.Albums.Any(x => x.AlbumId == a.AlbumId))));
     context.Genres.RemoveRange(context.Genres.Where(g => ids.Genres.Contains(g.GenreId) && g.Bitrate == null
-      && !g.Records.Any() && !context.FederationRules.Any(r => r.Genres.Any(x => x.GenreId == g.GenreId))));
+      && !g.Records.Any() && !context.FederationRules.Any(r => r.Genres.Any(x => x.GenreId == g.GenreId))
+      && !context.AiGenreSettings.Any(s => s.GenreId == g.GenreId)));
     await context.SaveChangesAsync().ConfigureAwait(false);
   }
 

@@ -276,6 +276,10 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("template_id");
 
+                    b.Property<int>("TitleMode")
+                        .HasColumnType("integer")
+                        .HasColumnName("title_mode");
+
                     b.Property<bool>("Transcribe")
                         .HasColumnType("boolean")
                         .HasColumnName("transcribe");

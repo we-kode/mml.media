@@ -25,4 +25,8 @@ public class AiGenreSettingRequest
   /// <summary>How the text is prepared with the custom prompt.</summary>
   [EnumDataType(typeof(AiPromptMode))]
   public AiPromptMode CustomMode { get; set; }
+
+  /// <summary>What the titles of the records are created from.</summary>
+  [EnumDataType(typeof(AiTitleMode))]
+  public AiTitleMode TitleMode { get; set; }
 }

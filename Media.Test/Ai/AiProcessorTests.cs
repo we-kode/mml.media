@@ -43,8 +43,7 @@ public class AiProcessorTests
         stored = new Transcript { RecordId = t.RecordId, RawText = t.RawText, Segments = t.Segments, PreparedText = t.PreparedText, Prompt = t.Prompt, EditedAt = edited ? DateTime.UtcNow : null };
         return true;
       });
-    segmenter.Setup(s => s.Split(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([("segment.mp3", 0, false)]);
-    client.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => new Transcription { Text = spoken });
+    client.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<double>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => new Transcription { Text = spoken });
     client.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((AiConfiguration _, string system, string user, CancellationToken _) =>
       {
@@ -54,6 +53,7 @@ public class AiProcessorTests
           : system == AiPrompts.Notes || system == AiPrompts.Condense ? ($"notes {chats.Count}", false)
           : ($"prepared {chats.Count} {Part(user)}", false);
       });
+    segmenter.Setup(s => s.Split(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string path, string _, CancellationToken _) => [(path, 0, 10)]);
     client.Setup(c => c.Embed(It.IsAny<AiEndpoint>(), It.IsAny<IList<string>>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((AiEndpoint _, IList<string> texts, CancellationToken _) => [.. texts.Select(_ => new[] { 1f, 0f })]);
   }
@@ -215,7 +215,7 @@ public class AiProcessorTests
         return (truncated ? "cut" : "ok", truncated);
       });
 
-    await Create().Process(Job(), Configuration(context: 2048), false, null, CancellationToken.None);
+    await Create().Process(Job(), Configuration(context: 3072), false, null, CancellationToken.None);
 
     Assert.True(cutOff);
     Assert.DoesNotContain("cut", stored!.PreparedText);
@@ -279,6 +279,20 @@ public class AiProcessorTests
   }
 
   [Fact]
+  public async Task Process_TitlesALongSpeechByItsSummary()
+  {
+    var speech = AiPrompts.BuiltIn[2];
+    Plan(new AiPrompt(speech.Name, speech.Prompt, speech.Mode));
+    spoken = string.Join(' ', Enumerable.Range(1, 600).Select(i => $"Point {i} of the long speech."));
+    client.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.Is<string>(system => system.StartsWith(speech.Prompt)), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(("The summary", false));
+
+    await Create().Process(Job(), Configuration(context: 2048), false, null, CancellationToken.None);
+
+    Assert.Equal("The summary", Assert.Single(chats, c => c.System == AiPrompts.Title).User);
+  }
+
+  [Fact]
   public async Task Process_NeverReplacesATranscriptEditedByAnAdmin()
   {
     Plan(Song);
@@ -288,7 +302,7 @@ public class AiProcessorTests
     await Create().Process(Job(), Configuration(), false, null, CancellationToken.None);
 
     Assert.Equal("edited", stored.RawText);
-    client.Verify(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    client.Verify(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<double>(), It.IsAny<CancellationToken>()), Times.Never);
     Assert.Empty(chats);
     vectors.Verify(v => v.Replace(recordId, "embed", It.IsAny<IList<(string, float[])>>()), Times.Once);
   }
@@ -345,27 +359,100 @@ public class AiProcessorTests
     Assert.True(exception.Permanent);
   }
 
-  [Fact]
-  public async Task Process_JoinsTranscriptsOfOverlappingSegments()
+  [Theory]
+  [InlineData(0)]
+  [InlineData(1)]
+  public async Task Process_FormatsTheLinesOfTheParts(int template)
   {
-    Plan(null, generateTitle: false);
-    segmenter.Setup(s => s.Split(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([("a", 0, false), ("b", 597, true)]);
-    client.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), "a", null, It.IsAny<CancellationToken>())).ReturnsAsync(new Transcription
+    var builtIn = AiPrompts.BuiltIn[template];
+    Plan(new AiPrompt(builtIn.Name, builtIn.Prompt, builtIn.Mode), generateTitle: false);
+    client.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<double>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Transcription
     {
-      Text = "one two three four",
-      Segments = [new() { Start = 0, End = 300, Text = "one two" }, new() { Start = 300, End = 599, Text = "three four" }],
-    });
-    client.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), "b", "one two three four", It.IsAny<CancellationToken>())).ReturnsAsync(new Transcription
-    {
-      Text = "two three four five",
-      Segments = [new() { Start = 0, End = 2, Text = "four" }, new() { Start = 2, End = 10, Text = "five" }],
+      Text = "Amazing grace how sweet the sound",
+      Segments = [new() { Start = 0, End = 3, Text = "Amazing grace" }, new() { Start = 6, End = 9, Text = "how sweet the sound" }],
     });
 
     await Create().Process(Job(), Configuration(), false, null, CancellationToken.None);
 
-    Assert.Equal("one two three four five", stored!.RawText);
-    Assert.Equal(["one two", "three four", "five"], stored.Segments.Select(s => s.Text));
-    Assert.Equal(599, stored.Segments[2].Start);
-    Assert.Equal(607, stored.Segments[2].End);
+    Assert.Equal("Amazing grace\n\nhow sweet the sound", chats[0].User);
+    Assert.Equal("Amazing grace how sweet the sound", stored!.RawText);
+  }
+
+  [Theory]
+  [InlineData(0)]
+  [InlineData(1)]
+  public async Task Process_FormatsASongOrPoemAgainAsAWholeWithTheReason(int template)
+  {
+    var builtIn = AiPrompts.BuiltIn[template];
+    Plan(new AiPrompt(builtIn.Name, builtIn.Prompt, builtIn.Mode), generateTitle: false);
+    spoken = string.Join(' ', Enumerable.Range(1, 60).Select(i => $"Line {i} of the song."));
+    client.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((AiConfiguration _, string system, string user, CancellationToken _) =>
+      {
+        chats.Add((system, user));
+        return (chats.Count == 1 ? "[Verse 1]\nLine 1" : $"**[Verse 1]**\n{user}", false);
+      });
+
+    await Create().Process(Job(), Configuration(), false, null, CancellationToken.None);
+
+    Assert.Equal(2, chats.Count);
+    Assert.All(chats, chat => Assert.StartsWith(builtIn.Prompt, chat.System));
+    Assert.Equal(spoken, chats[1].User);
+    Assert.Contains("it has 2 words without labels, but the transcript has 300", chats[1].System);
+    Assert.Equal($"[Verse 1]\n{spoken}", stored!.PreparedText);
+  }
+
+  [Fact]
+  public async Task Process_NamesTheReturningLinesAndLocalizesTheLabels()
+  {
+    Plan(Song, generateTitle: false);
+    string[] lines = ["Wer gibt den Frieden der Welt?", "Der Friede für uns ist Jesus Christus.", "Suchst du die Hoffnung und das Licht?", "Der Friedefürst ist Jesus Christus."];
+    client.Setup(c => c.Transcribe(It.IsAny<AiEndpoint>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<double>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Transcription
+    {
+      Text = string.Join(' ', lines),
+      Segments = [.. lines.Select((line, index) => new TranscriptSegment { Start = index, End = index + 1, Text = line })],
+    });
+    client.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((AiConfiguration _, string system, string user, CancellationToken _) =>
+      {
+        chats.Add((system, user));
+        return ($"[Verse 1]\n{user}", false);
+      });
+
+    await Create().Process(Job(), Configuration(), false, null, CancellationToken.None);
+
+    Assert.Contains("is no chorus:\nDer Friede für uns ist Jesus Christus.\nThe first block, which starts with \"Wer gibt den Frieden der Welt?\"", chats[0].System.ReplaceLineEndings("\n"));
+    Assert.StartsWith("[Strophe 1]\n", stored!.PreparedText);
+  }
+
+  [Fact]
+  public async Task Process_KeepsTheTextOfASongTheModelNeverAnswersCompletely()
+  {
+    Plan(Song, generateTitle: false);
+    spoken = string.Join(' ', Enumerable.Range(1, 60).Select(i => $"Line {i} of the song."));
+    client.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((AiConfiguration _, string system, string user, CancellationToken _) =>
+      {
+        chats.Add((system, user));
+        return ("Line 1", false);
+      });
+
+    await Create().Process(Job(), Configuration(), false, null, CancellationToken.None);
+
+    Assert.Equal(2, chats.Count);
+    Assert.Equal(spoken, stored!.PreparedText);
+  }
+
+  [Fact]
+  public async Task Process_TakesTheTitleFromTheBeginningWithoutChatModel()
+  {
+    ai.Setup(a => a.Plan(recordId)).Returns(new AiRecordPlan(recordId, "250101-recording", "/records/x", true, null, true, AiTitleMode.Beginning));
+    var configuration = Configuration();
+    configuration.Chat = new AiEndpoint(string.Empty, string.Empty, null);
+
+    await Create().Process(Job(), configuration, false, null, CancellationToken.None);
+
+    records.Verify(r => r.ApplyGeneratedTitle(recordId, "Amazing grace how sweet the sound"), Times.Once);
+    Assert.Empty(chats);
   }
 }

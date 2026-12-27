@@ -112,6 +112,7 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
     entity.TemplateId = setting.TemplateId;
     entity.CustomPrompt = customPrompt;
     entity.CustomMode = (int)setting.CustomMode;
+    entity.TitleMode = (int)setting.TitleMode;
     context.SaveChanges();
     if (promptChanged && setting.Transcribe)
     {
@@ -126,7 +127,7 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
     using var context = contextFactory();
     var record = context.Records
       .Where(r => r.RecordId == recordId)
-      .Select(r => new { r.Title, r.FilePath, r.Checksum, r.GenreId, r.TitleFromFileName, r.OwnerInstance })
+      .Select(r => new { r.Title, r.FilePath, r.Checksum, r.GenreId, r.TitleFromFileName, r.OwnerInstance, r.Duration, Language = r.Language == null ? null : r.Language.Name })
       .FirstOrDefault();
     if (record == null)
     {
@@ -152,7 +153,26 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
       Path.Combine(record.FilePath, record.Checksum),
       setting?.Transcribe == true,
       prompt,
-      record.TitleFromFileName && record.OwnerInstance == Env.INSTANCE);
+      record.TitleFromFileName && record.OwnerInstance == Env.INSTANCE,
+      (AiTitleMode)(setting?.TitleMode ?? 0),
+      record.OwnerInstance == Env.INSTANCE,
+      record.Duration,
+      record.Language);
+  }
+
+  public bool HasOpenJob(Guid recordId)
+  {
+    using var context = contextFactory();
+    return context.AiJobs.Any(j => j.RecordId == recordId && !j.Failed);
+  }
+
+  public AiTitleMode TitleMode(string? genre)
+  {
+    using var context = contextFactory();
+    return (AiTitleMode)context.AiGenreSettings
+      .Where(s => string.IsNullOrEmpty(genre) ? s.GenreId == null : s.Genre != null && s.Genre.Name == genre)
+      .Select(s => s.TitleMode)
+      .FirstOrDefault();
   }
 
   public void Enqueue(IEnumerable<Guid> recordIds, AiJobStep step, bool force)
@@ -322,6 +342,7 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
     TemplateId = setting?.TemplateId,
     CustomPrompt = setting?.CustomPrompt,
     CustomMode = (AiPromptMode)(setting?.CustomMode ?? 0),
+    TitleMode = (AiTitleMode)(setting?.TitleMode ?? 0),
   };
 
   private static AiJob Map(DBContext.Models.AiJob job, string title) => new()

@@ -387,6 +387,8 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<AiSettingsService>().AsSelf().AsImplementedInterfaces();
     cBuilder.RegisterType<AiJobScheduler>().AsImplementedInterfaces();
     cBuilder.RegisterType<AiProcessor>().AsImplementedInterfaces();
+    cBuilder.RegisterType<AiPriority>().AsSelf().SingleInstance();
+    cBuilder.RegisterType<AiSuggester>().AsImplementedInterfaces();
     cBuilder.RegisterType<SemanticSearch>().AsImplementedInterfaces();
     cBuilder.RegisterType<AudioSegmenter>().AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<AudioPeaks>().AsImplementedInterfaces().SingleInstance();
