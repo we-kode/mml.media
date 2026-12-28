@@ -1,4 +1,5 @@
 ﻿using FFmpeg.NET;
+using Media.Application.Constants;
 using Media.Application.Contracts.Repositories;
 using Microsoft.Extensions.Hosting;
 using System;
@@ -14,6 +15,11 @@ public class MigrateBitrates(ISettingRepository _settings, IGenreRepository _gen
   {
     try
     {
+      if (string.IsNullOrWhiteSpace(_settings.Get(Compression.SettingKey, string.Empty)))
+      {
+        _settings.Save(Compression.SettingKey, Compression.DefaultBitrate.ToString());
+      }
+
       var isMigrated = _settings.Get("MigrationBitrates", bool.FalseString);
       if (bool.Parse(isMigrated))
       {

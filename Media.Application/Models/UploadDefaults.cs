@@ -1,3 +1,5 @@
+using System;
+
 namespace Media.Application.Models;
 
 /// <summary>
@@ -5,4 +7,6 @@ namespace Media.Application.Models;
 /// </summary>
 /// <param name="Cover">Whether a cover of the cover library is the default.</param>
 /// <param name="Title">Whether the AI creates a title.</param>
-public record UploadDefaults(bool Cover, bool Title);
+/// <param name="CoverId">Id of the default cover or null.</param>
+/// <param name="CoverFileName">File name of the default cover or null.</param>
+public record UploadDefaults(bool Cover, bool Title, Guid? CoverId = null, string? CoverFileName = null);

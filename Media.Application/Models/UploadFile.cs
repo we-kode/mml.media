@@ -1,0 +1,12 @@
+using System;
+using System.IO;
+
+namespace Media.Application.Models;
+
+/// <summary>
+/// An uploaded file.
+/// </summary>
+/// <param name="Name">Name of the file as sent by the client.</param>
+/// <param name="Content">The seekable content.</param>
+/// <param name="ModifiedAt">Last modification date of the file.</param>
+public record UploadFile(string Name, Stream Content, DateTime ModifiedAt);

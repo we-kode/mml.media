@@ -20,6 +20,22 @@ public class MigrateBitratesTests
     await service.StartAsync(CancellationToken.None);
     await service.ExecuteTask!;
 
-    settings.Verify(s => s.Save(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    settings.Verify(s => s.Save("MigrationBitrates", It.IsAny<string>()), Times.Never);
+  }
+
+  [Theory]
+  [InlineData("", true)]
+  [InlineData("128", false)]
+  public async Task Execute_SetsTheMissingDefaultBitrate(string stored, bool saves)
+  {
+    var settings = new Mock<ISettingRepository>();
+    settings.Setup(s => s.Get("CompressionRate", It.IsAny<string>())).Returns(stored);
+    settings.Setup(s => s.Get("MigrationBitrates", It.IsAny<string>())).Returns(bool.TrueString);
+    var service = new MigrateBitrates(settings.Object, Mock.Of<IGenreRepository>());
+
+    await service.StartAsync(CancellationToken.None);
+    await service.ExecuteTask!;
+
+    settings.Verify(s => s.Save("CompressionRate", "192"), saves ? Times.Once() : Times.Never());
   }
 }

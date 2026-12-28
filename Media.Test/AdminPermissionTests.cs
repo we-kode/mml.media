@@ -126,8 +126,8 @@ public class AdminPermissionTests
     async Task<IActionResult> Upload(Guid id)
     {
       var context = Context(true);
-      context.Request.Form = new FormCollection(new() { ["Groups"] = id.ToString() }, new FormFileCollection { new FormFile(System.IO.Stream.Null, 0, 0, "file", "a.mp3") });
-      return await new UploadController(Mock.Of<IIndexService>(), Mock.Of<IAudioInspector>(), groups.Object, authClient.Object, Mock.Of<IRecordValidator>(), NullLogger<UploadController>.Instance)
+      context.Request.Form = new FormCollection(new() { ["Groups"] = id.ToString(), ["LastModifiedDate"] = "2024-01-01" }, new FormFileCollection { new FormFile(System.IO.Stream.Null, 0, 0, "file", "a.mp3") });
+      return await new UploadController(Mock.Of<IUploadService>(u => u.Upload(It.IsAny<UploadFile>(), It.IsAny<List<Guid>>(), null, It.IsAny<CancellationToken>()) == Task.FromResult<string?>(RecordErrors.EmptyFile)), Mock.Of<IRecordValidator>(), groups.Object, authClient.Object, new ConfigurationBuilder().Build())
       {
         ControllerContext = new ControllerContext { HttpContext = context },
       }.Post();

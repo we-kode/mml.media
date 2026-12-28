@@ -1,6 +1,9 @@
 using Media.API.Share;
+using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories;
+using Media.Application.Extensions;
 using Media.Application.Models;
+using Media.Infrastructure.IO;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -11,7 +14,7 @@ using System.Threading.Tasks;
 
 namespace Media.API.Services;
 
-public class ShareArchiveService(IRecordRepository recordRepository) : IShareArchiveService
+public class ShareArchiveService(IRecordRepository recordRepository, ICoverLoader coverLoader) : IShareArchiveService
 {
   public RecordStream? Open(Guid recordId)
   {
@@ -23,6 +26,17 @@ public class ShareArchiveService(IRecordRepository recordRepository) : IShareArc
     {
       return null;
     }
+  }
+
+  public async Task<Stream> Tag(RecordStream stream, Record record)
+  {
+    if (ShareFileNames.Extension(stream.MimeType) != ".mp3")
+    {
+      return stream.Stream;
+    }
+
+    var cover = string.IsNullOrEmpty(record.Cover) ? null : await coverLoader.Load(record.Cover).ConfigureAwait(false);
+    return new PrefixedStream(record.ToId3Tag(cover), stream.Stream);
   }
 
   public async Task WriteZip(IEnumerable<Guid> recordIds, Stream target, CancellationToken cancellationToken)
@@ -37,11 +51,11 @@ public class ShareArchiveService(IRecordRepository recordRepository) : IShareArc
         continue;
       }
 
-      using (stream.Stream)
+      using (var tagged = await Tag(stream, record).ConfigureAwait(false))
       {
         var entry = archive.CreateEntry(ShareFileNames.Create(stream, names), CompressionLevel.NoCompression);
         using var entryStream = entry.Open();
-        await stream.Stream.CopyToAsync(entryStream, cancellationToken).ConfigureAwait(false);
+        await tagged.CopyToAsync(entryStream, cancellationToken).ConfigureAwait(false);
       }
     }
   }

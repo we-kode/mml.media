@@ -20,7 +20,15 @@ public interface IShareArchiveService
   RecordStream? Open(Guid recordId);
 
   /// <summary>
-  /// Writes the files of records as zip archive. Records without file are skipped.
+  /// Adds the current metadata of a record as tags to its opened file, if it is an MP3 file.
+  /// </summary>
+  /// <param name="stream">The opened file.</param>
+  /// <param name="record">The record.</param>
+  /// <returns>The file with its tags. The opened file is disposed with it.</returns>
+  Task<Stream> Tag(RecordStream stream, Record record);
+
+  /// <summary>
+  /// Writes the files of records with their current metadata as tags as zip archive. Records without file are skipped.
   /// </summary>
   /// <param name="recordIds">Ids of the records.</param>
   /// <param name="target">Stream the archive is written to.</param>

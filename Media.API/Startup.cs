@@ -383,6 +383,7 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<RecordValidator>().AsImplementedInterfaces();
     cBuilder.RegisterType<RecordChangeService>().AsImplementedInterfaces();
     cBuilder.RegisterType<IndexService>().AsImplementedInterfaces();
+    cBuilder.RegisterType<UploadService>().AsImplementedInterfaces();
     cBuilder.RegisterType<CoverLoader>().AsImplementedInterfaces();
     cBuilder.RegisterType<Mp3Inspector>().AsImplementedInterfaces().SingleInstance();
 
@@ -398,6 +399,7 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<SemanticSearch>().AsImplementedInterfaces();
     cBuilder.RegisterType<AudioSegmenter>().AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<AudioPeaks>().AsImplementedInterfaces().SingleInstance();
+    cBuilder.RegisterType<AudioConverter>().AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<RecordPeaksService>().AsImplementedInterfaces();
 
     // federation

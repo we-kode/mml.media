@@ -20,6 +20,9 @@ public static partial class FfmpegProcess
   /// </summary>
   public const int KeptLines = 50;
 
+  // a child process, which keeps the pipes open, does not block the end
+  private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(10);
+
   /// <summary>
   /// Arguments, which make ffmpeg report its progress every second on the error output. The watchdog relies on them.
   /// </summary>
@@ -138,6 +141,11 @@ public static partial class FfmpegProcess
       if (!process.HasExited)
       {
         process.Kill(entireProcessTree: true);
+      }
+      else if (!cancellationToken.IsCancellationRequested)
+      {
+        // the pipes can still contain the end of the output after the exit
+        await Task.WhenAny(Task.WhenAll(Ignore(outputTask), Ignore(errorTask)), Task.Delay(DrainTimeout, cancellationToken)).ConfigureAwait(false);
       }
 
       await stop.CancelAsync().ConfigureAwait(false);
