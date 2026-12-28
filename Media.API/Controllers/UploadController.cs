@@ -4,17 +4,15 @@ using Asp.Versioning;
 using Media.API.Contracts;
 using Media.API.Extensions;
 using Media.API.Services;
-using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
 using Media.Application.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Configuration;
 using OpenIddict.Validation.AspNetCore;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -25,13 +23,22 @@ namespace Media.API.Controllers;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Application.Constants.Roles.Admin)]
-public class UploadController(IIndexService indexService, IAudioInspector audioInspector, IGroupRepository groupRepository, IAuthorizationClient authClient, IRecordValidator recordValidator, ILogger<UploadController> logger) : ControllerBase
+public class UploadController(IUploadService uploadService, IRecordValidator recordValidator, IGroupRepository groupRepository, IAuthorizationClient authClient, IConfiguration configuration) : ControllerBase
 {
   /// <summary>
-  /// Uploads one file to the tmp folder. The maximum file size is limited by the reverse proxy.
+  /// Returns the file extensions, which can be uploaded, without dot.
+  /// </summary>
+  [HttpGet("formats")]
+  [RequirePermission(Permissions.Records.Upload)]
+  public IReadOnlyList<string> Formats() => AudioFormats.Extensions;
+
+  /// <summary>
+  /// Uploads one file to the tmp folder. The maximum file size is limited by the reverse proxy. The optional form field `Tags` contains the
+  /// metadata as json, which replace the tags of the file, and the optional form file `Cover` a new cover.
   /// </summary>
   /// <response code="400">If wrong or no file is uploaded or its tags are invalid. The answer contains the error code.</response>
   /// <response code="403">If other groups than the default groups are passed without the permission to assign groups.</response>
+  /// <response code="409">If metadata are passed for a file, which is already part of the library.</response>
   /// <response code="500">If error on uploading file.</response>
   [HttpPost()]
   [DisableRequestSizeLimit]
@@ -41,55 +48,26 @@ public class UploadController(IIndexService indexService, IAudioInspector audioI
   {
     try
     {
-      var file = Request.Form.Files[0];
-      var groups = Request.Form["Groups"].OfType<string>().Select(Guid.Parse).ToList();
+      var groups = Request.Form.UploadGroups();
       if (groups.Except(groupRepository.GetDefaultGroups() ?? []).Any() && !await HttpContext.HasPermission(authClient, Permissions.Records.AssignGroups))
       {
         return Forbid();
       }
 
-      var pathToSave = Path.Combine("/tmp/records");
-      Directory.CreateDirectory(pathToSave);
-
-      if (file.Length > 0)
+      var (tags, error) = await Request.Form.UploadTags(configuration.MaxCoverSize(), HttpContext.RequestAborted).ConfigureAwait(false);
+      if (error == null)
       {
-
-        using var readStream = file.OpenReadStream();
-        var isMp3 = audioInspector.IsMp3(readStream);
-        readStream.Close();
-
-        if (!isMp3)
-        {
-          return BadRequest(RecordErrors.Format);
-        }
-
-        var fileName = Path.GetFileName(file.FileName.Replace('\\', '/'));
-        if (string.IsNullOrWhiteSpace(fileName) || fileName == "." || fileName == "..")
-        {
-          return BadRequest("INVALID_FILE_NAME");
-        }
-
-        var fullPath = Path.Combine(pathToSave, fileName);
-        using (var stream = new FileStream(fullPath, FileMode.Create))
-        {
-          file.CopyTo(stream);
-        }
-
-        if (recordValidator.ValidateFile(fullPath) is { } error)
-        {
-          System.IO.File.Delete(fullPath);
-          return BadRequest(error);
-        }
-
-        // index file and extract metadata from it.
-        _ = Index(fileName, DateTime.Parse(Request.Form["LastModifiedDate"]!), groups);
-
-        return Ok();
+        var file = Request.Form.UploadFile();
+        using var content = file.Content;
+        error = await uploadService.Upload(file, groups, tags, HttpContext.RequestAborted).ConfigureAwait(false);
       }
-      else
+
+      return error switch
       {
-        return BadRequest("INVALID_FILE_EMPTY");
-      }
+        null => Ok(),
+        RecordErrors.Exists => Conflict(),
+        _ => BadRequest(error),
+      };
     }
     catch (Exception)
     {
@@ -104,16 +82,4 @@ public class UploadController(IIndexService indexService, IAudioInspector audioI
   [HttpPost("defaults")]
   [RequirePermission(Permissions.Records.Upload)]
   public UploadDefaults Defaults([FromBody] UploadDefaultsRequest request) => recordValidator.Defaults(request.Genre, request.Artist, request.Album);
-
-  private async Task Index(string fileName, DateTime modifiedAt, List<Guid> groups)
-  {
-    try
-    {
-      await indexService.IndexFile(fileName, modifiedAt, groups).ConfigureAwait(false);
-    }
-    catch (Exception e)
-    {
-      logger.LogError(e, "Uploaded file '{FileName}' could not be indexed.", string.Concat(fileName.Where(c => !char.IsControl(c))));
-    }
-  }
 }

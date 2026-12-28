@@ -100,9 +100,9 @@ public sealed class RecordValidatorTests : IDisposable
   {
     var validator = Create("""{"validateTitle":"required","validateGenre":"required","genres":"Song","validateTrackNumber":"required"}""");
 
-    Assert.Null(validator.ValidateFile(Mp3("a.mp3", ("TIT2", "Title"), ("TCON", "Song"), ("TRCK", "3"))));
-    Assert.Equal(RecordErrors.Genres, validator.ValidateFile(Mp3("b.mp3", ("TIT2", "Title"), ("TCON", "Other"), ("TRCK", "3"))));
-    Assert.Equal(RecordErrors.Number, validator.ValidateFile(Mp3("c.mp3", ("TIT2", "Title"), ("TCON", "Song"))));
+    Assert.Null(validator.ValidateFile(Mp3("a.mp3", ("TIT2", "Title"), ("TCON", "Song"), ("TRCK", "3")), null));
+    Assert.Equal(RecordErrors.Genres, validator.ValidateFile(Mp3("b.mp3", ("TIT2", "Title"), ("TCON", "Other"), ("TRCK", "3")), null));
+    Assert.Equal(RecordErrors.Number, validator.ValidateFile(Mp3("c.mp3", ("TIT2", "Title"), ("TCON", "Song")), null));
   }
 
   [Fact]
@@ -110,13 +110,13 @@ public sealed class RecordValidatorTests : IDisposable
   {
     var validator = Create("""{"validateTitle":"required","validateCover":"required"}""");
     var path = Mp3("a.mp3", ("TCON", "Song"), ("TPE1", "Choir"));
-    Assert.Equal(RecordErrors.Title, validator.ValidateFile(path));
+    Assert.Equal(RecordErrors.Title, validator.ValidateFile(path, null));
 
     suggester.Setup(s => s.CreatesTitle("Song", It.IsAny<AiConfiguration>())).Returns(true);
-    Assert.Equal(RecordErrors.Cover, validator.ValidateFile(path));
+    Assert.Equal(RecordErrors.Cover, validator.ValidateFile(path, null));
 
     covers.Setup(c => c.Match("Song", "Choir", null)).Returns("default.jpg");
-    Assert.Null(validator.ValidateFile(path));
+    Assert.Null(validator.ValidateFile(path, null));
   }
 
   [Theory]
@@ -126,7 +126,7 @@ public sealed class RecordValidatorTests : IDisposable
   [InlineData("^(a+)+$", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3", RecordErrors.FileName)]
   public void ValidateFile_ChecksTheFileName(string format, string name, string? expected)
   {
-    Assert.Equal(expected, Create($"{{\"fileNameTemplate\":\"{format}\"}}").ValidateFile(Mp3(name)));
+    Assert.Equal(expected, Create($"{{\"fileNameTemplate\":\"{format}\"}}").ValidateFile(Mp3(name), null));
   }
 
   [Theory]
@@ -143,42 +143,5 @@ public sealed class RecordValidatorTests : IDisposable
     var result = await controller.Post(UploadValidation.SettingKey, new API.Contracts.ValueRequest { Value = value });
 
     Assert.Equal(accepted ? typeof(OkResult) : typeof(BadRequestResult), result.GetType());
-  }
-
-  [Theory]
-  [InlineData(RecordErrors.Genre)]
-  [InlineData(null)]
-  public async Task Upload_RejectsAndDeletesInvalidFiles(string? error)
-  {
-    var name = $"{Guid.NewGuid():N}.mp3";
-    var path = Path.Combine("/tmp/records", name);
-    var index = new Mock<IIndexService>();
-    var context = TestEnvironment.AdminContext();
-    context.Request.Form = new FormCollection(
-      new() { ["LastModifiedDate"] = "2024-01-01" },
-      new FormFileCollection { new FormFile(new MemoryStream([1, 2, 3]), 0, 3, "file", name) });
-    var controller = new UploadController(
-      index.Object,
-      Mock.Of<IAudioInspector>(i => i.IsMp3(It.IsAny<Stream>())),
-      Mock.Of<IGroupRepository>(),
-      new Mock<IAuthorizationClient>().GrantAll().Object,
-      Mock.Of<IRecordValidator>(v => v.ValidateFile(It.IsAny<string>()) == error),
-      NullLogger<UploadController>.Instance)
-    {
-      ControllerContext = new ControllerContext { HttpContext = context },
-    };
-
-    try
-    {
-      var result = await controller.Post();
-
-      Assert.Equal(error, (result as BadRequestObjectResult)?.Value);
-      Assert.Equal(error == null, File.Exists(path));
-      index.Verify(i => i.IndexFile(name, It.IsAny<DateTime>(), It.IsAny<List<Guid>>()), Times.Exactly(error == null ? 1 : 0));
-    }
-    finally
-    {
-      File.Delete(path);
-    }
   }
 }

@@ -1,6 +1,7 @@
 using Media.API.Controllers;
 using Media.API.Services;
 using Media.API.Share;
+using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
 using Media.Application.Models;
@@ -25,9 +26,15 @@ public class ShareDownloadControllerTests : IDisposable
   private const string Token = "secret-token";
   private readonly Mock<IShareLinkRepository> links = new();
   private readonly Mock<IRecordRepository> records = new();
+  private readonly Mock<ICoverLoader> covers = new();
   private readonly Mock<IShareLinkRevoker> revoker = new();
   private readonly string folder = TestEnvironment.CreateTempFolder();
   private readonly MemoryStream body = new();
+
+  public ShareDownloadControllerTests()
+  {
+    records.Setup(r => r.GetRecordsByIds(It.IsAny<IEnumerable<Guid>>())).Returns([]);
+  }
 
   public void Dispose()
   {
@@ -37,7 +44,7 @@ public class ShareDownloadControllerTests : IDisposable
 
   private ShareDownloadController Create()
   {
-    return new ShareDownloadController(links.Object, records.Object, new ShareArchiveService(records.Object), revoker.Object, new SharePages(new ShareStyling()))
+    return new ShareDownloadController(links.Object, records.Object, new ShareArchiveService(records.Object, covers.Object), revoker.Object, new SharePages(new ShareStyling()))
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { Response = { Body = body } } },
     };
@@ -167,6 +174,43 @@ public class ShareDownloadControllerTests : IDisposable
     Assert.Equal("audio/mpeg", file.ContentType);
     Assert.Equal("Sermon part 1.mp3", file.FileDownloadName);
     await file.FileStream.DisposeAsync();
+  }
+
+  [Fact]
+  public async Task Download_ContainsTheCurrentTags()
+  {
+    byte[] cover = [0xFF, 0xD8, 0xFF, 1, 2, 3];
+    covers.Setup(c => c.Load("cover.jpg")).ReturnsAsync(cover);
+    var audio = new string('a', 200_000);
+    var record = AddRecord("Größe Привет", audio);
+    (record.Artist, record.Album, record.Genre, record.Language, record.TrackNumber, record.Cover) = ("Choir", "Album", "Predigt", "Deutsch", 7, "cover.jpg");
+    var other = AddRecord("Other", audio);
+    records.Setup(r => r.GetRecordsByIds(It.IsAny<IEnumerable<Guid>>())).Returns((IEnumerable<Guid> ids) => [.. new[] { record, other }.Where(r => ids.Contains(r.RecordId))]);
+
+    Link(false, record.RecordId);
+    var file = Assert.IsType<FileStreamResult>(await Create().Download(Token));
+    var single = new MemoryStream();
+    await using (file.FileStream)
+    {
+      await file.FileStream.CopyToAsync(single);
+      Assert.Equal(file.FileStream.Length, single.Length);
+    }
+
+    Link(false, record.RecordId, other.RecordId);
+    await Create().Download(Token);
+    body.Position = 0;
+    using var archive = new ZipArchive(body);
+    var zipped = new MemoryStream();
+    await using (var entry = archive.Entries.Single(e => e.FullName != "Other.mp3").Open())
+    {
+      await entry.CopyToAsync(zipped);
+    }
+
+    Assert.Equal(single.ToArray(), zipped.ToArray());
+    Assert.EndsWith(audio, System.Text.Encoding.Latin1.GetString(single.ToArray()));
+    var tag = new TagLib.Id3v2.Tag(new TagLib.ByteVector(single.ToArray()));
+    Assert.Equal(("Größe Привет", "Choir", "Album", "Predigt", 7u, "Deutsch"), (tag.Title, tag.FirstPerformer, tag.Album, tag.FirstGenre, tag.Track, tag.GetTextAsString("TLAN")));
+    Assert.Equal(cover, tag.Pictures.Single().Data.Data);
   }
 
   [Fact]

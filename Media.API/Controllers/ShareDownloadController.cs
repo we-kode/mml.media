@@ -122,7 +122,7 @@ public class ShareDownloadController(IShareLinkRepository linkRepository, IRecor
   }
 
   /// <summary>
-  /// Downloads the records of a share link: a single record as audio file, multiple records as zip archive. Files are named by their titles.
+  /// Downloads the records of a share link: a single record as audio file, multiple records as zip archive. Files are named by their titles and contain the current metadata as tags.
   /// </summary>
   /// <param name="token">Secret token of the link.</param>
   [HttpPost("download/{token}")]
@@ -137,8 +137,15 @@ public class ShareDownloadController(IShareLinkRepository linkRepository, IRecor
 
     if (link.RecordIds.Count == 1)
     {
+      var record = recordRepository.GetRecordsByIds(link.RecordIds).FirstOrDefault();
       var stream = archive.Open(link.RecordIds[0]);
-      return stream == null ? NotFound() : File(stream.Stream, stream.MimeType, ShareFileNames.Create(stream, new HashSet<string>()));
+      if (stream == null)
+      {
+        return NotFound();
+      }
+
+      var file = record == null ? stream.Stream : await archive.Tag(stream, record).ConfigureAwait(false);
+      return File(file, stream.MimeType, ShareFileNames.Create(stream, new HashSet<string>()));
     }
 
     var bodyControl = HttpContext.Features.Get<IHttpBodyControlFeature>();

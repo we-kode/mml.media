@@ -1,7 +1,7 @@
 ﻿using ByteDev.Crypto;
 using ByteDev.Crypto.Hashing;
 using ByteDev.Crypto.Hashing.Algorithms;
-using FFmpeg.NET;
+using Media.Application.Constants;
 using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
@@ -22,18 +22,23 @@ public class IndexService(ISettingRepository settingsRepository,
   IRecordService recordsService,
   IGenreRepository genresRepository,
   ICoverLoader coverLoader,
+  ICoverRepository coverRepository,
+  IAudioConverter audioConverter,
   IFederationSyncService federationSyncService,
   IRecordPeaksService peaksService) : IIndexService
 {
 
-  private readonly Engine engine = new($"/usr/bin/ffmpeg");
-  private readonly FileChecksumService checksumService = new(new Sha1Algorithm(), EncodingType.Hex);
-  private const string CompressionRateKey = "CompressionRate";
+  // MP3 files need a higher bitrate than newer formats to sound as good
+  private const int MinSourceBitrate = 128;
 
-  public async Task IndexFile(string fileName, DateTime modifiedAt, List<Guid> groups)
+  private static readonly string[] losslessCodecs = ["flac", "alac"];
+
+  private readonly FileChecksumService checksumService = new(new Sha1Algorithm(), EncodingType.Hex);
+  private const string Mp3Codec = "mp3";
+
+  public async Task IndexFile(string fileName, DateTime modifiedAt, List<Guid> groups, UploadTags? tags)
   {
-    var inputPath = @$"/tmp/records/{fileName}";
-    var inputFile = new InputFile(inputPath);
+    var inputPath = Path.Combine(RecordPaths.Uploads, fileName);
 
     if (!File.Exists(inputPath))
     {
@@ -42,9 +47,8 @@ public class IndexService(ISettingRepository settingsRepository,
 
     // calculate new file name.
     var outputFileName = checksumService.Calculate(inputPath);
-    var outputPath = @$"/records/";
+    var outputPath = RecordPaths.Library;
     var outputFilePath = $"{outputPath}{outputFileName}";
-    var outputFile = new OutputFile(outputFilePath);
 
     // if file is indexed already skip
     if (File.Exists($"{outputPath}{outputFileName}") && recordRepository.IsIndexed(outputFileName))
@@ -53,65 +57,42 @@ public class IndexService(ISettingRepository settingsRepository,
       return;
     }
 
-    // get id3 tags and remove them from original file.
-    var taglibFile = TagLib.File.Create(inputPath);
+    var probe = await audioConverter.Probe(inputPath, CancellationToken.None).ConfigureAwait(false)
+      ?? throw new InvalidDataException("The file has no readable audio.");
+    var isMp3 = probe.Codec == Mp3Codec && Path.GetExtension(fileName).Equals(".mp3", StringComparison.OrdinalIgnoreCase);
     var originalFileName = Path.GetFileNameWithoutExtension(fileName);
-    var trackNumber = (int)taglibFile.Tag.Track;
-    var isDateParsed = DateTime.TryParseExact(originalFileName.Split('-').FirstOrDefault(), "yyMMdd", CultureInfo.CurrentCulture, DateTimeStyles.None, out var parsedDate);
-    var cover = taglibFile.Tag.Pictures.FirstOrDefault();
-    string? coverFileName = null;
-    if (cover != null)
+    var metadata = tags == null
+      ? await ReadTags(inputPath, isMp3, probe, originalFileName, modifiedAt).ConfigureAwait(false)
+      : await FromTags(tags).ConfigureAwait(false);
+    metadata.OriginalFileName = originalFileName;
+    metadata.PhysicalFilePath = outputPath;
+    metadata.Checksum = outputFileName;
+    metadata.Duration = probe.Duration;
+
+    var bitrate = Bitrate(metadata.Genre);
+    if (!isMp3 && !IsLossless(probe) && probe.BitRateKbs > 0)
     {
-      coverFileName = cover.Data.Data.ToFileName();
-      await coverLoader.Save(cover.Data.Data, coverFileName);
+      bitrate = Math.Min(bitrate, Math.Max(MinSourceBitrate, probe.BitRateKbs));
     }
 
-    var metadata = new RecordMetaData
+    if (!isMp3 || probe.BitRateKbs > bitrate)
     {
-      Title = taglibFile.Tag.Title,
-      Artist = taglibFile.Tag.FirstPerformer,
-      Album = taglibFile.Tag.Album,
-      Genre = taglibFile.Tag.FirstGenre,
-      Language = taglibFile.LanguageTag(),
-      TrackNumber = trackNumber,
-      Date = isDateParsed ? parsedDate.ToUniversalTime().AddMinutes(trackNumber) : modifiedAt.ToUniversalTime(),
-      Duration = taglibFile.Properties.Duration,
-      OriginalFileName = originalFileName,
-      PhysicalFilePath = outputPath,
-      Checksum = outputFileName,
-      Cover = coverFileName,
-    };
-    taglibFile.RemoveTags(TagLib.TagTypes.AllTags);
-    taglibFile.Save();
-    taglibFile.Dispose();
-
-    var compressionRate = genresRepository.Bitrate(metadata.Genre);
-
-    if (!compressionRate.HasValue && int.TryParse(settingsRepository.Get(CompressionRateKey, ""), out var defaultCompressionRate))
-    {
-      compressionRate = defaultCompressionRate;
-    }
-
-    var fileMetaData = await engine.GetMetaDataAsync(inputFile, default).ConfigureAwait(false);
-    if (compressionRate.HasValue && fileMetaData.AudioData.BitRateKbs > compressionRate.Value)
-    {
-      // compress and write file to output
-      var conversionOptions = new ConversionOptions
-      {
-
-        AudioBitRate = compressionRate,
-        ExtraArguments = "-f mp3"
-      };
-      await engine.ConvertAsync(inputFile, outputFile, conversionOptions, default).ConfigureAwait(false);
+      // a failed conversion leaves no incomplete file in the library
+      var convertedPath = $"{inputPath}.converted";
+      await audioConverter.ToMp3(inputPath, convertedPath, bitrate, CancellationToken.None).ConfigureAwait(false);
+      metadata.Duration = (await audioConverter.Probe(convertedPath, CancellationToken.None).ConfigureAwait(false))?.Duration ?? probe.Duration;
+      File.Move(convertedPath, outputFilePath, true);
     }
     else
     {
+      bitrate = probe.BitRateKbs;
+      RemoveTags(inputPath);
       File.Copy(inputPath, outputFilePath, true);
     }
 
     // remove original file
     DeleteFile(inputPath);
-    metadata.Bitrate = compressionRate ?? fileMetaData.AudioData.BitRateKbs;
+    metadata.Bitrate = bitrate;
 
     // save indexed file
     await recordsService.SaveMetaData(metadata, groups);
@@ -124,6 +105,67 @@ public class IndexService(ISettingRepository settingsRepository,
       await peaksService.Measure(recordId.Value, CancellationToken.None);
       await federationSyncService.Synchronize([recordId.Value]);
     }
+  }
+
+  public bool IsIndexed(string path)
+  {
+    var checksum = checksumService.Calculate(path);
+    return File.Exists(Path.Combine(RecordPaths.Library, checksum)) && recordRepository.IsIndexed(checksum);
+  }
+
+  private async Task<RecordMetaData> ReadTags(string path, bool isMp3, AudioProbe probe, string originalFileName, DateTime modifiedAt)
+  {
+    using var file = TagLib.File.Create(path);
+    var tags = file.RecordTags(isMp3 ? null : probe);
+    var isDateParsed = DateTime.TryParseExact(originalFileName.Split('-').FirstOrDefault(), "yyMMdd", CultureInfo.CurrentCulture, DateTimeStyles.None, out var parsedDate);
+    return new RecordMetaData
+    {
+      Title = tags.Title,
+      Artist = tags.Artist,
+      Album = tags.Album,
+      Genre = tags.Genre,
+      Language = tags.Language,
+      TrackNumber = tags.TrackNumber,
+      Date = isDateParsed ? parsedDate.ToUniversalTime().AddMinutes(tags.TrackNumber) : modifiedAt.ToUniversalTime(),
+      Cover = await SaveCover(file.Tag.Pictures.FirstOrDefault()?.Data.Data).ConfigureAwait(false),
+    };
+  }
+
+  private async Task<RecordMetaData> FromTags(UploadTags tags) => new()
+  {
+    Title = tags.Title?.Trim(),
+    Artist = tags.Artist?.Trim(),
+    Album = tags.Album?.Trim(),
+    Genre = tags.Genre?.Trim(),
+    Language = tags.Language,
+    TrackNumber = tags.TrackNumber,
+    Date = tags.Date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local).ToUniversalTime().AddMinutes(tags.TrackNumber),
+    Cover = await SaveCover(tags.Cover).ConfigureAwait(false) ?? (tags.CoverId is { } id ? coverRepository.Get([id]).FirstOrDefault()?.FileName : null),
+  };
+
+  private async Task<string?> SaveCover(byte[]? cover)
+  {
+    if (cover == null)
+    {
+      return null;
+    }
+
+    var fileName = cover.ToFileName();
+    await coverLoader.Save(cover, fileName).ConfigureAwait(false);
+    return fileName;
+  }
+
+  private int Bitrate(string? genre) =>
+    genresRepository.Bitrate(genre)
+      ?? (int.TryParse(settingsRepository.Get(Compression.SettingKey, string.Empty), out var rate) && rate > 0 ? rate : Compression.DefaultBitrate);
+
+  private static bool IsLossless(AudioProbe probe) => losslessCodecs.Contains(probe.Codec) || probe.Codec.StartsWith("pcm_", StringComparison.Ordinal);
+
+  private static void RemoveTags(string path)
+  {
+    using var file = TagLib.File.Create(path);
+    file.RemoveTags(TagLib.TagTypes.AllTags);
+    file.Save();
   }
 
   /// <summary>

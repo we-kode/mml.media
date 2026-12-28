@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Media.Application.Models;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -12,8 +13,15 @@ public interface IIndexService
   /// <summary>
   /// Indexes one file and extracts metadata from it. It also moves indexed files to a permanent location and deletes the original file from the temporary location.
   /// </summary>
-  /// <param name="fileName">The name of the file.</param>
+  /// <param name="fileName">The name of the file, optionally with its folder in the temporary location.</param>
   /// <param name="modifiedAt">Last modification date of file.</param>
   /// <param name="groups">Group ids to which the file will be assigned to.</param>
-  Task IndexFile(string fileName, DateTime modifiedAt, List<Guid> groups);
+  /// <param name="tags">Metadata, which replace the tags of the file, or null.</param>
+  Task IndexFile(string fileName, DateTime modifiedAt, List<Guid> groups, UploadTags? tags);
+
+  /// <summary>
+  /// Returns whether the file is already part of the library.
+  /// </summary>
+  /// <param name="path">Path of the file.</param>
+  bool IsIndexed(string path);
 }

@@ -22,13 +22,13 @@ public class RecordValidator(
 
   public IDictionary<string, string> Validate(RecordTags tags) => Rules.InvalidFields(tags);
 
-  public string? ValidateFile(string path)
+  public string? ValidateFile(string path, AudioProbe? probe)
   {
     RecordTags tags;
     try
     {
       using var file = TagLib.File.Create(path);
-      tags = new RecordTags(file.Tag.Title, file.Tag.FirstPerformer, file.Tag.Album, file.Tag.FirstGenre, file.LanguageTag(), (int)file.Tag.Track, file.Tag.Pictures.Length > 0);
+      tags = file.RecordTags(probe);
     }
     catch (Exception e) when (e is TagLib.CorruptFileException or TagLib.UnsupportedFormatException)
     {
@@ -36,6 +36,13 @@ public class RecordValidator(
     }
 
     var rules = Rules;
+    return FirstError(rules, tags) ?? ValidateName(rules, Path.GetFileName(path));
+  }
+
+  public string? ValidateUpload(RecordTags tags) => FirstError(Rules, tags);
+
+  private string? FirstError(UploadValidation rules, RecordTags tags)
+  {
     var errors = rules.InvalidFields(tags);
     if (errors.Keys.Any(field => field is RecordFields.Title or RecordFields.Cover))
     {
@@ -51,11 +58,14 @@ public class RecordValidator(
       }
     }
 
-    return errors.Values.FirstOrDefault() ?? ValidateName(rules, Path.GetFileName(path));
+    return errors.Values.FirstOrDefault();
   }
 
-  public UploadDefaults Defaults(string? genre, string? artist, string? album) =>
-    new(coverRepository.Match(genre, artist, album) != null, suggester.CreatesTitle(genre, aiSettings.Current()));
+  public UploadDefaults Defaults(string? genre, string? artist, string? album)
+  {
+    var cover = coverRepository.Match(genre, artist, album);
+    return new(cover != null, suggester.CreatesTitle(genre, aiSettings.Current()), cover == null ? null : coverRepository.Find(cover)?.CoverId, cover);
+  }
 
   private string? ValidateName(UploadValidation rules, string fileName)
   {
