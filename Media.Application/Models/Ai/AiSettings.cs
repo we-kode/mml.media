@@ -70,6 +70,15 @@ public static class AiSettings
   /// <summary>Key of the protected API key of the embedding API.</summary>
   public const string EmbeddingKeyKey = "AiEmbeddingKey";
 
+  /// <summary>Key of the base URL of the image API.</summary>
+  public const string ImageEndpointKey = "AiImageEndpoint";
+
+  /// <summary>Key of the image model.</summary>
+  public const string ImageModelKey = "AiImageModel";
+
+  /// <summary>Key of the protected API key of the image API.</summary>
+  public const string ImageKeyKey = "AiImageKey";
+
   /// <summary>Key of the minimum similarity of semantic search hits.</summary>
   public const string SemanticThresholdKey = "AiSemanticThreshold";
 
@@ -160,6 +169,7 @@ public static class AiSettings
       ReasoningEffort = ReasoningEfforts.Contains(get(ReasoningEffortKey)) ? get(ReasoningEffortKey) : DefaultReasoningEffort,
       ReasoningEnabled = bool.TryParse(get(ReasoningEnabledKey), out var thinking) && thinking,
       Embedding = new AiEndpoint(get(EmbeddingEndpointKey), get(EmbeddingModelKey), Secret(EmbeddingKeyKey)),
+      Image = new AiEndpoint(get(ImageEndpointKey), get(ImageModelKey), Secret(ImageKeyKey)),
       SemanticThreshold = double.TryParse(get(SemanticThresholdKey), NumberStyles.Float, CultureInfo.InvariantCulture, out var threshold) && threshold is > 0 and < 1
         ? threshold : DefaultSemanticThreshold,
     };

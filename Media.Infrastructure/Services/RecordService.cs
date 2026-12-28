@@ -20,8 +20,8 @@ public class RecordService(
   IGenreRepository genreRepository,
   ILanguageRepository languageRepository,
   ICoverLoader coverLoader,
+  ICoverRepository coverRepository,
   IFederationJobRepository federationJobRepository,
-  IShareRuleRepository shareRuleRepository,
   IFederationAuditLogger federationAudit,
   IAiJobScheduler aiJobScheduler) : IRecordService
 {
@@ -56,6 +56,17 @@ public class RecordService(
 
   public async Task SaveMetaData(RecordMetaData metaData, List<Guid> groups)
   {
+    if (string.IsNullOrEmpty(metaData.Cover) && (metaData.OwnerInstance ?? Env.INSTANCE) == Env.INSTANCE)
+    {
+      metaData.Cover = coverRepository.Match(metaData.Genre, metaData.Artist, metaData.Album);
+    }
+
+    // records indexed at the same time often share a cover, which would conflict within their transactions
+    if (!string.IsNullOrEmpty(metaData.Cover))
+    {
+      await coverRepository.Ensure(metaData.Cover).ConfigureAwait(false);
+    }
+
     using var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
     metaData.ArtistId = (await artistRepository.TryGetOrCreate(metaData.Artist))?.ArtistId;
     metaData.GenreId = (await genreRepository.TryGetOrCreate(metaData.Genre))?.GenreId;
@@ -130,49 +141,30 @@ public class RecordService(
 
   private async Task UpdateMetadata(Record recordToUpdated, Record record, byte[] cover, bool fromOwner, bool removeCover = false)
   {
-    // if to != null && new null remove
-    // if new != null try remove old try get new and assign it
-
-    // update artist
-    var oldArtist = recordToUpdated.Artist;
     Guid? artistId = (await artistRepository.TryGetOrCreate(record.Artist))?.ArtistId;
-
-    // update album
-    var oldAlbum = recordToUpdated.Album;
     Guid? albumId = (await albumRepository.TryGetOrCreate(record.Album))?.AlbumId;
-
-    // update genre
-    var oldGenre = recordToUpdated.Genre;
     Guid? genreId = (await genreRepository.TryGetOrCreate(record.Genre))?.GenreId;
 
     // update language
     var oldLang = recordToUpdated.Language;
     Guid? languageId = (await languageRepository.TryGetOrCreate(record.Language))?.LanguageId;
 
-    // update cover. The owner sends the complete cover state, admins replace or remove it explicitly.
+    // update cover. The owner sends the complete cover state, admins replace or remove it explicitly
+    // or choose the file of a cover of the library.
     if (cover is { Length: > 0 })
     {
       var fileName = cover.ToFileName();
+      await coverRepository.Ensure(fileName).ConfigureAwait(false);
       await coverLoader.Save(cover, fileName);
       record.Cover = fileName;
     }
     else
     {
-      record.Cover = fromOwner || removeCover ? null : recordToUpdated.Cover;
+      record.Cover = fromOwner || removeCover ? null : record.Cover ?? recordToUpdated.Cover;
     }
 
     await recordRepository.Update(record, (artistId, albumId, genreId, languageId), fromOwner);
-    if (recordToUpdated.Cover != record.Cover)
-    {
-      TryRemoveCover(recordToUpdated.Cover);
-    }
-
-    // try remove old data
-    await artistRepository.TryRemove(oldArtist);
-    await genreRepository.TryRemove(oldGenre);
-    await albumRepository.TryRemove(oldAlbum);
     await languageRepository.TryRemove(oldLang);
-    await shareRuleRepository.RemoveEmpty();
   }
 
   private async Task RemoveRecord(Guid id, List<AuditEntry> pending, bool removeLocked = false)
@@ -196,30 +188,8 @@ public class RecordService(
 
     // Delete entry from db
     await recordRepository.RemoveRecord(id);
-    TryRemoveCover(record.Cover);
 
-    // Remove artist if no record connected
-    await artistRepository.TryRemove(record.Artist);
-
-    // remove album if nor record connected
-    await albumRepository.TryRemove(record.Album);
-
-    // remove genre if no record connected
-    await genreRepository.TryRemove(record.Genre);
-
-    // remove language if no record connected
+    // genres, artists, albums and covers are deleted in the library, languages are removed if no record is connected.
     await languageRepository.TryRemove(record.Language);
-
-    // remove share rules, which lost all their criteria
-    await shareRuleRepository.RemoveEmpty();
-  }
-
-  // covers are named by their content, so several records can share one file.
-  private void TryRemoveCover(string? fileName)
-  {
-    if (!string.IsNullOrEmpty(fileName) && !recordRepository.IsCoverUsed(fileName))
-    {
-      coverLoader.Delete(fileName);
-    }
   }
 }

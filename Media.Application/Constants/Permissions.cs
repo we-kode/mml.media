@@ -34,6 +34,50 @@ public static class Permissions
   }
 
   /// <summary>
+  /// Permissions to manage genres.
+  /// </summary>
+  public static class Genres
+  {
+    public const string View = "genres.view";
+    public const string Create = "genres.create";
+    public const string Edit = "genres.edit";
+    public const string Delete = "genres.delete";
+  }
+
+  /// <summary>
+  /// Permissions to manage artists.
+  /// </summary>
+  public static class Artists
+  {
+    public const string View = "artists.view";
+    public const string Create = "artists.create";
+    public const string Edit = "artists.edit";
+    public const string Delete = "artists.delete";
+  }
+
+  /// <summary>
+  /// Permissions to manage albums.
+  /// </summary>
+  public static class Albums
+  {
+    public const string View = "albums.view";
+    public const string Create = "albums.create";
+    public const string Edit = "albums.edit";
+    public const string Delete = "albums.delete";
+  }
+
+  /// <summary>
+  /// Permissions to manage the cover library.
+  /// </summary>
+  public static class Covers
+  {
+    public const string View = "covers.view";
+    public const string Create = "covers.create";
+    public const string Edit = "covers.edit";
+    public const string Delete = "covers.delete";
+  }
+
+  /// <summary>
   /// Share link permissions.
   /// </summary>
   public static class Share

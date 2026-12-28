@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Transactions;
 
 namespace Media.Infrastructure.Repositories;
 
@@ -15,7 +16,11 @@ public class SqlGenreRepository(Func<ApplicationDBContext> contextFactory) : IGe
   public int? Bitrate(string genreName)
   {
     using var context = contextFactory();
-    return context.Genres.FirstOrDefault(genre => genre.Name == genreName)?.Bitrate;
+    var key = genreName?.Trim().ToLowerInvariant();
+    return context.Genres
+      .Where(genre => genre.Name.Trim().ToLower() == key)
+      .OrderByDescending(genre => genre.Name == genreName)
+      .FirstOrDefault()?.Bitrate;
   }
 
   public GenreBitrates Bitrates()
@@ -49,7 +54,6 @@ public class SqlGenreRepository(Func<ApplicationDBContext> contextFactory) : IGe
 
     genre.Bitrate = null;
     context.SaveChanges();
-    TryRemove(genre.Name).Wait();
   }
 
   public async Task UpdateBitrate(string checksum, int bitrate)
@@ -67,25 +71,27 @@ public class SqlGenreRepository(Func<ApplicationDBContext> contextFactory) : IGe
 
   public async Task UpdateBitrates(List<GenreBitrate> bitrates)
   {
-    using var context = contextFactory();
-    foreach (var bitrate in bitrates)
+    using var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
+    var changes = new Dictionary<Guid, int?>();
+    foreach (var bitrate in bitrates.Where(b => b.Bitrate.HasValue))
     {
-      if (!bitrate.Bitrate.HasValue || string.IsNullOrEmpty(bitrate.Name))
+      if (await TryGetOrCreate(bitrate.Name).ConfigureAwait(false) is { } genre)
       {
-        continue;
-      }
+        changes[genre.GenreId] = bitrate.Bitrate;
 
-      var oldGenre = context.Genres.FirstOrDefault(g => g.GenreId == bitrate.GenreId);
-      var foundOrCreatedGenre = await TryGetOrCreate(bitrate.Name);
-      if (foundOrCreatedGenre != null)
-      {
-        var genre = context.Genres.First(rec => rec.GenreId == foundOrCreatedGenre.GenreId);
-        genre.Bitrate = bitrate.Bitrate;
+        // the bitrate moves, if another genre is chosen
+        changes.TryAdd(bitrate.GenreId, null);
       }
-
-      TryRemove(oldGenre?.Name).Wait();
-      context.SaveChanges();
     }
+
+    using var context = contextFactory();
+    foreach (var genre in context.Genres.Where(g => changes.Keys.Contains(g.GenreId)).ToList())
+    {
+      genre.Bitrate = changes[genre.GenreId];
+    }
+
+    await context.SaveChangesAsync().ConfigureAwait(false);
+    scope.Complete();
   }
 
   public bool Exists(Guid genreId)
@@ -149,32 +155,20 @@ public class SqlGenreRepository(Func<ApplicationDBContext> contextFactory) : IGe
     };
   }
 
-  public async Task TryRemove(string? genreName)
-  {
-    using var context = contextFactory();
-    if (string.IsNullOrEmpty(genreName))
-    {
-      return;
-    }
-
-    if (!context.Records.Any(rec => rec.Genre != null && rec.Genre.Name == genreName && rec.Genre.Bitrate == null)
-      && !context.FederationRules.Any(rule => rule.Genres.Any(item => item.Name == genreName)))
-    {
-      context.Genres.RemoveRange(context.Genres.Where(rec => rec.Name == genreName && rec.Bitrate == null && !context.AiGenreSettings.Any(setting => setting.GenreId == rec.GenreId)));
-    }
-
-    await context.SaveChangesAsync().ConfigureAwait(false);
-  }
-
   public async Task<Genre?> TryGetOrCreate(string? genreName)
   {
     using var context = contextFactory();
-    if (string.IsNullOrEmpty(genreName))
+    if (string.IsNullOrWhiteSpace(genreName))
     {
       return null;
     }
 
-    var genre = context.Genres.FirstOrDefault(g => g.Name == genreName);
+    genreName = genreName.Trim();
+    var key = genreName.ToLowerInvariant();
+    var genre = context.Genres
+      .Where(x => x.Name.Trim().ToLower() == key)
+      .OrderByDescending(x => x.Name == genreName)
+      .FirstOrDefault();
     genre ??= new DBContext.Models.Genre
     {
       Name = genreName

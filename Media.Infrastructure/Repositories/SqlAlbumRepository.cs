@@ -41,32 +41,20 @@ public class SqlAlbumRepository(Func<ApplicationDBContext> contextFactory) : IAl
     };
   }
 
-  public async Task TryRemove(string? albumName)
-  {
-    using var context = contextFactory();
-    if (string.IsNullOrEmpty(albumName))
-    {
-      return;
-    }
-
-    if (!context.Records.Any(rec => rec.Album != null && rec.Album.AlbumName == albumName)
-      && !context.FederationRules.Any(rule => rule.Albums.Any(item => item.AlbumName == albumName)))
-    {
-      context.Albums.RemoveRange(context.Albums.Where(rec => rec.AlbumName == albumName));
-    }
-
-    await context.SaveChangesAsync().ConfigureAwait(false);
-  }
-
   public async Task<Album?> TryGetOrCreate(string? albumName)
   {
     using var context = contextFactory();
-    if (string.IsNullOrEmpty(albumName))
+    if (string.IsNullOrWhiteSpace(albumName))
     {
       return null;
     }
 
-    var album = context.Albums.FirstOrDefault(a => a.AlbumName == albumName);
+    albumName = albumName.Trim();
+    var key = albumName.ToLowerInvariant();
+    var album = context.Albums
+      .Where(x => x.AlbumName.Trim().ToLower() == key)
+      .OrderByDescending(x => x.AlbumName == albumName)
+      .FirstOrDefault();
     album ??= new DBContext.Models.Album
     {
       AlbumName = albumName

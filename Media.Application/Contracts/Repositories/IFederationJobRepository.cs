@@ -26,6 +26,13 @@ public interface IFederationJobRepository
   Task<IList<AuditEntry>> EnqueueForOutgoingLinks(Guid recordId, FederationJobType type);
 
   /// <summary>
+  /// Queues an update of the records for every partner they were sent to, unless an update is queued already.
+  /// </summary>
+  /// <param name="recordIds">Ids of the local records.</param>
+  /// <returns>The pending audit log entries of the queued operations.</returns>
+  Task<IList<AuditEntry>> EnqueueUpdates(IEnumerable<Guid> recordIds);
+
+  /// <summary>
   /// Queues several operations at once.
   /// </summary>
   /// <param name="jobs">The operations to queue. Attempts are ignored.</param>

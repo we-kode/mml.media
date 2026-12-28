@@ -43,6 +43,14 @@ public static partial class CoverExtensions
     return coverData.AsSpan().StartsWith(Png) ? "image/png" : null;
   }
 
+  /// <summary>
+  /// Returns whether the data is a supported image of at most the given size.
+  /// </summary>
+  /// <param name="coverData">The cover content</param>
+  /// <param name="maxSize">The maximum size in bytes.</param>
+  /// <returns>True if the data can be stored as cover.</returns>
+  public static bool IsValidCover(this byte[] coverData, long maxSize) => coverData.Length <= maxSize && coverData.ToContentType() != null;
+
   private static ReadOnlySpan<byte> Jpeg => [0xFF, 0xD8, 0xFF];
 
   private static ReadOnlySpan<byte> Png => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];

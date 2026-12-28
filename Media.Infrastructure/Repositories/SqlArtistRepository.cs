@@ -89,31 +89,20 @@ public class SqlArtistRepository(Func<ApplicationDBContext> contextFactory) : IA
     };
   }
 
-  public async Task TryRemove(string? artistName)
-  {
-    using var context = contextFactory();
-    if (string.IsNullOrEmpty(artistName))
-    {
-      return;
-    }
-
-    if (!context.Records.Any(rec => rec.Artist != null && rec.Artist.Name == artistName)
-      && !context.FederationRules.Any(rule => rule.Artists.Any(item => item.Name == artistName)))
-    {
-      context.Artists.RemoveRange(context.Artists.Where(rec => rec.Name == artistName));
-    }
-    await context.SaveChangesAsync().ConfigureAwait(false);
-  }
-
   public async Task<Artist?> TryGetOrCreate(string? artistName)
   {
     using var context = contextFactory();
-    if (string.IsNullOrEmpty(artistName))
+    if (string.IsNullOrWhiteSpace(artistName))
     {
       return null;
     }
 
-    var artist = context.Artists.FirstOrDefault(art => art.Name == artistName);
+    artistName = artistName.Trim();
+    var key = artistName.ToLowerInvariant();
+    var artist = context.Artists
+      .Where(x => x.Name.Trim().ToLower() == key)
+      .OrderByDescending(x => x.Name == artistName)
+      .FirstOrDefault();
     artist ??= new DBContext.Models.Artist
     {
       Name = artistName

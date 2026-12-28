@@ -1,11 +1,13 @@
 ﻿using Media.API.Authorization;
 using Media.Application.Constants;
 using Asp.Versioning;
+using Media.API.Contracts;
 using Media.API.Extensions;
 using Media.API.Services;
 using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
+using Media.Application.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -23,12 +25,12 @@ namespace Media.API.Controllers;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Application.Constants.Roles.Admin)]
-public class UploadController(IIndexService indexService, IAudioInspector audioInspector, IGroupRepository groupRepository, IAuthorizationClient authClient, ILogger<UploadController> logger) : ControllerBase
+public class UploadController(IIndexService indexService, IAudioInspector audioInspector, IGroupRepository groupRepository, IAuthorizationClient authClient, IRecordValidator recordValidator, ILogger<UploadController> logger) : ControllerBase
 {
   /// <summary>
   /// Uploads one file to the tmp folder. The maximum file size is limited by the reverse proxy.
   /// </summary>
-  /// <response code="400">If wrong or no file is uploaded.</response>
+  /// <response code="400">If wrong or no file is uploaded or its tags are invalid. The answer contains the error code.</response>
   /// <response code="403">If other groups than the default groups are passed without the permission to assign groups.</response>
   /// <response code="500">If error on uploading file.</response>
   [HttpPost()]
@@ -58,7 +60,7 @@ public class UploadController(IIndexService indexService, IAudioInspector audioI
 
         if (!isMp3)
         {
-          return BadRequest("INVALID_FORMAT_MP3");
+          return BadRequest(RecordErrors.Format);
         }
 
         var fileName = Path.GetFileName(file.FileName.Replace('\\', '/'));
@@ -71,6 +73,12 @@ public class UploadController(IIndexService indexService, IAudioInspector audioI
         using (var stream = new FileStream(fullPath, FileMode.Create))
         {
           file.CopyTo(stream);
+        }
+
+        if (recordValidator.ValidateFile(fullPath) is { } error)
+        {
+          System.IO.File.Delete(fullPath);
+          return BadRequest(error);
         }
 
         // index file and extract metadata from it.
@@ -88,6 +96,14 @@ public class UploadController(IIndexService indexService, IAudioInspector audioI
       return StatusCode(500);
     }
   }
+
+  /// <summary>
+  /// Returns which missing tags of a file are added after its upload, so files without them can be uploaded although the tags are required.
+  /// </summary>
+  /// <param name="request">The tags of the file.</param>
+  [HttpPost("defaults")]
+  [RequirePermission(Permissions.Records.Upload)]
+  public UploadDefaults Defaults([FromBody] UploadDefaultsRequest request) => recordValidator.Defaults(request.Genre, request.Artist, request.Album);
 
   private async Task Index(string fileName, DateTime modifiedAt, List<Guid> groups)
   {

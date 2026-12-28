@@ -19,6 +19,13 @@ public interface IAiSuggester
   AiSuggestions? Available(Guid recordId, string? genre, AiConfiguration configuration);
 
   /// <summary>
+  /// Returns whether an uploaded record without title gets a title created from its content.
+  /// </summary>
+  /// <param name="genre">Name of the genre or null without genre.</param>
+  /// <param name="configuration">The current settings.</param>
+  bool CreatesTitle(string? genre, AiConfiguration configuration);
+
+  /// <summary>
   /// Returns a title for the record or null if its content is not recognisable.
   /// </summary>
   /// <param name="recordId">The record.</param>
@@ -34,4 +41,13 @@ public interface IAiSuggester
   /// <param name="configuration">The current settings.</param>
   /// <param name="cancellationToken">Cancels the requests.</param>
   Task<string?> Language(Guid recordId, AiConfiguration configuration, CancellationToken cancellationToken);
+
+  /// <summary>
+  /// Creates a cover for the description with the image API. A configured chat model translates the description for it.
+  /// </summary>
+  /// <param name="description">What the cover should look like or stand for.</param>
+  /// <param name="configuration">The current settings.</param>
+  /// <param name="cancellationToken">Cancels the request.</param>
+  /// <returns>The image as JPEG or PNG.</returns>
+  Task<byte[]> Cover(string description, AiConfiguration configuration, CancellationToken cancellationToken);
 }

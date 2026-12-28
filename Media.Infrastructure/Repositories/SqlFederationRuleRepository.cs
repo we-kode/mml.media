@@ -58,10 +58,8 @@ public class SqlFederationRuleRepository(Func<ApplicationDBContext> contextFacto
       return;
     }
 
-    var previous = References([dbRule]);
     Apply(context, dbRule, rule);
     await context.SaveChangesAsync().ConfigureAwait(false);
-    await RemoveUnused(context, previous).ConfigureAwait(false);
   }
 
   public async Task Delete(IEnumerable<Guid> ruleIds)
@@ -69,31 +67,7 @@ public class SqlFederationRuleRepository(Func<ApplicationDBContext> contextFacto
     using var context = contextFactory();
     var ids = ruleIds.ToList();
     var rules = WithReferences(context.FederationRules).Where(r => ids.Contains(r.RuleId)).ToList();
-    var previous = References(rules);
     context.FederationRules.RemoveRange(rules);
-    await context.SaveChangesAsync().ConfigureAwait(false);
-    await RemoveUnused(context, previous).ConfigureAwait(false);
-  }
-
-  private static (List<Guid> Artists, List<Guid> Albums, List<Guid> Genres) References(IEnumerable<DBRule> rules)
-  {
-    var list = rules.ToList();
-    return (
-      [.. list.SelectMany(r => r.Artists).Select(a => a.ArtistId).Distinct()],
-      [.. list.SelectMany(r => r.Albums).Select(a => a.AlbumId).Distinct()],
-      [.. list.SelectMany(r => r.Genres).Select(g => g.GenreId).Distinct()]);
-  }
-
-  // artists, albums and genres are kept while a rule references them, so they are removed here once unused.
-  private static async Task RemoveUnused(ApplicationDBContext context, (List<Guid> Artists, List<Guid> Albums, List<Guid> Genres) ids)
-  {
-    context.Artists.RemoveRange(context.Artists.Where(a => ids.Artists.Contains(a.ArtistId)
-      && !a.Records.Any() && !context.FederationRules.Any(r => r.Artists.Any(x => x.ArtistId == a.ArtistId))));
-    context.Albums.RemoveRange(context.Albums.Where(a => ids.Albums.Contains(a.AlbumId)
-      && !a.Records.Any() && !context.FederationRules.Any(r => r.Albums.Any(x => x.AlbumId == a.AlbumId))));
-    context.Genres.RemoveRange(context.Genres.Where(g => ids.Genres.Contains(g.GenreId) && g.Bitrate == null
-      && !g.Records.Any() && !context.FederationRules.Any(r => r.Genres.Any(x => x.GenreId == g.GenreId))
-      && !context.AiGenreSettings.Any(s => s.GenreId == g.GenreId)));
     await context.SaveChangesAsync().ConfigureAwait(false);
   }
 

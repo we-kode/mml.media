@@ -274,19 +274,6 @@ public sealed class SqlAiTests : IAsyncLifetime
   }
 
   [Fact]
-  public async Task GenreSettings_KeepTheGenreWhenItsLastRecordIsRemoved()
-  {
-    RequireDatabase();
-    var genre = await AddGenre("Songs");
-    new SqlAiRepository(Context).SaveGenreSetting(new AiGenreSetting { GenreId = genre, Transcribe = true });
-
-    await new SqlGenreRepository(Context).TryRemove("Songs");
-
-    using var context = Context();
-    Assert.True(context.Genres.Any(g => g.GenreId == genre));
-  }
-
-  [Fact]
   public async Task HasOpenJob_IgnoresFinallyFailedJobs()
   {
     RequireDatabase();
@@ -319,11 +306,8 @@ public sealed class SqlAiTests : IAsyncLifetime
     Assert.Equal(AiTitleMode.Content, ai.TitleMode(null));
   }
 
-  [Theory]
-  [InlineData(true, false, true)]
-  [InlineData(false, true, true)]
-  [InlineData(false, false, false)]
-  public async Task DeleteBitrate_KeepsAnEmptyGenreOnlyWhileItIsUsed(bool aiSetting, bool federationRule, bool kept)
+  [Fact]
+  public async Task DeleteBitrate_KeepsTheGenre()
   {
     RequireDatabase();
     var genre = await AddGenre("Songs");
@@ -332,43 +316,24 @@ public sealed class SqlAiTests : IAsyncLifetime
       await setup.Genres.ExecuteUpdateAsync(setter => setter.SetProperty(g => g.Bitrate, 128), TestContext.Current.CancellationToken);
     }
 
-    if (aiSetting)
-    {
-      new SqlAiRepository(Context).SaveGenreSetting(new AiGenreSetting { GenreId = genre, Transcribe = true });
-    }
-
-    if (federationRule)
-    {
-      await new SqlFederationRuleRepository(Context).Create(new Rule { Genres = [new Genre { GenreId = genre }] });
-    }
-
     new SqlGenreRepository(Context).DeleteBitrate(genre);
 
     using var context = Context();
-    Assert.Equal(kept, context.Genres.Any(g => g.GenreId == genre && g.Bitrate == null));
-    Assert.Equal(aiSetting, context.AiGenreSettings.Any(s => s.GenreId == genre && s.Transcribe));
+    Assert.True(context.Genres.Any(g => g.GenreId == genre && g.Bitrate == null));
   }
 
-  [Theory]
-  [InlineData(true)]
-  [InlineData(false)]
-  public async Task DeletedFederationRule_KeepsAnEmptyGenreOnlyWithAiSetting(bool aiSetting)
+  [Fact]
+  public async Task DeletedFederationRule_KeepsTheGenre()
   {
     RequireDatabase();
     var genre = await AddGenre("Songs");
-    if (aiSetting)
-    {
-      new SqlAiRepository(Context).SaveGenreSetting(new AiGenreSetting { GenreId = genre, Transcribe = true });
-    }
-
     var rules = new SqlFederationRuleRepository(Context);
     var rule = await rules.Create(new Rule { Genres = [new Genre { GenreId = genre }] });
 
     await rules.Delete([rule.RuleId]);
 
     using var context = Context();
-    Assert.Equal(aiSetting, context.Genres.Any(g => g.GenreId == genre));
-    Assert.Equal(aiSetting, context.AiGenreSettings.Any(s => s.GenreId == genre && s.Transcribe));
+    Assert.True(context.Genres.Any(g => g.GenreId == genre));
   }
 
   [Fact]

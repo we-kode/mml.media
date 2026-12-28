@@ -359,6 +359,8 @@ public partial class FederationSyncService(
       Album = record.Album,
       Genre = record.Genre,
       Language = record.Language,
+      TrackNumber = record.TrackNumber,
+      Date = record.Date.ToUniversalTime(),
     }, cover ?? []).ConfigureAwait(false);
     await linkRepository.Touch(link.LinkId).ConfigureAwait(false);
     await audit.Log(AuditAction.RecordUpdated, AuditStatus.Success, peer.Instance, Env.INSTANCE, transactionId, [link.LocalRecordId]).ConfigureAwait(false);

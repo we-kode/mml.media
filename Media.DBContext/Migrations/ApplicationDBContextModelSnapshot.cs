@@ -439,6 +439,37 @@ namespace Media.DBContext.Migrations
                     b.ToTable("client_settings", "public");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.Cover", b =>
+                {
+                    b.Property<Guid>("CoverId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("cover_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("name");
+
+                    b.HasKey("CoverId")
+                        .HasName("pk_covers");
+
+                    b.HasIndex("FileName")
+                        .IsUnique()
+                        .HasDatabaseName("ix_covers_file_name");
+
+                    b.ToTable("covers", "public");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.FavoriteEntry", b =>
                 {
                     b.Property<string>("ClientId")
@@ -1070,6 +1101,11 @@ namespace Media.DBContext.Migrations
                     b.HasIndex("ArtistId")
                         .HasDatabaseName("ix_records_artist_id");
 
+                    b.HasIndex("Cover")
+                        .HasDatabaseName("ix_records_cover");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Cover"), "hash");
+
                     b.HasIndex("GenreId")
                         .HasDatabaseName("ix_records_genre_id");
 
@@ -1688,6 +1724,63 @@ namespace Media.DBContext.Migrations
                     b.ToTable("stats_record_yearly", "public");
                 });
 
+            modelBuilder.Entity("covers_albums", b =>
+                {
+                    b.Property<Guid>("albums_album_id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("albums_album_id");
+
+                    b.Property<Guid>("cover_id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cover_id");
+
+                    b.HasKey("albums_album_id", "cover_id")
+                        .HasName("pk_covers_albums");
+
+                    b.HasIndex("cover_id")
+                        .HasDatabaseName("ix_covers_albums_cover_id");
+
+                    b.ToTable("covers_albums", "public");
+                });
+
+            modelBuilder.Entity("covers_artists", b =>
+                {
+                    b.Property<Guid>("artists_artist_id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("artists_artist_id");
+
+                    b.Property<Guid>("cover_id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cover_id");
+
+                    b.HasKey("artists_artist_id", "cover_id")
+                        .HasName("pk_covers_artists");
+
+                    b.HasIndex("cover_id")
+                        .HasDatabaseName("ix_covers_artists_cover_id");
+
+                    b.ToTable("covers_artists", "public");
+                });
+
+            modelBuilder.Entity("covers_genres", b =>
+                {
+                    b.Property<Guid>("cover_id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cover_id");
+
+                    b.Property<Guid>("genres_genre_id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("genres_genre_id");
+
+                    b.HasKey("cover_id", "genres_genre_id")
+                        .HasName("pk_covers_genres");
+
+                    b.HasIndex("genres_genre_id")
+                        .HasDatabaseName("ix_covers_genres_genres_genre_id");
+
+                    b.ToTable("covers_genres", "public");
+                });
+
             modelBuilder.Entity("AlbumFederationRule", b =>
                 {
                     b.HasOne("Media.DBContext.Models.Album", null)
@@ -2034,6 +2127,57 @@ namespace Media.DBContext.Migrations
                         .HasConstraintName("fk_record_transcripts_records_record_id");
 
                     b.Navigation("Record");
+                });
+
+            modelBuilder.Entity("covers_albums", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Album", null)
+                        .WithMany()
+                        .HasForeignKey("albums_album_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_covers_albums_albums_albums_album_id");
+
+                    b.HasOne("Media.DBContext.Models.Cover", null)
+                        .WithMany()
+                        .HasForeignKey("cover_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_covers_albums_covers_cover_id");
+                });
+
+            modelBuilder.Entity("covers_artists", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Artist", null)
+                        .WithMany()
+                        .HasForeignKey("artists_artist_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_covers_artists_artists_artists_artist_id");
+
+                    b.HasOne("Media.DBContext.Models.Cover", null)
+                        .WithMany()
+                        .HasForeignKey("cover_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_covers_artists_covers_cover_id");
+                });
+
+            modelBuilder.Entity("covers_genres", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Cover", null)
+                        .WithMany()
+                        .HasForeignKey("cover_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_covers_genres_covers_cover_id");
+
+                    b.HasOne("Media.DBContext.Models.Genre", null)
+                        .WithMany()
+                        .HasForeignKey("genres_genre_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_covers_genres_genres_genres_genre_id");
                 });
 
             modelBuilder.Entity("Media.DBContext.Models.Album", b =>

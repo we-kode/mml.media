@@ -7,8 +7,7 @@ namespace Media.Application.Contracts.Services;
 
 public interface IRecordService {
   /// <summary>
-  /// Deletes a <see cref="Models.Record"/> and if applicable the related
-  /// Album, Artist and Genre.
+  /// Deletes a <see cref="Models.Record"/>. Its album, artist, genre and cover stay in the library.
   /// </summary>
   /// <param name="guid">Id of record to be deleted.</param>
   /// <param name="removeLocked">Deletes the record even if it is locked.</param>
@@ -31,7 +30,7 @@ public interface IRecordService {
   /// Updates one record. Records owned by another instance only get groups and lock updated.
   /// Changed metadata of an own record are sent to all partners the record was synchronized with.
   /// </summary>
-  /// <param name="record"><see cref="Record"/> to be updated.</param>
+  /// <param name="record"><see cref="Record"/> to be updated. Its cover is the file name of another cover of the library or null to keep the cover.</param>
   /// <param name="cover">The new cover of the record as byte array or empty to keep the cover.</param>
   /// <param name="removeCover">Removes the cover, if no new cover is given.</param>
   Task Update(Record record, byte[] cover, bool removeCover = false);

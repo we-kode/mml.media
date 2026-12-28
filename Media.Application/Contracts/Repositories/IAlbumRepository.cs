@@ -19,13 +19,7 @@ public interface IAlbumRepository
   Albums List(string? filter, bool filterByGroups, IEnumerable<Guid> clientGroups, int skip = Constants.List.Skip, int take = Constants.List.Take);
 
   /// <summary>
-  /// Tries to remove the given album if there is no referenced record.
-  /// </summary>
-  /// <param name="albumName">Name of the album to be removed.</param>
-  Task TryRemove(string? albumName);
-
-  /// <summary>
-  /// Tries to load an album or create a new one with the given name.
+  /// Tries to load an album or create a new one with the given name. Names are compared ignoring case and surrounding spaces.
   /// </summary>
   /// <param name="albumName">Name of the album to load or create.</param>
   /// <returns><see cref="Album"/></returns>

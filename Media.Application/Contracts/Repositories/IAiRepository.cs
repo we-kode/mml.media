@@ -55,6 +55,12 @@ public interface IAiRepository
   AiTitleMode TitleMode(string? genre);
 
   /// <summary>
+  /// Returns whether new records of a genre are transcribed.
+  /// </summary>
+  /// <param name="genre">Name of the genre or null for the records without genre.</param>
+  bool Transcribes(string? genre);
+
+  /// <summary>
   /// Returns whether the record has a job, which did not fail finally.
   /// </summary>
   /// <param name="recordId">The record.</param>

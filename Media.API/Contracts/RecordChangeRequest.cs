@@ -57,6 +57,17 @@ public class RecordChangeRequest(Guid recordId, string title, string? artist, IC
   public byte[] Cover { get; set; } = [];
 
   /// <summary>
+  /// Id of the chosen cover of the cover library or null. Ignored, if a new cover is given.
+  /// </summary>
+  public Guid? CoverId { get; set; }
+
+  /// <summary>
+  /// The track number of the record or null to keep it.
+  /// </summary>
+  [Range(0, int.MaxValue)]
+  public int? TrackNumber { get; set; }
+
+  /// <summary>
   /// Indicates whether the cover is removed, if no new cover is given.
   /// </summary>
   public bool RemoveCover { get; set; }

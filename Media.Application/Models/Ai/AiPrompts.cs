@@ -171,6 +171,28 @@ public static class AiPrompts
     """;
 
   /// <summary>
+  /// Returns the prompt for the image model, which creates a cover.
+  /// </summary>
+  /// <param name="description">What the cover should look like or stand for.</param>
+  public static string CoverImage(string description) =>
+    $"Square cover artwork for an audio recording, filling the whole image, no frame, no text unless the description asks for it. Description: {description}";
+
+  /// <summary>
+  /// Instruction which turns the description of a cover into an English one for the image model.
+  /// </summary>
+  public const string CoverDescription =
+    """
+    You turn the description of a cover image into an English prompt for an image generator.
+    - The description can contain typing errors like swapped letters. Read such words as the most similar real word (e.g. "gerün" is "grün", green) and leave no word of another language, except the text to be written on the image.
+    - Keep every object, color and relation. Add no other objects.
+    - Start with the main object and describe the picture itself, never write "the cover" or "the image".
+    - If objects are combined, say plainly how, e.g. "a single flat symbol that is both a heart and a dove, the wing grows out of the heart".
+    - Name colors in simple English words and say what they belong to.
+    - Text which shall be written on the image stays exactly as it is in double quotes: with the large text "...". If none is wanted, do not mention text at all.
+    Answer only with the prompt in one or two sentences.
+    """;
+
+  /// <summary>
   /// Returns the built-in template of the id or null.
   /// </summary>
   /// <param name="templateId">Id of the template.</param>

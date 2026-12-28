@@ -2,6 +2,7 @@
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
 using Media.Application.Extensions;
+using Media.Application.Models;
 using Media.Application.Types;
 using Media.Infrastructure.Services;
 using Moq;
@@ -16,6 +17,7 @@ public class RecordServiceCoverTests
 {
   private readonly Mock<IRecordRepository> records = new();
   private readonly Mock<ICoverLoader> covers = new();
+  private readonly Mock<ICoverRepository> library = new();
   private readonly Mock<IFederationJobRepository> jobs = new();
 
   public RecordServiceCoverTests()
@@ -23,7 +25,7 @@ public class RecordServiceCoverTests
     jobs.Setup(j => j.EnqueueForOutgoingLinks(It.IsAny<Guid>(), It.IsAny<FederationJobType>())).ReturnsAsync([]);
   }
 
-  private RecordService CreateService() => new(records.Object, new Mock<IArtistRepository>().Object, new Mock<IAlbumRepository>().Object, new Mock<IGenreRepository>().Object, new Mock<ILanguageRepository>().Object, covers.Object, jobs.Object, new Mock<IShareRuleRepository>().Object, new Mock<IFederationAuditLogger>().Object, new Mock<IAiJobScheduler>().Object);
+  private RecordService CreateService() => new(records.Object, new Mock<IArtistRepository>().Object, new Mock<IAlbumRepository>().Object, new Mock<IGenreRepository>().Object, new Mock<ILanguageRepository>().Object, covers.Object, library.Object, jobs.Object, new Mock<IFederationAuditLogger>().Object, new Mock<IAiJobScheduler>().Object);
 
   private Record AddRecord(string? cover, string owner = TestEnvironment.Instance)
   {
@@ -33,7 +35,7 @@ public class RecordServiceCoverTests
   }
 
   [Fact]
-  public async Task Update_ReplacesCoverAndDeletesUnusedOldCover()
+  public async Task Update_ReplacesCoverAndKeepsOldCoverInTheLibrary()
   {
     var record = AddRecord("old.jpg");
     byte[] cover = [0xFF, 0xD8, 0xFF, 0x01];
@@ -42,17 +44,7 @@ public class RecordServiceCoverTests
 
     covers.Verify(c => c.Save(cover, cover.ToFileName()), Times.Once);
     records.Verify(r => r.Update(It.Is<Record>(u => u.Cover == cover.ToFileName()), It.IsAny<(Guid?, Guid?, Guid?, Guid?)>(), false), Times.Once);
-    covers.Verify(c => c.Delete("old.jpg"), Times.Once);
-  }
-
-  [Fact]
-  public async Task Update_KeepsOldCoverUsedByAnotherRecord()
-  {
-    var record = AddRecord("shared.jpg");
-    records.Setup(r => r.IsCoverUsed("shared.jpg")).Returns(true);
-
-    await CreateService().Update(new Record(record.RecordId, "Title", string.Empty), [0xFF, 0xD8, 0xFF, 0x02]);
-
+    library.Verify(l => l.Ensure(cover.ToFileName()), Times.Once);
     covers.Verify(c => c.Delete(It.IsAny<string>()), Times.Never);
   }
 
@@ -64,7 +56,7 @@ public class RecordServiceCoverTests
     await CreateService().Update(new Record(record.RecordId, "Title", string.Empty), [], removeCover: true);
 
     records.Verify(r => r.Update(It.Is<Record>(u => u.Cover == null), It.IsAny<(Guid?, Guid?, Guid?, Guid?)>(), false), Times.Once);
-    covers.Verify(c => c.Delete("old.jpg"), Times.Once);
+    covers.Verify(c => c.Delete(It.IsAny<string>()), Times.Never);
   }
 
   [Fact]
@@ -88,13 +80,38 @@ public class RecordServiceCoverTests
   }
 
   [Fact]
-  public async Task DeleteRecord_DeletesUnusedCover()
+  public async Task DeleteRecord_KeepsCoverInTheLibrary()
   {
     var record = AddRecord("old.jpg");
 
     await CreateService().DeleteRecord(record.RecordId);
 
-    covers.Verify(c => c.Delete("old.jpg"), Times.Once);
+    covers.Verify(c => c.Delete(It.IsAny<string>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task Update_TakesChosenCoverOfTheLibrary()
+  {
+    var record = AddRecord("old.jpg");
+
+    await CreateService().Update(new Record(record.RecordId, "Title", string.Empty) { Cover = "chosen.jpg" }, []);
+
+    records.Verify(r => r.Update(It.Is<Record>(u => u.Cover == "chosen.jpg"), It.IsAny<(Guid?, Guid?, Guid?, Guid?)>(), false), Times.Once);
+  }
+
+  [Theory]
+  [InlineData(null, null, "default.jpg")]
+  [InlineData("own.jpg", null, "own.jpg")]
+  [InlineData(null, "beta", null)]
+  public async Task SaveMetaData_AddsDefaultCoverToOwnRecordsWithoutCover(string? cover, string? owner, string? expected)
+  {
+    library.Setup(l => l.Match("Genre", "Artist", "Album")).Returns("default.jpg");
+    var metaData = new RecordMetaData { Genre = "Genre", Artist = "Artist", Album = "Album", Cover = cover, OwnerInstance = owner };
+
+    await CreateService().SaveMetaData(metaData, []);
+
+    Assert.Equal(expected, metaData.Cover);
+    library.Verify(l => l.Ensure(It.IsAny<string>()), Times.Exactly(expected == null ? 0 : 1));
   }
 
   [Theory]

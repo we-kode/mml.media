@@ -43,6 +43,9 @@ public class AiConfiguration
   /// <summary>The embedding API for the semantic search.</summary>
   public AiEndpoint Embedding { get; set; } = new(string.Empty, string.Empty, null);
 
+  /// <summary>The optional image API, which creates covers. Without it the chat API designs them.</summary>
+  public AiEndpoint Image { get; set; } = new(string.Empty, string.Empty, null);
+
   /// <summary>Minimum cosine similarity of semantic search hits.</summary>
   public double SemanticThreshold { get; set; } = AiSettings.DefaultSemanticThreshold;
 }

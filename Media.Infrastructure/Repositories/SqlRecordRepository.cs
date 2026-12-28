@@ -17,6 +17,8 @@ namespace Media.Infrastructure.Repositories;
 
 public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGroupRepository groupRepository) : IRecordRepository
 {
+  private const int MinutesPerDay = 1440;
+
   public bool IsIndexed(string checksum)
   {
     using var context = contextFactory();
@@ -214,6 +216,11 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     {
       var albumNames = Contains(tagFilter.AlbumNames);
       query = query.Where(tagFilter.IsInverted(FilterNames.Albums), rec => rec.Album != null && albumNames.Any(a => EF.Functions.ILike(rec.Album.AlbumName, a)));
+    }
+
+    if (tagFilter.Covers.Count > 0)
+    {
+      query = query.Where(rec => rec.Cover != null && tagFilter.Covers.Contains(rec.Cover));
     }
 
     if (tagFilter.Languages.Count > 0)
@@ -649,6 +656,8 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     {
       recordToUpdated.TitleFromFileName &= recordToUpdated.Title == record.Title;
       recordToUpdated.Title = record.Title;
+      recordToUpdated.Date = fromOwner ? record.Date : MoveTrack(recordToUpdated.Date, recordToUpdated.TrackNumber, record.TrackNumber);
+      recordToUpdated.TrackNumber = record.TrackNumber;
       recordToUpdated.ArtistId = references.artistId;
       recordToUpdated.AlbumId = references.albumId;
       recordToUpdated.GenreId = references.genreId;
@@ -687,6 +696,9 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     await context.SaveChangesAsync().ConfigureAwait(false);
   }
 
+  // records with a date in their file name are ordered within a day by the track number, which is stored as minutes of the date
+  private static DateTime MoveTrack(DateTime date, int track, int newTrack) =>
+    newTrack < MinutesPerDay && date.AddMinutes(-track).ToLocalTime().TimeOfDay == TimeSpan.Zero ? date.AddMinutes(newTrack - track) : date;
 
   public byte[]? Peaks(Guid id)
   {
@@ -911,17 +923,5 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
   {
     using var context = contextFactory();
     return [.. context.Records.Select(rec => rec.OwnerInstance).Distinct().OrderBy(i => i)];
-  }
-
-  public bool IsCoverUsed(string fileName)
-  {
-    using var context = contextFactory();
-    return context.Records.Any(rec => rec.Cover == fileName);
-  }
-
-  public ISet<string> GetUsedCovers()
-  {
-    using var context = contextFactory();
-    return context.Records.Where(rec => rec.Cover != null).Select(rec => rec.Cover!).Distinct().ToHashSet();
   }
 }

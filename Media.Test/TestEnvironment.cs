@@ -1,9 +1,11 @@
 using Media.API.Authorization;
 using Media.API.Services;
+using Microsoft.AspNetCore.Http;
 using Moq;
 using System;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Security.Claims;
 
 namespace Media.Test;
 
@@ -27,6 +29,11 @@ internal static class TestEnvironment
     authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync(new AdminPermissions([Application.Constants.Permissions.FullAccess], true));
     return authClient;
   }
+
+  public static HttpContext AdminContext() => new DefaultHttpContext
+  {
+    User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", AdminSubject), new Claim("role", Application.Constants.Roles.Admin)], "test")),
+  };
 
   public static string CreateTempFolder()
   {

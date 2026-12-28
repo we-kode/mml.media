@@ -33,13 +33,7 @@ public interface IArtistRepository
   Artists ListCommon(IEnumerable<Guid> clientGroups);
 
   /// <summary>
-  /// Tries to remove the given artist if there is no referenced record.
-  /// </summary>
-  /// <param name="artistName">Name of the artist to be removed.</param>
-  Task TryRemove(string? artistName);
-
-  /// <summary>
-  /// Tries to load an artist or create a new one with the given name.
+  /// Tries to load an artist or create a new one with the given name. Names are compared ignoring case and surrounding spaces.
   /// </summary>
   /// <param name="artistName">Name of the artist to load or create.</param>
   /// <returns><see cref="Artist"/></returns>

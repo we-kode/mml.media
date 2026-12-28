@@ -76,6 +76,11 @@ public class TagFilter
   public IList<RecordSyncState> SyncStates { get; set; }
 
   /// <summary>
+  /// File names of covers. Only considered by lists of records.
+  /// </summary>
+  public IList<string> Covers { get; set; } = [];
+
+  /// <summary>
   /// Groups of the client whose records are hidden. A record stays visible while it is in another group of the client. Ignored for admins.
   /// </summary>
   public IList<Guid> ExcludedGroups { get; set; } = [];

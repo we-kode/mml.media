@@ -358,6 +358,8 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<SqlAlbumRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlArtistRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlGenreRepository>().AsImplementedInterfaces();
+    cBuilder.RegisterType<SqlLibraryRepository>().AsImplementedInterfaces();
+    cBuilder.RegisterType<SqlCoverRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlLanguageRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlSettingsRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<SqlRecordsRepository>().AsImplementedInterfaces();
@@ -376,6 +378,10 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<ShareLinkRevoker>().AsImplementedInterfaces();
     cBuilder.RegisterType<ShareArchiveService>().AsImplementedInterfaces();
     cBuilder.RegisterType<RecordService>().AsImplementedInterfaces();
+    cBuilder.RegisterType<LibraryService>().AsImplementedInterfaces();
+    cBuilder.RegisterType<CoverService>().AsImplementedInterfaces();
+    cBuilder.RegisterType<RecordValidator>().AsImplementedInterfaces();
+    cBuilder.RegisterType<RecordChangeService>().AsImplementedInterfaces();
     cBuilder.RegisterType<IndexService>().AsImplementedInterfaces();
     cBuilder.RegisterType<CoverLoader>().AsImplementedInterfaces();
     cBuilder.RegisterType<Mp3Inspector>().AsImplementedInterfaces().SingleInstance();

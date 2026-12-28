@@ -75,7 +75,7 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
   /// </summary>
   /// <param name="key">Key of setting to save.</param>
   /// <param name="value">value to save.</param>
-  /// <response code="400">If an invalid storage warning threshold or statistics setting or an AI setting is passed. AI settings are only stored by the AI settings endpoint.</response>
+  /// <response code="400">If an invalid regular expression for file names, storage warning threshold or statistics setting or an AI setting is passed. AI settings are only stored by the AI settings endpoint.</response>
   /// <response code="403">If the admin may not change the setting.</response>
   [HttpPost("{key}")]
   public async Task<IActionResult> Post([FromRoute] string key, [FromBody] ValueRequest value)
@@ -85,7 +85,8 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
       return Forbid();
     }
 
-    if ((key == StorageWarning.SettingKey && !StorageWarning.IsValid(value.Value)) || !StatisticsSettings.IsValid(key, value.Value) || AiSettings.IsAiKey(key))
+    if ((key == StorageWarning.SettingKey && !StorageWarning.IsValid(value.Value)) || !StatisticsSettings.IsValid(key, value.Value) || AiSettings.IsAiKey(key)
+      || (key == UploadValidation.SettingKey && !UploadValidation.Parse(value.Value).HasValidFileNameFormat()))
     {
       return BadRequest();
     }
@@ -111,7 +112,7 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
 
   private static string RequiredPermission(string key) => key switch
   {
-    "UploadValidation" => Permissions.Settings.UploadValidation,
+    UploadValidation.SettingKey => Permissions.Settings.UploadValidation,
     AuditRetention.SettingKey => Permissions.Settings.Federation,
     StorageWarning.SettingKey => Permissions.Settings.Storage,
     StatisticsSettings.EnabledKey or StatisticsSettings.RetentionDaysKey or StatisticsSettings.YearsKey or StatisticsSettings.RolledUpYearKey => Permissions.Settings.Statistics,

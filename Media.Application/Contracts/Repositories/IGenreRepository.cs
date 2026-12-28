@@ -65,13 +65,7 @@ public interface IGenreRepository
   int? Bitrate(string genreName);
 
   /// <summary>
-  /// Tries to remove the given genre if there is no referenced record.
-  /// </summary>
-  /// <param name="genreName">Name of the genre to be removed.</param>
-  Task TryRemove(string? genreName);
-
-  /// <summary>
-  /// Tries to load a genre or create a new one with the given name.
+  /// Tries to load a genre or create a new one with the given name. Names are compared ignoring case and surrounding spaces.
   /// </summary>
   /// <param name="genreName">Name of the genre to load or create.</param>
   /// <returns><see cref="Genre"/></returns>

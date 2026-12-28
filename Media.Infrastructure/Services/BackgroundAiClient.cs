@@ -25,6 +25,12 @@ public class BackgroundAiClient(IAiClient client, AiPriority priority) : IAiClie
     return await client.Chat(configuration, system, user, cancellationToken).ConfigureAwait(false);
   }
 
+  public async Task<byte[]> GenerateImage(AiEndpoint endpoint, string prompt, CancellationToken cancellationToken)
+  {
+    await priority.WhenIdle(cancellationToken).ConfigureAwait(false);
+    return await client.GenerateImage(endpoint, prompt, cancellationToken).ConfigureAwait(false);
+  }
+
   public async Task<IList<AiModel>> Models(AiEndpoint endpoint, CancellationToken cancellationToken)
   {
     await priority.WhenIdle(cancellationToken).ConfigureAwait(false);
