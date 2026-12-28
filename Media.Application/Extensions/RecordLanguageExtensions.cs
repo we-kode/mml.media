@@ -53,6 +53,13 @@ public static class RecordLanguageExtensions
     string.Join(Separator, codes.SplitLanguages().Select(code => Find(code)?.Language.Name ?? code));
 
   /// <summary>
+  /// Returns whether all languages are supported and none of them is unknown.
+  /// </summary>
+  /// <param name="languages">Names or codes of languages separated by slash, comma or semicolon.</param>
+  public static bool IsKnownLanguage(this string? languages) =>
+    languages.ToLanguageCodes().SplitLanguages() is { Length: > 0 } codes && codes.All(code => code != RecordLanguages.Unknown && Known.ContainsKey(code));
+
+  /// <summary>
   /// Returns the single languages of the stored codes.
   /// </summary>
   /// <param name="codes">The stored codes.</param>

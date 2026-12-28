@@ -174,4 +174,88 @@ public class AiSuggesterTests
 
     Assert.Equal(("Grace", false), await job);
   }
+
+  [Theory]
+  [InlineData(true, true, true, AiTitleMode.Content, true)]
+  [InlineData(true, true, false, AiTitleMode.Content, false)]
+  [InlineData(true, true, false, AiTitleMode.Beginning, true)]
+  [InlineData(true, false, true, AiTitleMode.Content, false)]
+  [InlineData(false, true, true, AiTitleMode.Content, false)]
+  public void CreatesTitle_OnlyIfTheGenreIsProcessed(bool titles, bool transcribed, bool chats, AiTitleMode mode, bool expected)
+  {
+    ai.Setup(a => a.Transcribes("Songs")).Returns(transcribed);
+    ai.Setup(a => a.TitleMode("Songs")).Returns(mode);
+    var configuration = Configuration(chats: chats);
+    configuration.TitleGeneration = titles;
+
+    Assert.Equal(expected, Create().CreatesTitle("Songs", configuration));
+    Assert.False(Create().CreatesTitle("Other", configuration));
+    configuration.Enabled = false;
+    Assert.False(Create().CreatesTitle("Songs", configuration));
+  }
+
+  [Fact]
+  public async Task Cover_ReturnsTheImageOfTheTranslatedDescription()
+  {
+    byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
+    var configuration = Configuration();
+    configuration.Image = new AiEndpoint("http://images", "painter", null);
+    answer = "<think>Kreuz is cross</think> A cross";
+    client.Setup(c => c.GenerateImage(configuration.Image, It.Is<string>(prompt => prompt.EndsWith(": A cross")), It.IsAny<CancellationToken>())).ReturnsAsync(png);
+
+    Assert.Equal(png, await Create().Cover("Ein Kreuz", configuration, CancellationToken.None));
+  }
+
+  [Theory]
+  [InlineData("off")]
+  [InlineData("error")]
+  [InlineData("unreachable")]
+  [InlineData("timeout")]
+  [InlineData("empty")]
+  [InlineData("long")]
+  public async Task Cover_SendsTheOriginalDescriptionWithoutTranslation(string chat)
+  {
+    var configuration = Configuration(chats: chat != "off");
+    configuration.Image = new AiEndpoint("http://images", "painter", null);
+    answer = chat == "long" ? new string('a', 2001) : string.Empty;
+    Exception? error = chat switch
+    {
+      "error" => new Media.Infrastructure.Exceptions.AiRequestException("500"),
+      "unreachable" => new System.Net.Http.HttpRequestException(),
+      "timeout" => new OperationCanceledException(),
+      _ => null,
+    };
+    if (error != null)
+    {
+      client.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(error);
+    }
+
+    client.Setup(c => c.GenerateImage(It.IsAny<AiEndpoint>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]);
+
+    await Create().Cover("Ein Kreuz", configuration, CancellationToken.None);
+
+    client.Verify(c => c.GenerateImage(configuration.Image, AiPrompts.CoverImage("Ein Kreuz"), It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task Cover_CreatesNoImageAfterTheAdminCancelled()
+  {
+    var configuration = Configuration();
+    configuration.Image = new AiEndpoint("http://images", "painter", null);
+    client.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException());
+
+    await Assert.ThrowsAsync<OperationCanceledException>(() => Create().Cover("Ein Kreuz", configuration, new CancellationToken(true)));
+
+    client.Verify(c => c.GenerateImage(It.IsAny<AiEndpoint>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task Cover_RejectsOtherImageFormats()
+  {
+    var configuration = Configuration();
+    configuration.Image = new AiEndpoint("http://images", "painter", null);
+    client.Setup(c => c.GenerateImage(It.IsAny<AiEndpoint>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync("RIFF....WEBP"u8.ToArray());
+
+    await Assert.ThrowsAsync<Media.Infrastructure.Exceptions.AiRequestException>(() => Create().Cover("A cross", configuration, CancellationToken.None));
+  }
 }

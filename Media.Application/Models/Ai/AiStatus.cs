@@ -16,6 +16,11 @@ public class AiStatus
   public bool SemanticSearch { get; set; }
 
   /// <summary>
+  /// Whether covers can be created, which needs a configured image API.
+  /// </summary>
+  public bool CoverDesign { get; set; }
+
+  /// <summary>
   /// Whether the database supports the semantic search.
   /// </summary>
   public bool VectorStoreAvailable { get; set; }

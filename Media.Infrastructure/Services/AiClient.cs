@@ -27,6 +27,7 @@ public class AiClient(HttpClient httpClient) : IAiClient
 {
   private const int MaxErrorLength = 200;
   private const double ChatTemperature = 0.2;
+  private const string ImageSize = "1024x1024";
 
   // the models, which reject a temperature
   private static readonly ConcurrentDictionary<(string Url, string Model), bool> FixedTemperature = new();
@@ -170,6 +171,45 @@ public class AiClient(HttpClient httpClient) : IAiClient
     }
 
     return vectors;
+  }
+
+  public async Task<byte[]> GenerateImage(AiEndpoint endpoint, string prompt, CancellationToken cancellationToken)
+  {
+    var request = new JsonObject
+    {
+      ["model"] = endpoint.Model,
+      ["prompt"] = prompt,
+      ["n"] = 1,
+      ["size"] = ImageSize,
+    };
+    var body = await SendImage(endpoint, request, cancellationToken).ConfigureAwait(false);
+    try
+    {
+      // a url of the answer is never requested, because it could lead to internal servers
+      var data = (Parse(body) as JsonObject)?["data"] is JsonArray { Count: > 0 } images ? (images[0] as JsonObject)?["b64_json"]?.GetValue<string>() : null;
+      return string.IsNullOrEmpty(data) ? throw new AiRequestException("The answer contains no image data.") : Convert.FromBase64String(data[(data.IndexOf(',') + 1)..]);
+    }
+    catch (Exception e) when (e is FormatException or InvalidOperationException)
+    {
+      throw new AiRequestException("The answer contains no valid image data.");
+    }
+  }
+
+  // many servers only return the data of the image if asked, the image models of OpenAI always do and reject the parameter
+  private async Task<string> SendImage(AiEndpoint endpoint, JsonObject request, CancellationToken cancellationToken)
+  {
+    request["response_format"] = "b64_json";
+    try
+    {
+      using var content = JsonContent.Create(request);
+      return await Send(endpoint, "images/generations", content, cancellationToken).ConfigureAwait(false);
+    }
+    catch (AiRequestException e) when (e.StatusCode == (int)HttpStatusCode.BadRequest)
+    {
+      request.Remove("response_format");
+      using var plain = JsonContent.Create(request);
+      return await Send(endpoint, "images/generations", plain, cancellationToken).ConfigureAwait(false);
+    }
   }
 
   public async Task<IList<AiModel>> Models(AiEndpoint endpoint, CancellationToken cancellationToken)

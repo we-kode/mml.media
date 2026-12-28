@@ -72,6 +72,15 @@ public class AiSettingsRequest
   /// <summary>The API key of the embedding API.</summary>
   public string? EmbeddingKey { get; set; }
 
+  /// <summary>Base URL of the OpenAI compatible image API. Null, as sent by older admin apps, keeps the stored one.</summary>
+  public string? ImageEndpoint { get; set; }
+
+  /// <summary>The image model. Null keeps the stored one.</summary>
+  public string? ImageModel { get; set; }
+
+  /// <summary>The API key of the image API.</summary>
+  public string? ImageKey { get; set; }
+
   /// <summary>Minimum cosine similarity of semantic search hits.</summary>
   [Range(0.05, 0.95)]
   public double SemanticThreshold { get; set; } = AiSettings.DefaultSemanticThreshold;
@@ -82,6 +91,6 @@ public class AiSettingsRequest
   /// </summary>
   public bool IsValid() =>
     AiSettings.IsValidEndpoint(TranscriptionEndpoint) && AiSettings.IsValidEndpoint(ChatEndpoint)
-    && AiSettings.IsValidEndpoint(EmbeddingEndpoint) && AiSettings.IsValidLanguage(TranscriptionLanguage)
+    && AiSettings.IsValidEndpoint(EmbeddingEndpoint) && AiSettings.IsValidEndpoint(ImageEndpoint) && AiSettings.IsValidLanguage(TranscriptionLanguage)
     && (ReasoningEffort == null || AiSettings.ReasoningEfforts.Contains(ReasoningEffort));
 }

@@ -25,4 +25,10 @@ public static class ConfigurationExtensions
     var connection = $"amqp://{Uri.EscapeDataString(user)}:{Uri.EscapeDataString(password)}@{host}";
     return string.IsNullOrEmpty(virtualHost) ? connection : $"{connection}/{Uri.EscapeDataString(virtualHost)}";
   }
+
+  /// <summary>
+  /// Returns the maximum size of a cover in bytes.
+  /// </summary>
+  /// <param name="configuration">The configuration.</param>
+  public static long MaxCoverSize(this IConfiguration configuration) => configuration.GetValue("Records:MaxCoverSizeMb", 8L) * 1024 * 1024;
 }

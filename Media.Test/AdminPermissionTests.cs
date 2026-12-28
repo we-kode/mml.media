@@ -7,6 +7,7 @@ using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
 using Media.Application.Models;
+using Media.Infrastructure.Services;
 using Media.Application.Types;
 using Messages.Events;
 using Microsoft.AspNetCore.Authorization;
@@ -69,7 +70,8 @@ public class AdminPermissionTests
     new ConfigurationBuilder().Build(),
     Mock.Of<ISemanticSearch>(),
     Mock.Of<ITranscriptRepository>(),
-    Mock.Of<Application.Contracts.Repositories.IAiRepository>())
+    Mock.Of<Application.Contracts.Repositories.IAiRepository>(),
+    new RecordChangeService(Mock.Of<ICoverRepository>(), Mock.Of<IRecordValidator>(v => v.Validate(It.IsAny<RecordTags>()) == new Dictionary<string, string>()), recordService.Object))
   {
     ControllerContext = new ControllerContext { HttpContext = Context(admin) },
   };
@@ -125,7 +127,7 @@ public class AdminPermissionTests
     {
       var context = Context(true);
       context.Request.Form = new FormCollection(new() { ["Groups"] = id.ToString() }, new FormFileCollection { new FormFile(System.IO.Stream.Null, 0, 0, "file", "a.mp3") });
-      return await new UploadController(Mock.Of<IIndexService>(), Mock.Of<IAudioInspector>(), groups.Object, authClient.Object, NullLogger<UploadController>.Instance)
+      return await new UploadController(Mock.Of<IIndexService>(), Mock.Of<IAudioInspector>(), groups.Object, authClient.Object, Mock.Of<IRecordValidator>(), NullLogger<UploadController>.Instance)
       {
         ControllerContext = new ControllerContext { HttpContext = context },
       }.Post();

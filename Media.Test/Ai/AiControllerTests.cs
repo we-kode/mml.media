@@ -385,4 +385,38 @@ public class AiControllerTests
 
     Assert.Equal([Media.Application.Constants.Permissions.Records.Edit], ((Media.API.Authorization.RequirePermissionAttribute)attribute).AnyOf);
   }
+
+  [Fact]
+  public async Task SaveSettings_KeepsTheImageApiOfRequestsWithoutIt()
+  {
+    var request = Request();
+    request.ImageEndpoint = "http://images";
+    request.ImageModel = "painter";
+    request.ImageKey = "sk-image";
+    await Create().SaveSettings(request);
+
+    await Create().SaveSettings(Request());
+    Assert.Equal(new AiEndpoint("http://images", "painter", "sk-image"), service.Current().Image);
+    Assert.True(Create().GetSettings().HasImageKey);
+
+    request.ImageEndpoint = request.ImageModel = request.ImageKey = string.Empty;
+    await Create().SaveSettings(request);
+    Assert.False(service.Current().Image.IsConfigured);
+  }
+
+  [Theory]
+  [InlineData(true, "http://images", "painter", true)]
+  [InlineData(true, "http://images", "", false)]
+  [InlineData(true, "", "painter", false)]
+  [InlineData(false, "http://images", "painter", false)]
+  public async Task Status_OffersCoversOnlyWithAnImageApi(bool enabled, string endpoint, string model, bool expected)
+  {
+    var request = Request();
+    request.Enabled = enabled;
+    request.ImageEndpoint = endpoint;
+    request.ImageModel = model;
+    await Create().SaveSettings(request);
+
+    Assert.Equal(expected, service.Status().CoverDesign);
+  }
 }

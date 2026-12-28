@@ -63,6 +63,18 @@ public class SqlFederationJobRepository(Func<ApplicationDBContext> contextFactor
     return [.. entries.Select(SqlFederationAuditRepository.Map)];
   }
 
+  public async Task<IList<AuditEntry>> EnqueueUpdates(IEnumerable<Guid> recordIds)
+  {
+    using var context = contextFactory();
+    var ids = recordIds.ToList();
+    var links = await context.FederationRecordLinks
+      .Where(l => ids.Contains(l.LocalRecordId) && l.Direction == (int)SyncDirection.Outgoing)
+      .Where(l => !context.FederationJobs.Any(j => !j.Failed && j.PeerId == l.PeerId && j.RecordId == l.LocalRecordId && j.Type == (int)FederationJobType.UpdateRecord))
+      .Select(l => new FederationJob { PeerId = l.PeerId, Type = FederationJobType.UpdateRecord, RecordId = l.LocalRecordId, TransactionId = l.TransactionId })
+      .ToListAsync().ConfigureAwait(false);
+    return links.Count == 0 ? [] : await EnqueueRange(links).ConfigureAwait(false);
+  }
+
   public async Task<IList<AuditEntry>> EnqueueRange(IEnumerable<FederationJob> jobs)
   {
     using var context = contextFactory();

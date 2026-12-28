@@ -40,6 +40,15 @@ public interface IAiClient
   Task<IList<AiModel>> Models(AiEndpoint endpoint, CancellationToken cancellationToken);
 
   /// <summary>
+  /// Creates one square image.
+  /// </summary>
+  /// <param name="endpoint">The image API.</param>
+  /// <param name="prompt">Description of the image.</param>
+  /// <param name="cancellationToken">Cancels the request.</param>
+  /// <returns>The image in the format the API chose.</returns>
+  Task<byte[]> GenerateImage(AiEndpoint endpoint, string prompt, CancellationToken cancellationToken);
+
+  /// <summary>
   /// Returns the embeddings of the texts in their order.
   /// </summary>
   /// <param name="endpoint">The embedding API.</param>

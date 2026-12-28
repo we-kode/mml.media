@@ -8,6 +8,7 @@ using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Services;
 using Media.Application.Models;
 using Media.Application.Models.Federation;
+using Media.Application.Models.Library;
 using Media.Application.Types;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -163,12 +164,18 @@ public class FederationController(
   /// </summary>
   /// <param name="direction">Only rules of this direction are returned if set.</param>
   /// <param name="peerId">Only rules which apply to this partner are returned if set, i.e. the rules for all partners and the rules restricted to the partner.</param>
+  /// <param name="reference">Only rules with this genre, artist or album are returned if set.</param>
   /// <returns><see cref="Rules"/></returns>
   [HttpGet("rules")]
   [RequirePermission(Permissions.FederationRules.View)]
-  public ActionResult<Rules> ListRules([FromQuery] SyncDirection? direction, [FromQuery] Guid? peerId)
+  public ActionResult<Rules> ListRules([FromQuery] SyncDirection? direction, [FromQuery] Guid? peerId, [FromQuery] LibraryReference reference)
   {
-    return peerId.HasValue ? ruleRepository.ListFor(peerId.Value, direction) : ruleRepository.List(direction);
+    var rules = (peerId.HasValue ? ruleRepository.ListFor(peerId.Value, direction) : ruleRepository.List(direction)).Items
+      .Where(rule => (reference.Genre == null || rule.Genres.Any(g => g.GenreId == reference.Genre))
+        && (reference.Artist == null || rule.Artists.Any(a => a.ArtistId == reference.Artist))
+        && (reference.Album == null || rule.Albums.Any(a => a.AlbumId == reference.Album)))
+      .ToList();
+    return new Rules { TotalCount = rules.Count, Items = rules };
   }
 
   /// <summary>

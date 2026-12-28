@@ -1,5 +1,6 @@
 using Media.Application.Contracts.Repositories;
 using Media.Application.Models;
+using Media.Application.Models.Library;
 using Media.DBContext;
 using Microsoft.EntityFrameworkCore;
 using System;
@@ -12,7 +13,7 @@ namespace Media.Infrastructure.Repositories;
 
 public class SqlShareRuleRepository(Func<ApplicationDBContext> contextFactory) : IShareRuleRepository
 {
-  public ShareRules List(string? filter, int skip, int take)
+  public ShareRules List(string? filter, int skip, int take, LibraryReference? reference = null)
   {
     using var context = contextFactory();
     var query = context.ShareRules
@@ -22,6 +23,12 @@ public class SqlShareRuleRepository(Func<ApplicationDBContext> contextFactory) :
         || r.Genres.Any(g => EF.Functions.ILike(g.Name, $"%{filter}%"))
         || r.Albums.Any(a => EF.Functions.ILike(a.AlbumName, $"%{filter}%"))
         || r.Artists.Any(a => EF.Functions.ILike(a.Name, $"%{filter}%")));
+    if (reference != null)
+    {
+      query = query.Where(r => (reference.Genre == null || r.Genres.Any(g => g.GenreId == reference.Genre))
+        && (reference.Artist == null || r.Artists.Any(a => a.ArtistId == reference.Artist))
+        && (reference.Album == null || r.Albums.Any(a => a.AlbumId == reference.Album)));
+    }
 
     return new ShareRules
     {
@@ -108,15 +115,6 @@ public class SqlShareRuleRepository(Func<ApplicationDBContext> contextFactory) :
   {
     using var context = contextFactory();
     return context.ShareRules.Any(r => r.Groups.Any(g => clientGroups.Contains(g.GroupId)));
-  }
-
-  public async Task RemoveEmpty()
-  {
-    using var context = contextFactory();
-    await context.ShareRules
-      .Where(r => !r.AllRecords && !r.Genres.Any() && !r.Albums.Any() && !r.Artists.Any())
-      .ExecuteDeleteAsync()
-      .ConfigureAwait(false);
   }
 
   public async Task RemoveTargetingOnly(Guid groupId)

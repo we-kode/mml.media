@@ -1,3 +1,5 @@
+using Media.API.Authorization;
+using Media.Application.Models.Library;
 using Media.API.Controllers;
 using Media.API.Services;
 using Media.Application.Contracts.IO;
@@ -6,6 +8,7 @@ using Media.Application.Contracts.Services;
 using Media.Application.Models;
 using Media.Application.Models.Ai;
 using Media.Application.Types;
+using Media.Infrastructure.Services;
 using System.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -29,6 +32,9 @@ public class RecordControllerTests
   private readonly Mock<ISemanticSearch> semanticSearch = new();
   private readonly Mock<ITranscriptRepository> transcripts = new();
   private readonly Mock<IAiRepository> ai = new();
+  private readonly Mock<ICoverRepository> covers = new();
+  private readonly Mock<IRecordService> recordService = new();
+  private readonly Mock<IRecordValidator> validator = new();
 
   public RecordControllerTests()
   {
@@ -59,14 +65,15 @@ public class RecordControllerTests
       Mock.Of<IArtistRepository>(),
       Mock.Of<IGenreRepository>(),
       Mock.Of<IAlbumRepository>(),
-      Mock.Of<IRecordService>(),
+      recordService.Object,
       Mock.Of<ILanguageRepository>(),
       Mock.Of<ICoverLoader>(),
       authClient.Object,
       new ConfigurationBuilder().Build(),
       semanticSearch.Object,
       transcripts.Object,
-      ai.Object)
+      ai.Object,
+      new RecordChangeService(covers.Object, validator.Object, recordService.Object))
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) } },
     };
@@ -100,6 +107,56 @@ public class RecordControllerTests
     var record = Assert.Single(await Load(Create("Admin"), endpoint));
 
     Assert.Equal("Group", Assert.Single(record.Groups).Name);
+  }
+
+  [Fact]
+  public async Task Post_KeepsTrackNumberOfOlderAppsAndResolvesChosenCover()
+  {
+    var cover = Guid.NewGuid();
+    covers.Setup(c => c.Get(It.IsAny<IEnumerable<Guid>>())).Returns([]);
+    covers.Setup(c => c.Get(It.Is<IEnumerable<Guid>>(ids => ids.Single() == cover))).Returns([new Cover { CoverId = cover, FileName = "chosen.jpg" }]);
+    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync(new AdminPermissions([Application.Constants.Permissions.FullAccess], true));
+    var request = new API.Contracts.RecordChangeRequest(Guid.NewGuid(), "Title", null, []) { CoverId = cover };
+
+    Assert.IsType<OkResult>(await Create("Admin").Post(request));
+    recordService.Verify(s => s.Update(It.Is<Record>(r => r.TrackNumber == 1 && r.Cover == "chosen.jpg"), It.IsAny<byte[]>(), false));
+
+    request.TrackNumber = 0;
+    request.CoverId = null;
+    Assert.IsType<OkResult>(await Create("Admin").Post(request));
+    recordService.Verify(s => s.Update(It.Is<Record>(r => r.TrackNumber == 0 && r.Cover == null), It.IsAny<byte[]>(), false));
+
+    request.CoverId = Guid.NewGuid();
+    Assert.IsType<NotFoundResult>(await Create("Admin").Post(request));
+  }
+
+  [Theory]
+  [InlineData("Title", TestEnvironment.Instance, false, false)]
+  [InlineData("New", TestEnvironment.Instance, false, true)]
+  [InlineData("Title", TestEnvironment.Instance, true, true)]
+  [InlineData("New", "beta", false, false)]
+  public async Task Post_ValidatesOnlyChangedMetadataOfOwnRecords(string title, string owner, bool removeCover, bool rejected)
+  {
+    var record = NewRecord();
+    record.OwnerInstance = owner;
+    record.Cover = "old.jpg";
+    repository.Setup(r => r.GetRecord(record.RecordId)).Returns(record);
+    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync(new AdminPermissions([Application.Constants.Permissions.FullAccess], true));
+    validator.Setup(v => v.Validate(It.Is<RecordTags>(t => t.HasCover == !removeCover))).Returns(new Dictionary<string, string> { ["genre"] = "uploadInvalidGenre" });
+
+    var result = await Create("Admin").Post(new API.Contracts.RecordChangeRequest(record.RecordId, title, null, []) { RemoveCover = removeCover, Locked = true });
+
+    if (rejected)
+    {
+      var details = Assert.IsType<ValidationProblemDetails>(Assert.IsType<UnprocessableEntityObjectResult>(result).Value);
+      Assert.Equal(["uploadInvalidGenre"], details.Errors["genre"]);
+    }
+    else
+    {
+      Assert.IsType<OkResult>(result);
+    }
+
+    recordService.Verify(s => s.Update(It.IsAny<Record>(), It.IsAny<byte[]>(), It.IsAny<bool>()), Times.Exactly(rejected ? 0 : 1));
   }
 
   [Fact]

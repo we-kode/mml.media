@@ -274,4 +274,53 @@ public class AiClientTests
 
     Assert.Equal([true, false, false], temperatures);
   }
+
+  private static readonly AiEndpoint ImageApi = new("http://images:8000/v1", "painter", "secret");
+
+  [Fact]
+  public async Task GenerateImage_ReturnsTheImageData()
+  {
+    var handler = new RecordingHandler(HttpStatusCode.OK, """{"data":[{"b64_json":"AQID"}]}""");
+
+    var image = await new AiClient(new HttpClient(handler)).GenerateImage(ImageApi, "A cross", CancellationToken.None);
+
+    Assert.Equal([1, 2, 3], image);
+    Assert.Equal("http://images:8000/v1/images/generations", handler.Request!.RequestUri!.AbsoluteUri);
+    var body = JsonNode.Parse(handler.Body!)!;
+    Assert.Equal("painter", body["model"]!.ToString());
+    Assert.Equal("A cross", body["prompt"]!.ToString());
+    Assert.Equal("b64_json", body["response_format"]!.ToString());
+  }
+
+  [Fact]
+  public async Task GenerateImage_OmitsTheResponseFormatIfItIsRejected()
+  {
+    var requests = 0;
+    var handler = new CallbackHandler(body =>
+    {
+      requests++;
+      return body.Contains("response_format") ? (HttpStatusCode.BadRequest, """{"error":{"message":"Unknown parameter"}}""") : (HttpStatusCode.OK, """{"data":[{"b64_json":"AQID"}]}""");
+    });
+
+    Assert.Equal([1, 2, 3], await new AiClient(new HttpClient(handler)).GenerateImage(ImageApi, "A cross", CancellationToken.None));
+    Assert.Equal(2, requests);
+  }
+
+  [Theory]
+  [InlineData("""{"data":[{"url":"http://internal/image.png"}]}""")]
+  [InlineData("""{"data":[{"b64_json":"no base64!"}]}""")]
+  [InlineData("""{"data":[]}""")]
+  [InlineData("[]")]
+  public async Task GenerateImage_RejectsAnswersWithoutImageData(string answer)
+  {
+    var requests = 0;
+    var handler = new CallbackHandler(_ =>
+    {
+      requests++;
+      return (HttpStatusCode.OK, answer);
+    });
+
+    await Assert.ThrowsAsync<AiRequestException>(() => new AiClient(new HttpClient(handler)).GenerateImage(ImageApi, "A cross", CancellationToken.None));
+    Assert.Equal(1, requests);
+  }
 }

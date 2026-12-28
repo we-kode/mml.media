@@ -153,10 +153,19 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
   public AiTitleMode TitleMode(string? genre)
   {
     using var context = contextFactory();
-    return (AiTitleMode)context.AiGenreSettings
-      .Where(s => string.IsNullOrEmpty(genre) ? s.GenreId == null : s.Genre != null && s.Genre.Name == genre)
-      .Select(s => s.TitleMode)
-      .FirstOrDefault();
+    return (AiTitleMode)Settings(context, genre).Select(s => s.TitleMode).FirstOrDefault();
+  }
+
+  public bool Transcribes(string? genre)
+  {
+    using var context = contextFactory();
+    return Settings(context, genre).Any(s => s.Transcribe);
+  }
+
+  private static IQueryable<DBContext.Models.AiGenreSetting> Settings(ApplicationDBContext context, string? genre)
+  {
+    var key = genre?.Trim().ToLowerInvariant();
+    return context.AiGenreSettings.Where(s => string.IsNullOrEmpty(key) ? s.GenreId == null : s.Genre != null && s.Genre.Name.Trim().ToLower() == key);
   }
 
   public void Enqueue(IEnumerable<Guid> recordIds, AiJobStep step, bool force)

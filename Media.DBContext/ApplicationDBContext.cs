@@ -13,6 +13,7 @@ namespace Media.DBContext
     public DbSet<Artist> Artists { get; set; } = null!;
     public DbSet<Genre> Genres { get; set; } = null!;
     public DbSet<Album> Albums { get; set; } = null!;
+    public DbSet<Cover> Covers { get; set; } = null!;
     public DbSet<Group> Groups { get; set; } = null!;
     public DbSet<Language> Languages { get; set; } = null!;
     public DbSet<SeedRecord> SeedRecords { get; set; } = null!;
@@ -107,6 +108,34 @@ namespace Media.DBContext
        .HasMany(r => r.Artists)
        .WithMany()
        .UsingEntity(e => e.ToTable("share_rules_artists"));
+
+      modelBuilder
+       .Entity<Cover>()
+       .HasIndex(c => c.FileName)
+       .IsUnique();
+
+      modelBuilder
+       .Entity<Cover>()
+       .HasMany(c => c.Genres)
+       .WithMany()
+       .UsingEntity("covers_genres", e => e.HasOne(typeof(Genre)).WithMany().HasForeignKey("genres_genre_id"), e => e.HasOne(typeof(Cover)).WithMany().HasForeignKey("cover_id"));
+
+      modelBuilder
+       .Entity<Cover>()
+       .HasMany(c => c.Artists)
+       .WithMany()
+       .UsingEntity("covers_artists", e => e.HasOne(typeof(Artist)).WithMany().HasForeignKey("artists_artist_id"), e => e.HasOne(typeof(Cover)).WithMany().HasForeignKey("cover_id"));
+
+      modelBuilder
+       .Entity<Cover>()
+       .HasMany(c => c.Albums)
+       .WithMany()
+       .UsingEntity("covers_albums", e => e.HasOne(typeof(Album)).WithMany().HasForeignKey("albums_album_id"), e => e.HasOne(typeof(Cover)).WithMany().HasForeignKey("cover_id"));
+
+      modelBuilder
+       .Entity<Record>()
+       .HasIndex(r => r.Cover)
+       .HasMethod("hash"); // covers of old versions exceed the size of other indexes until they are migrated to files
 
       modelBuilder
        .Entity<ShareLink>()

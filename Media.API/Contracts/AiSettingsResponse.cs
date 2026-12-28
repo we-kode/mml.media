@@ -71,6 +71,15 @@ public class AiSettingsResponse
   /// <summary>Whether an API key of the embedding API is stored.</summary>
   public bool HasEmbeddingKey { get; set; }
 
+  /// <summary>The base URL of the image API.</summary>
+  public string ImageEndpoint { get; set; } = string.Empty;
+
+  /// <summary>The image model.</summary>
+  public string ImageModel { get; set; } = string.Empty;
+
+  /// <summary>Whether a key of the image API is stored.</summary>
+  public bool HasImageKey { get; set; }
+
   /// <summary>Minimum cosine similarity of semantic search hits.</summary>
   public double SemanticThreshold { get; set; }
 

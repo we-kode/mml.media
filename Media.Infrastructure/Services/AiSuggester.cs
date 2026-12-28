@@ -4,10 +4,12 @@ using Media.Application.Contracts.Services;
 using Media.Application.Extensions;
 using Media.Application.Models.Ai;
 using Media.Application.Types;
+using Media.Infrastructure.Exceptions;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -35,6 +37,8 @@ public class AiSuggester(
   private const int LanguageWords = 12;
   private const double LanguageCertainty = -0.5;
   private const int LanguageTokens = 1500;
+  private const int MaxImageDescription = 2000;
+  private static readonly TimeSpan ImageDescriptionTimeout = TimeSpan.FromMinutes(1);
 
   public AiSuggestions? Available(Guid recordId, string? genre, AiConfiguration configuration)
   {
@@ -53,6 +57,11 @@ public class AiSuggester(
     var hasText = transcribes || Stored(recordId) != null;
     return new AiSuggestions(hasText && (chats || aiRepository.TitleMode(genre) == AiTitleMode.Beginning), transcribes || (hasText && chats));
   }
+
+  public bool CreatesTitle(string? genre, AiConfiguration configuration) =>
+    configuration is { Enabled: true, TitleGeneration: true, Transcription.IsConfigured: true }
+      && aiRepository.Transcribes(genre)
+      && (configuration.Chat.IsConfigured || aiRepository.TitleMode(genre) == AiTitleMode.Beginning);
 
   public async Task<string?> Title(Guid recordId, string? genre, AiConfiguration configuration, CancellationToken cancellationToken)
   {
@@ -90,6 +99,35 @@ public class AiSuggester(
     return heard == null ? null
       : heard.Languages.ToDetectedLanguageNames()
         ?? (configuration.Chat.IsConfigured ? await Detect(heard.Text, configuration, cancellationToken).ConfigureAwait(false) : null);
+  }
+
+  public async Task<byte[]> Cover(string description, AiConfiguration configuration, CancellationToken cancellationToken)
+  {
+    using var first = priority?.Enter();
+    var prompt = AiPrompts.CoverImage(await ImageDescription(description, configuration, cancellationToken).ConfigureAwait(false));
+    var image = await client.GenerateImage(configuration.Image, prompt, cancellationToken).ConfigureAwait(false);
+    return image.ToContentType() == null ? throw new AiRequestException("The image is neither a JPEG nor a PNG image.") : image;
+  }
+
+  // image models understand English best; without an answer of the chat model they get the description as it is
+  private async Task<string> ImageDescription(string description, AiConfiguration configuration, CancellationToken cancellationToken)
+  {
+    if (!configuration.Chat.IsConfigured)
+    {
+      return description;
+    }
+
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    timeout.CancelAfter(ImageDescriptionTimeout);
+    try
+    {
+      var answer = (await client.Complete(configuration, AiPrompts.CoverDescription, description, timeout.Token).ConfigureAwait(false)).WithoutThinking().Trim();
+      return answer.Length is > 0 and <= MaxImageDescription ? answer : description;
+    }
+    catch (Exception e) when (e is AiRequestException or HttpRequestException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+    {
+      return description;
+    }
   }
 
   private static bool HasTitle(IReadOnlyList<Transcription> heard) => heard.Sum(part => part.Text.WordCount()) > TranscriptTextExtensions.MaxTitleWords;

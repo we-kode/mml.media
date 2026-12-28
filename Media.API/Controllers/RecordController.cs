@@ -40,10 +40,9 @@ public class RecordController(
   IConfiguration configuration,
   ISemanticSearch semanticSearch,
   ITranscriptRepository transcriptRepository,
-  IAiRepository aiRepository) : ControllerBase
+  IAiRepository aiRepository,
+  IRecordChangeService recordChanges) : ControllerBase
 {
-  private readonly long maxCoverSize = configuration.GetValue("Records:MaxCoverSizeMb", 8L) * 1024 * 1024;
-
   /// <summary>
   /// Loads a list of existing records.
   /// </summary>
@@ -319,9 +318,11 @@ public class RecordController(
   /// </summary>
   /// <param name="request">New Record to store.</param>
   /// <response code="400">If the cover is no JPEG or PNG image or larger than `Records:MaxCoverSizeMb`.</response>
-  /// <response code="404">If record does not exists.</response>
+  /// <response code="404">If the record or the chosen cover does not exist.</response>
+  /// <response code="422">If metadata are invalid. The answer contains the error codes by the names of the fields.</response>
   [HttpPost()]
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
+  [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   [RequirePermission(Permissions.Records.Edit, Permissions.Records.AssignGroups, Permissions.Records.Lock)]
   public async Task<IActionResult> Post([FromBody] RecordChangeRequest request)
@@ -331,30 +332,32 @@ public class RecordController(
       return NotFound();
     }
 
-    var existing = recordRepository.GetRecord(request.RecordId);
-    var changesMetadata = request.Cover?.Length > 0 || request.RemoveCover
-      || existing.Title != request.Title
-      || (existing.Artist ?? string.Empty) != (request.Artist ?? string.Empty)
-      || (existing.Genre ?? string.Empty) != (request.Genre ?? string.Empty)
-      || (existing.Album ?? string.Empty) != (request.Album ?? string.Empty)
-      || (existing.Language ?? string.Empty) != (request.Language ?? string.Empty);
-    var changesGroups = !existing.Groups.Select(g => g.Id).ToHashSet().SetEquals(request.Groups.Select(g => g.Id));
-    if ((changesMetadata && !await HttpContext.HasPermission(authClient, Permissions.Records.Edit))
-      || (changesGroups && !await HttpContext.HasPermission(authClient, Permissions.Records.AssignGroups))
-      || (existing.Locked != request.Locked && !await HttpContext.HasPermission(authClient, Permissions.Records.Lock)))
+    var change = request.Map(recordRepository.GetRecord(request.RecordId));
+    if (!await MayApply(change))
     {
       return Forbid();
     }
 
-    var cover = request.Cover ?? [];
-    if (cover.Length > 0 && (cover.Length > maxCoverSize || cover.ToContentType() == null))
+    if (change.Cover.Length > 0 && !change.Cover.IsValidCover(configuration.MaxCoverSize()))
     {
       return BadRequest();
     }
 
-    await recordsService.Update(request.Map(), cover, request.RemoveCover).ConfigureAwait(false);
-    return Ok();
+    var result = await recordChanges.Apply(change).ConfigureAwait(false);
+    if (!result.CoverFound)
+    {
+      return NotFound();
+    }
+
+    return result.Errors.Count == 0
+      ? Ok()
+      : UnprocessableEntity(new ValidationProblemDetails(result.Errors.ToDictionary(e => e.Key, e => new[] { e.Value })) { Status = StatusCodes.Status422UnprocessableEntity });
   }
+
+  private async Task<bool> MayApply(RecordChange change) =>
+    (!change.ChangesMetadata || await HttpContext.HasPermission(authClient, Permissions.Records.Edit))
+    && (!change.ChangesGroups || await HttpContext.HasPermission(authClient, Permissions.Records.AssignGroups))
+    && (!change.ChangesLock || await HttpContext.HasPermission(authClient, Permissions.Records.Lock));
 
   /// <summary>
   /// Loads records of given checksums.
@@ -425,9 +428,9 @@ public class RecordController(
   [RequirePermission(Permissions.Settings.Compression)]
   [MapToApiVersion(1.0)]
   [Obsolete("Use /media/genre/bitrates endpoint")]
-  public IActionResult Bitrates([FromBody] List<GenreBitrate> bitrates)
+  public async Task<IActionResult> Bitrates([FromBody] List<GenreBitrate> bitrates)
   {
-    genresRepository.UpdateBitrates(bitrates);
+    await genresRepository.UpdateBitrates(bitrates).ConfigureAwait(false);
     return Ok();
   }
 

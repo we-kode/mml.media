@@ -1,4 +1,5 @@
 using Media.Application.Models;
+using Media.Application.Models.Library;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -13,7 +14,8 @@ public interface IShareRuleRepository
   /// <param name="filter">Text, which must be part of the name or of a group, genre, album or artist name of the rule.</param>
   /// <param name="skip">Offset of the list.</param>
   /// <param name="take">Size of the chunk to be loaded.</param>
-  ShareRules List(string? filter, int skip, int take);
+  /// <param name="reference">Only rules with this genre, artist or album are returned if set.</param>
+  ShareRules List(string? filter, int skip, int take, LibraryReference? reference = null);
 
   /// <summary>
   /// Loads a rule.
@@ -54,11 +56,6 @@ public interface IShareRuleRepository
   /// </summary>
   /// <param name="clientGroups">Groups of the client.</param>
   bool HasRules(IList<Guid> clientGroups);
-
-  /// <summary>
-  /// Removes rules, whose genres, albums and artists were all removed, because such rules would match every record.
-  /// </summary>
-  Task RemoveEmpty();
 
   /// <summary>
   /// Removes the rules which belong to the group only, because they become useless when the group is deleted.

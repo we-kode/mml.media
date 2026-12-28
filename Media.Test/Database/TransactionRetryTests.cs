@@ -66,8 +66,8 @@ public class TransactionRetryTests
       Mock.Of<IGenreRepository>(),
       Mock.Of<ILanguageRepository>(),
       Mock.Of<ICoverLoader>(),
+      Mock.Of<ICoverRepository>(),
       Mock.Of<IFederationJobRepository>(),
-      Mock.Of<IShareRuleRepository>(),
       Mock.Of<IFederationAuditLogger>(),
       Mock.Of<IAiJobScheduler>());
 

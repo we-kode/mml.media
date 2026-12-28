@@ -27,6 +27,7 @@ namespace Media.API.Extensions
         Unassigned = tagFilter.Unassigned,
         Instances = tagFilter.Instances,
         SyncStates = tagFilter.SyncStates,
+        Covers = tagFilter.Covers,
         ExcludedGroups = tagFilter.ExcludedGroups,
         Inverted = tagFilter.Inverted,
         Sort = tagFilter.Sort,
@@ -43,17 +44,19 @@ namespace Media.API.Extensions
       };
     }
 
-    public static Record Map(this Contracts.RecordChangeRequest record)
+    public static RecordChange Map(this Contracts.RecordChangeRequest request, Record existing)
     {
-      return new Record(record.RecordId, record.Title, string.Empty)
+      var record = new Record(request.RecordId, request.Title, string.Empty)
       {
-        Album = record.Album,
-        Artist = record.Artist,
-        Genre = record.Genre,
-        Language = record.Language,
-        Locked = record.Locked,
-        Groups = record.Groups
+        Album = request.Album,
+        Artist = request.Artist,
+        Genre = request.Genre,
+        Language = request.Language,
+        TrackNumber = request.TrackNumber ?? existing.TrackNumber,
+        Locked = request.Locked,
+        Groups = request.Groups
       };
+      return new RecordChange(existing, record, request.Cover ?? [], request.CoverId, request.RemoveCover);
     }
 
     public static AuditQuery Map(this Contracts.AuditFilter filter)

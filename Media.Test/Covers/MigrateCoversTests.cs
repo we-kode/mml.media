@@ -1,5 +1,6 @@
 using Media.API.HostedServices;
 using Media.Application.Contracts.IO;
+using Media.Application.Contracts.Repositories;
 using Media.Application.Extensions;
 using Microsoft.EntityFrameworkCore.Storage;
 using Moq;
@@ -14,7 +15,7 @@ public class MigrateCoversTests
 {
   private readonly Mock<ICoverLoader> covers = new();
 
-  private MigrateCovers CreateService() => new(() => null!, covers.Object);
+  private MigrateCovers CreateService() => new(() => null!, covers.Object, Mock.Of<ICoverRepository>());
 
   [Fact]
   public async Task MigrateCover_StoresBase64CoverAsFile()
@@ -39,7 +40,7 @@ public class MigrateCoversTests
   [Fact]
   public async Task Execute_LogsFailureInsteadOfStoppingTheHost()
   {
-    var service = new MigrateCovers(() => throw new RetryLimitExceededException("database unavailable"), covers.Object);
+    var service = new MigrateCovers(() => throw new RetryLimitExceededException("database unavailable"), covers.Object, Mock.Of<ICoverRepository>());
 
     await service.StartAsync(CancellationToken.None);
     await service.ExecuteTask!;

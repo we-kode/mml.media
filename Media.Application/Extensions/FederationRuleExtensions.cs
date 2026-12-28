@@ -48,11 +48,7 @@ public static class FederationRuleExtensions
     return rules
       .Where(rule => rule.Matches(artist, album, genre, groups))
       .OrderByDescending(rule => rule.Peers.Count > 0)
-      .ThenByDescending(rule => (rule.Albums.Count > 0 ? 1 : 0) + (rule.Artists.Count > 0 ? 1 : 0) + (rule.Genres.Count > 0 ? 1 : 0))
-      .ThenByDescending(rule => rule.Albums.Count > 0)
-      .ThenByDescending(rule => rule.Artists.Count > 0)
-      .ThenByDescending(rule => rule.Genres.Count > 0)
-      .ThenBy(rule => rule.Albums.Count + rule.Artists.Count + rule.Genres.Count)
+      .ThenBySpecificity(rule => (rule.Albums.Count, rule.Artists.Count, rule.Genres.Count))
       .ThenBy(rule => rule.CreatedAt)
       .FirstOrDefault();
   }

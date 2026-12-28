@@ -35,6 +35,9 @@ public class AiSettingsService(
 
   private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(60);
 
+  // servers often load the image model with the first request
+  private static readonly TimeSpan ImageTestTimeout = TimeSpan.FromMinutes(5);
+
   private static readonly TimeSpan ModelsTimeout = TimeSpan.FromSeconds(15);
 
   // tasks of models as stated by speaches; most servers, e.g. OpenAI, vLLM, LM Studio or Ollama, state none, so all their models are offered
@@ -55,6 +58,7 @@ public class AiSettingsService(
     return new AiStatus
     {
       Enabled = configuration.Enabled,
+      CoverDesign = configuration.Enabled && configuration.Image.IsConfigured,
       VectorStoreAvailable = vectorStore.IsAvailable,
       SemanticSearch = configuration.Enabled && vectorStore.IsAvailable && configuration.Embedding.IsConfigured,
     };
@@ -87,6 +91,9 @@ public class AiSettingsService(
       EmbeddingEndpoint = configuration.Embedding.Url,
       EmbeddingModel = configuration.Embedding.Model,
       HasEmbeddingKey = configuration.Embedding.Key != null,
+      ImageEndpoint = configuration.Image.Url,
+      ImageModel = configuration.Image.Model,
+      HasImageKey = configuration.Image.Key != null,
       SemanticThreshold = configuration.SemanticThreshold,
       VectorStoreAvailable = vectorStore.IsAvailable,
     };
@@ -117,6 +124,8 @@ public class AiSettingsService(
       [AiSettings.ReasoningEnabledKey] = request.ReasoningEnabled.ToString(),
       [AiSettings.EmbeddingEndpointKey] = request.EmbeddingEndpoint,
       [AiSettings.EmbeddingModelKey] = request.EmbeddingModel,
+      [AiSettings.ImageEndpointKey] = request.ImageEndpoint ?? before.Image.Url,
+      [AiSettings.ImageModelKey] = request.ImageModel ?? before.Image.Model,
       [AiSettings.SemanticThresholdKey] = request.SemanticThreshold.ToString(CultureInfo.InvariantCulture),
     };
     foreach (var (key, value) in values)
@@ -124,7 +133,7 @@ public class AiSettingsService(
       settingRepository.Save(key, value?.Trim() ?? string.Empty);
     }
 
-    foreach (var (key, apiKey) in new[] { (AiSettings.TranscriptionKeyKey, request.TranscriptionKey), (AiSettings.ChatKeyKey, request.ChatKey), (AiSettings.EmbeddingKeyKey, request.EmbeddingKey) })
+    foreach (var (key, apiKey) in new[] { (AiSettings.TranscriptionKeyKey, request.TranscriptionKey), (AiSettings.ChatKeyKey, request.ChatKey), (AiSettings.EmbeddingKeyKey, request.EmbeddingKey), (AiSettings.ImageKeyKey, request.ImageKey) })
     {
       if (apiKey != null)
       {
@@ -143,16 +152,16 @@ public class AiSettingsService(
   }
 
   /// <summary>
-  /// Sends a small request to the transcription, chat or embedding API. The passed settings are used instead of the stored
+  /// Sends a small request to the transcription, chat, embedding or image API. The passed settings are used instead of the stored
   /// ones, so they can be tested before saving; a key of null uses the stored key, an empty key none.
   /// </summary>
-  /// <param name="api">transcription, chat or embedding.</param>
+  /// <param name="api">transcription, chat, embedding or image.</param>
   /// <param name="request">The validated settings to test or null to test the stored settings.</param>
   /// <returns>The result or null if the API is unknown.</returns>
   public async Task<AiTestResponse?> Test(string api, AiSettingsRequest? request)
   {
     var configuration = request == null ? Current() : WithRequest(Current(), request);
-    using var timeout = new CancellationTokenSource(TestTimeout);
+    using var timeout = new CancellationTokenSource(api == "image" ? ImageTestTimeout : TestTimeout);
     try
     {
       switch (api)
@@ -176,6 +185,9 @@ public class AiSettingsService(
         case "embedding":
           await client.Embed(configuration.Embedding, ["Test"], timeout.Token).ConfigureAwait(false);
           break;
+        case "image":
+          await client.GenerateImage(configuration.Image, "A blue circle", timeout.Token).ConfigureAwait(false);
+          break;
         default:
           return null;
       }
@@ -189,10 +201,10 @@ public class AiSettingsService(
   }
 
   /// <summary>
-  /// Loads the models of the transcription, chat or embedding API with the passed settings. Models, which the API states to be of
+  /// Loads the models of the transcription, chat, embedding or image API with the passed settings. Models, which the API states to be of
   /// another kind, are left out.
   /// </summary>
-  /// <param name="api">transcription, chat or embedding.</param>
+  /// <param name="api">transcription, chat, embedding or image.</param>
   /// <param name="request">The validated settings to use.</param>
   /// <returns>The models or null if the API is unknown.</returns>
   public async Task<AiModelsResponse?> Models(string api, AiSettingsRequest request)
@@ -203,6 +215,7 @@ public class AiSettingsService(
       "transcription" => configuration.Transcription,
       "chat" => configuration.Chat,
       "embedding" => configuration.Embedding,
+      "image" => configuration.Image,
       _ => null,
     };
     if (endpoint == null)
@@ -272,6 +285,7 @@ public class AiSettingsService(
     configuration.ReasoningEffort = request.ReasoningEffort ?? AiSettings.DefaultReasoningEffort;
     configuration.ReasoningEnabled = request.ReasoningEnabled;
     configuration.Embedding = Endpoint(configuration.Embedding, request.EmbeddingEndpoint, request.EmbeddingModel, request.EmbeddingKey);
+    configuration.Image = Endpoint(configuration.Image, request.ImageEndpoint, request.ImageModel, request.ImageKey);
     return configuration;
   }
 

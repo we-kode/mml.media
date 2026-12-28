@@ -6,6 +6,7 @@ using Media.API.Services;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Models;
+using Media.Application.Models.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenIddict.Validation.AspNetCore;
@@ -26,13 +27,14 @@ public class ShareRuleController(IShareRuleRepository repository, IShareLinkRevo
   /// Loads a list of the rules, which allow the clients of groups to share records.
   /// </summary>
   /// <param name="filter">Text, which must be part of the name or of a group, genre, album or artist name of the rule.</param>
+  /// <param name="reference">Only rules with this genre, artist or album are returned if set.</param>
   /// <param name="skip">Offset of the list.</param>
   /// <param name="take">Size of chunk to be loaded.</param>
   [HttpGet]
   [RequirePermission(Permissions.ShareRules.View)]
-  public ShareRules List([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
+  public ShareRules List([FromQuery] string? filter, [FromQuery] LibraryReference reference, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
   {
-    return repository.List(filter, skip, take);
+    return repository.List(filter, skip, take, reference);
   }
 
   /// <summary>

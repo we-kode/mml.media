@@ -1,4 +1,5 @@
 ﻿using Media.Application.Contracts.IO;
+using Media.Application.Contracts.Repositories;
 using Media.Application.Extensions;
 using Media.DBContext;
 using Microsoft.EntityFrameworkCore;
@@ -12,9 +13,9 @@ using System.Threading.Tasks;
 namespace Media.API.HostedServices;
 
 /// <summary>
-/// Moves the base64 covers of records into cover files once on startup.
+/// Moves the base64 covers of records into cover files once and adds covers of records, which are missing in the library.
 /// </summary>
-public class MigrateCovers(Func<ApplicationDBContext> contextFactory, ICoverLoader coverLoader) : BackgroundService
+public class MigrateCovers(Func<ApplicationDBContext> contextFactory, ICoverLoader coverLoader, ICoverRepository coverRepository) : BackgroundService
 {
   private const int BatchSize = 100;
   private const string MigrationID = "20261110000000_Migrate_Covers_To_Files";
@@ -25,6 +26,7 @@ public class MigrateCovers(Func<ApplicationDBContext> contextFactory, ICoverLoad
     try
     {
       await Migrate(stoppingToken);
+      await coverRepository.Import();
     }
     catch (Exception e) when (e is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
     {

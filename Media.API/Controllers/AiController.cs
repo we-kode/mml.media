@@ -78,10 +78,10 @@ public class AiController(
   }
 
   /// <summary>
-  /// Sends a small request to the transcription, chat or embedding API. The passed settings are used instead of the stored
+  /// Sends a small request to the transcription, chat, embedding or image API. The passed settings are used instead of the stored
   /// ones, so they can be tested before saving; a key of null uses the stored key, an empty key none.
   /// </summary>
-  /// <param name="api">transcription, chat or embedding.</param>
+  /// <param name="api">transcription, chat, embedding or image.</param>
   /// <param name="request">The settings to test or null to test the stored settings.</param>
   /// <response code="400">If an endpoint is no http(s) URL, the language code or the effort level is invalid.</response>
   /// <response code="404">If the API is unknown.</response>
@@ -103,9 +103,9 @@ public class AiController(
   }
 
   /// <summary>
-  /// Returns the models of the transcription, chat or embedding API with the passed settings; a key of null uses the stored key, an empty key none.
+  /// Returns the models of the transcription, chat, embedding or image API with the passed settings; a key of null uses the stored key, an empty key none.
   /// </summary>
-  /// <param name="api">transcription, chat or embedding.</param>
+  /// <param name="api">transcription, chat, embedding or image.</param>
   /// <param name="request">The settings to use.</param>
   /// <response code="400">If an endpoint is no http(s) URL, the language code or the effort level is invalid.</response>
   /// <response code="404">If the API is unknown.</response>
@@ -168,6 +168,36 @@ public class AiController(
   [ProducesResponseType(StatusCodes.Status409Conflict)]
   public Task<ActionResult<AiSuggestionResponse>> SuggestLanguage([FromRoute] Guid recordId, CancellationToken cancellationToken = default) =>
     Suggest(recordId, null, available => available.Language, (configuration, token) => suggester.Language(recordId, configuration, token), cancellationToken);
+
+  /// <summary>
+  /// Creates a cover from a description with the image API. Nothing is stored.
+  /// </summary>
+  /// <param name="request">The description.</param>
+  /// <param name="cancellationToken">Cancels the request.</param>
+  /// <response code="409">If the AI processing is disabled or no image API is configured.</response>
+  [HttpPost("cover")]
+  [RequirePermission(Permissions.Covers.Create, Permissions.Covers.Edit)]
+  [ProducesResponseType(StatusCodes.Status409Conflict)]
+  public async Task<ActionResult<AiCoverResponse>> DesignCover([FromBody] AiCoverRequest request, CancellationToken cancellationToken = default)
+  {
+    var configuration = settingsService.Current();
+    if (!settingsService.Status().CoverDesign)
+    {
+      return Conflict();
+    }
+
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    timeout.CancelAfter(SuggestionTimeout);
+    try
+    {
+      var image = await suggester.Cover(request.Description, configuration, timeout.Token).ConfigureAwait(false);
+      return new AiCoverResponse { Success = true, Image = image };
+    }
+    catch (Exception e) when (AiSettingsService.IsRequestError(e) && !cancellationToken.IsCancellationRequested)
+    {
+      return new AiCoverResponse { Success = false, Message = AiSettingsService.ErrorMessage(e) };
+    }
+  }
 
   private async Task<ActionResult<AiSuggestionResponse>> Suggest(
     Guid recordId,
