@@ -1,8 +1,6 @@
+using Media.Application.Extensions;
 using Media.Application.Models;
 using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
-using System.Linq;
 using System.Text;
 
 namespace Media.API.Share;
@@ -14,9 +12,6 @@ public static class ShareFileNames
 {
   // most file systems allow 255 bytes per file name.
   private const int MaxBytes = 255;
-
-  // characters invalid on any system, so the archive can be extracted everywhere and no name becomes a path.
-  private static readonly char[] Invalid = [.. Path.GetInvalidFileNameChars().Union(@"\/:*?""<>|")];
 
   /// <summary>
   /// Returns the file extension for a mime type.
@@ -55,7 +50,7 @@ public static class ShareFileNames
   /// <returns>File name without path.</returns>
   public static string Create(string? name, string extension, ISet<string> used)
   {
-    var valid = new string([.. (name ?? string.Empty).Where(c => !Invalid.Contains(c) && !char.IsControl(c))]).Trim().TrimEnd('.');
+    var valid = (name ?? string.Empty).RemoveInvalidFileNameChars().Trim().TrimEnd('.');
     valid = valid.Length == 0 ? "record" : valid;
 
     var fileName = Shorten(valid, extension);
@@ -67,24 +62,5 @@ public static class ShareFileNames
     return fileName;
   }
 
-  private static string Shorten(string name, string suffix)
-  {
-    var maxBytes = MaxBytes - Encoding.UTF8.GetByteCount(suffix);
-    var elements = StringInfo.GetTextElementEnumerator(name);
-    var result = new StringBuilder();
-    var bytes = 0;
-    while (elements.MoveNext())
-    {
-      var element = elements.GetTextElement();
-      bytes += Encoding.UTF8.GetByteCount(element);
-      if (bytes > maxBytes)
-      {
-        break;
-      }
-
-      result.Append(element);
-    }
-
-    return result.ToString().TrimEnd() + suffix;
-  }
+  private static string Shorten(string name, string suffix) => name.Shorten(MaxBytes - Encoding.UTF8.GetByteCount(suffix)) + suffix;
 }

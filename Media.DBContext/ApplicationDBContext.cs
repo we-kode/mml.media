@@ -42,9 +42,16 @@ namespace Media.DBContext
     public DbSet<StatsMonthYearly> StatsMonthYearly { get; set; } = null!;
     public DbSet<RecordTranscript> RecordTranscripts { get; set; } = null!;
     public DbSet<RecordPeaks> RecordPeaks { get; set; } = null!;
+    public DbSet<RecordBackup> RecordBackups { get; set; } = null!;
     public DbSet<AiJob> AiJobs { get; set; } = null!;
     public DbSet<AiPromptTemplate> AiPromptTemplates { get; set; } = null!;
     public DbSet<AiGenreSetting> AiGenreSettings { get; set; } = null!;
+
+    /// <summary>
+    /// Returns the MD5 hash of the value. It can only be used in queries.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    public static string Md5(string value) => throw new System.NotSupportedException();
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.UseSnakeCaseNamingConvention();
 
@@ -52,6 +59,7 @@ namespace Media.DBContext
     {
       modelBuilder.HasDefaultSchema("public");
       base.OnModelCreating(modelBuilder);
+      modelBuilder.HasDbFunction(() => Md5(default!)).HasName("md5").IsBuiltIn();
 
       foreach (var entity in modelBuilder.Model.GetEntityTypes())
       {
@@ -283,6 +291,18 @@ namespace Media.DBContext
        .WithOne()
        .HasForeignKey<RecordPeaks>(p => p.RecordId)
        .OnDelete(DeleteBehavior.Cascade);
+
+      modelBuilder
+       .Entity<RecordBackup>()
+       .HasOne(b => b.Record)
+       .WithOne(r => r.Backup)
+       .HasForeignKey<RecordBackup>(b => b.RecordId)
+       .OnDelete(DeleteBehavior.Cascade);
+
+      modelBuilder
+       .Entity<RecordBackup>()
+       .HasIndex(b => b.Path)
+       .IsUnique();
 
       modelBuilder
        .Entity<RecordTranscript>()

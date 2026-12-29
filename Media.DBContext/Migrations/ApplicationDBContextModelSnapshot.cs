@@ -1115,6 +1115,78 @@ namespace Media.DBContext.Migrations
                     b.ToTable("records", "public");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.RecordBackup", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("FileName")
+                        .HasColumnType("text")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("Fingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("text")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<string>("Path")
+                        .HasColumnType("text")
+                        .HasColumnName("path");
+
+                    b.Property<bool>("Rename")
+                        .HasColumnType("boolean")
+                        .HasColumnName("rename");
+
+                    b.Property<int?>("Session")
+                        .HasColumnType("integer")
+                        .HasColumnName("session");
+
+                    b.Property<string>("SessionName")
+                        .HasColumnType("text")
+                        .HasColumnName("session_name");
+
+                    b.Property<long?>("Size")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size");
+
+                    b.Property<int>("State")
+                        .HasColumnType("integer")
+                        .HasColumnName("state");
+
+                    b.Property<DateTime?>("WrittenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("written_at");
+
+                    b.HasKey("RecordId")
+                        .HasName("pk_record_backups");
+
+                    b.HasIndex("Path")
+                        .IsUnique()
+                        .HasDatabaseName("ix_record_backups_path");
+
+                    b.ToTable("record_backups", "public");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.RecordPeaks", b =>
                 {
                     b.Property<Guid>("RecordId")
@@ -2105,6 +2177,18 @@ namespace Media.DBContext.Migrations
                     b.Navigation("Language");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.RecordBackup", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Record", "Record")
+                        .WithOne("Backup")
+                        .HasForeignKey("Media.DBContext.Models.RecordBackup", "RecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_backups_records_record_id");
+
+                    b.Navigation("Record");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.RecordPeaks", b =>
                 {
                     b.HasOne("Media.DBContext.Models.Record", "Record")
@@ -2207,6 +2291,8 @@ namespace Media.DBContext.Migrations
 
             modelBuilder.Entity("Media.DBContext.Models.Record", b =>
                 {
+                    b.Navigation("Backup");
+
                     b.Navigation("Transcript");
                 });
 #pragma warning restore 612, 618

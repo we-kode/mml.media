@@ -7,9 +7,11 @@ using Media.Application.Constants;
 using Media.Application.Models.Federation;
 using System.Threading.Tasks;
 using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Services;
 using Media.Application.Models;
 using Media.Application.Models.Ai;
 using Media.Application.Models.Statistics;
+using Media.Application.Types;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -40,18 +42,25 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
 
   /// <summary>
   /// Returns the usage of the configured storages and the threshold from which admins are warned to extend them.
-  /// Storages whose path is not available are left out.
+  /// Storages whose path is not available are left out. The connected backup folder is added.
   /// </summary>
   [HttpGet("storage")]
   [RequirePermission(Permissions.Settings.Storage)]
-  public StorageResponse GetStorage()
+  public async Task<StorageResponse> GetStorage([FromServices] IBackupService backupService)
   {
     var paths = configuration.GetSection("Storage:Paths").Get<Dictionary<string, string>>();
+    var storages = (paths is { Count: > 0 } ? paths : defaultStoragePaths)
+      .Select(path => ReadUsage(path.Key, path.Value))
+      .OfType<StorageUsage>()
+      .ToList();
+    if (await backupService.Status().ConfigureAwait(false) is { State: BackupTargetState.Connected, TotalBytes: { } total, FreeBytes: { } free })
+    {
+      storages.Add(new StorageUsage { Name = "Backup", TotalBytes = total, FreeBytes = free });
+    }
+
     return new StorageResponse
     {
-      Storages = [.. (paths is { Count: > 0 } ? paths : defaultStoragePaths)
-        .Select(path => ReadUsage(path.Key, path.Value))
-        .OfType<StorageUsage>()],
+      Storages = storages,
       WarningThresholdPercent = StorageWarning.Percent(settingsRepository.Get(StorageWarning.SettingKey, string.Empty))
     };
   }

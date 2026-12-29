@@ -29,20 +29,21 @@ public class UploadControllerTests
   private readonly Mock<IAudioInspector> inspector = new();
   private readonly Mock<IAudioConverter> converter = new();
   private readonly Mock<IRecordValidator> validator = new();
+  private readonly Mock<IBackupService> backup = new();
   private string? indexed;
   private bool existed;
 
   private UploadController Create(HttpContext context) => new(
-    new UploadService(index.Object, inspector.Object, converter.Object, validator.Object, NullLogger<UploadService>.Instance),
+    new UploadService(index.Object, inspector.Object, converter.Object, validator.Object, backup.Object, NullLogger<UploadService>.Instance),
     validator.Object, Mock.Of<IGroupRepository>(), new Mock<IAuthorizationClient>().GrantAll().Object, new ConfigurationBuilder().Build())
   {
     ControllerContext = new ControllerContext { HttpContext = context },
   };
 
-  private async Task<IActionResult> Upload(string name, string? tags = null, byte[]? cover = null)
+  private async Task<IActionResult> Upload(string name, string? tags = null, byte[]? cover = null, string? backupRequest = null)
   {
-    index.Setup(i => i.IndexFile(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<List<Guid>>(), It.IsAny<UploadTags?>()))
-      .Callback((string file, DateTime _, List<Guid> _, UploadTags? _) => (indexed, existed) = (file, File.Exists(Path.Combine("/tmp/records", file))))
+    index.Setup(i => i.IndexFile(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<List<Guid>>(), It.IsAny<UploadTags?>(), It.IsAny<UploadBackup?>()))
+      .Callback((string file, DateTime _, List<Guid> _, UploadTags? _, UploadBackup? _) => (indexed, existed) = (file, File.Exists(Path.Combine("/tmp/records", file))))
       .Returns(Task.CompletedTask);
     var files = new FormFileCollection { new FormFile(new MemoryStream([1, 2, 3]), 0, 3, "file", name) };
     if (cover != null)
@@ -54,6 +55,11 @@ public class UploadControllerTests
     if (tags != null)
     {
       fields["Tags"] = tags;
+    }
+
+    if (backupRequest != null)
+    {
+      fields["Backup"] = backupRequest;
     }
 
     var context = TestEnvironment.AdminContext();
@@ -116,7 +122,34 @@ public class UploadControllerTests
     validator.Verify(v => v.ValidateUpload(new RecordTags("Title", null, null, "Song", null, 3, true)));
     validator.Verify(v => v.ValidateFile(It.IsAny<string>(), It.IsAny<AudioProbe?>()), Times.Never);
     index.Verify(i => i.IndexFile(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<List<Guid>>(),
-      It.Is<UploadTags>(t => t.Title == "Title" && t.TrackNumber == 3 && t.Date == new DateOnly(2026, 12, 28) && t.Cover!.Length == jpeg.Length)));
+      It.Is<UploadTags>(t => t.Title == "Title" && t.TrackNumber == 3 && t.Date == new DateOnly(2026, 12, 28) && t.Cover!.Length == jpeg.Length), null));
+  }
+
+  [Theory]
+  [InlineData(true, """{"session":2,"sessionName":"Evening"}""", true)]
+  [InlineData(true, "{}", true)]
+  [InlineData(true, null, false)]
+  [InlineData(false, """{"session":2}""", false)]
+  public async Task Upload_RequestsTheBackupOnlyWithConnectedFolder(bool connected, string? request, bool expected)
+  {
+    Readable();
+    backup.Setup(b => b.ConnectedDrive).Returns(connected ? "cifs" : null);
+
+    Assert.IsType<OkResult>(await Upload("a.wav", Tags, backupRequest: request));
+
+    index.Verify(i => i.IndexFile(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<List<Guid>>(), It.IsAny<UploadTags?>(),
+      expected ? UploadBackup.Parse(request!) : null), Times.Once);
+  }
+
+  [Theory]
+  [InlineData("no json")]
+  [InlineData("""{"session":0}""")]
+  public async Task Upload_RejectsInvalidBackupRequests(string request)
+  {
+    Readable();
+
+    Assert.Equal(RecordErrors.InvalidTags, Assert.IsType<BadRequestObjectResult>(await Upload("a.wav", Tags, backupRequest: request)).Value);
+    Assert.Null(indexed);
   }
 
   [Theory]

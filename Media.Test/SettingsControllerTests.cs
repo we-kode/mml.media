@@ -5,13 +5,16 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Media.API.Controllers;
 using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Services;
 using Media.Application.Models;
 using Media.Application.Models.Ai;
+using Media.Application.Types;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Moq;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Xunit;
 
 namespace Media.Test;
@@ -29,7 +32,7 @@ public class SettingsControllerTests
   }
 
   [Fact]
-  public void GetStorage_ReturnsUsageOfAvailablePathsOnly()
+  public async Task GetStorage_ReturnsUsageOfAvailablePathsOnly()
   {
     repository.Setup(r => r.Get(StorageWarning.SettingKey, It.IsAny<string>())).Returns(string.Empty);
     var controller = Create(new()
@@ -38,7 +41,7 @@ public class SettingsControllerTests
       { "Storage:Paths:Data", Path.Combine(Path.GetTempPath(), "mml-missing-storage-path") }
     });
 
-    var result = controller.GetStorage();
+    var result = await controller.GetStorage(Backup(new(BackupTargetState.NotConfigured)));
 
     var storage = Assert.Single(result.Storages);
     Assert.Equal("Records", storage.Name);
@@ -49,12 +52,26 @@ public class SettingsControllerTests
   }
 
   [Fact]
-  public void GetStorage_ReturnsStoredThreshold()
+  public async Task GetStorage_ReturnsStoredThreshold()
   {
     repository.Setup(r => r.Get(StorageWarning.SettingKey, It.IsAny<string>())).Returns("75");
 
-    Assert.Equal(75, Create([]).GetStorage().WarningThresholdPercent);
+    Assert.Equal(75, (await Create([]).GetStorage(Backup(new(BackupTargetState.NotConfigured)))).WarningThresholdPercent);
   }
+
+  [Theory]
+  [InlineData(BackupTargetState.Connected, true)]
+  [InlineData(BackupTargetState.OtherFolder, false)]
+  public async Task GetStorage_ReturnsUsageOfTheConnectedBackup(BackupTargetState state, bool expected)
+  {
+    var result = await Create(new() { { "Storage:Paths:Records", Path.GetTempPath() } }).GetStorage(Backup(new(state, 200, 50)));
+
+    var backup = result.Storages.SingleOrDefault(s => s.Name == "Backup");
+    Assert.Equal(expected, backup != null);
+    Assert.Equal(expected ? 75 : null, backup?.UsedPercent);
+  }
+
+  private static IBackupService Backup(BackupTargetStatus status) => Mock.Of<IBackupService>(b => b.Status() == Task.FromResult(status));
 
   [Theory]
   [InlineData("49")]

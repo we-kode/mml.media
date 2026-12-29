@@ -117,4 +117,9 @@ public class Record
   /// The transcript of the record or null if the record is not transcribed.
   /// </summary>
   public RecordTranscript? Transcript { get; set; }
+
+  /// <summary>
+  /// The link to the file in the backup folder or null if the record is not backed up.
+  /// </summary>
+  public RecordBackup? Backup { get; set; }
 }

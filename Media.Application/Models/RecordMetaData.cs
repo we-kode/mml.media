@@ -98,5 +98,10 @@ namespace Media.Application.Models
     /// The instance owning the record or null if this instance owns it.
     /// </summary>
     public string? OwnerInstance { get; set; }
+
+    /// <summary>
+    /// Requests the backup of the record or null.
+    /// </summary>
+    public UploadBackup? Backup { get; set; }
   }
 }

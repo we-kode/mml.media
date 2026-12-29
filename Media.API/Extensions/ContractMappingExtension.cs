@@ -27,6 +27,7 @@ namespace Media.API.Extensions
         Unassigned = tagFilter.Unassigned,
         Instances = tagFilter.Instances,
         SyncStates = tagFilter.SyncStates,
+        BackupStates = tagFilter.BackupStates,
         Covers = tagFilter.Covers,
         ExcludedGroups = tagFilter.ExcludedGroups,
         Inverted = tagFilter.Inverted,

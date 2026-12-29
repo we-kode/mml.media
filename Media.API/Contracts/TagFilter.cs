@@ -76,6 +76,11 @@ public class TagFilter
   public IList<RecordSyncState> SyncStates { get; set; }
 
   /// <summary>
+  /// States of the backup of the records.
+  /// </summary>
+  public IList<RecordBackupState> BackupStates { get; set; } = [];
+
+  /// <summary>
   /// File names of covers. Only considered by lists of records.
   /// </summary>
   public IList<string> Covers { get; set; } = [];

@@ -22,6 +22,7 @@ public static class Permissions
     public const string AssignGroups = "records.assignGroups";
     public const string Lock = "records.lock";
     public const string Sync = "records.sync";
+    public const string Backup = "records.backup";
   }
 
   /// <summary>
@@ -223,5 +224,6 @@ public static class Permissions
     public const string Federation = "settings.federation";
     public const string Storage = "settings.storage";
     public const string Statistics = "settings.statistics";
+    public const string Backup = "settings.backup";
   }
 }
