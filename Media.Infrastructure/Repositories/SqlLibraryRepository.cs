@@ -143,7 +143,7 @@ public class SqlLibraryRepository(Func<ApplicationDBContext> contextFactory) : I
       .ExecuteUpdateAsync(s => s.SetProperty(g => g.Bitrate, bitrate)).ConfigureAwait(false);
 
     await context.AiGenreSettings
-      .Where(s => s.GenreId == targetId && !s.Transcribe && s.TemplateId == null && s.CustomPrompt == null && s.TitleMode == 0)
+      .Where(s => s.GenreId == targetId && !s.Transcribe && s.TemplateId == null && s.CustomPrompt == null)
       .ExecuteDeleteAsync().ConfigureAwait(false);
     if (!await context.AiGenreSettings.AnyAsync(s => s.GenreId == targetId).ConfigureAwait(false))
     {
@@ -192,7 +192,7 @@ public class SqlLibraryRepository(Func<ApplicationDBContext> contextFactory) : I
         ShareRules = context.ShareRules.Count(r => r.Genres.Any(x => x.GenreId == g.GenreId)),
         SyncRules = context.FederationRules.Count(r => r.Genres.Any(x => x.GenreId == g.GenreId)),
         Covers = context.Covers.Count(c => c.Genres.Any(x => x.GenreId == g.GenreId)),
-        Ai = context.AiGenreSettings.Any(s => s.GenreId == g.GenreId && (s.Transcribe || s.TemplateId != null || s.CustomPrompt != null || s.TitleMode != 0)),
+        Ai = context.AiGenreSettings.Any(s => s.GenreId == g.GenreId && (s.Transcribe || s.TemplateId != null || s.CustomPrompt != null)),
         Bitrate = g.Bitrate,
         UploadValidation = accepted.Contains(g.Name.Trim().ToLower()),
       }),

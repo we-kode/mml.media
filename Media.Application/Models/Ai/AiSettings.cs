@@ -28,6 +28,12 @@ public static class AiSettings
   /// <summary>Key of the setting whether all due records are processed step by step.</summary>
   public const string StagedProcessingKey = "AiStagedProcessing";
 
+  /// <summary>Key of the base URL of the shared API.</summary>
+  public const string SharedEndpointKey = "AiSharedEndpoint";
+
+  /// <summary>Key of the protected API key of the shared API.</summary>
+  public const string SharedKeyKey = "AiSharedKey";
+
   /// <summary>Key of the base URL of the transcription API.</summary>
   public const string TranscriptionEndpointKey = "AiTranscriptionEndpoint";
 
@@ -100,6 +106,9 @@ public static class AiSettings
   /// <summary>Reasoning effort level used if none is stored.</summary>
   public const string DefaultReasoningEffort = "medium";
 
+  /// <summary>What titles are created from, if the genre is not transcribed.</summary>
+  public const AiTitleMode DefaultTitleMode = AiTitleMode.Beginning;
+
   /// <summary>
   /// The reasoning effort levels of the OpenAI chat API. Not every model supports every level.
   /// </summary>
@@ -161,6 +170,7 @@ public static class AiSettings
       TitleGeneration = bool.TryParse(get(TitleGenerationKey), out var title) && title,
       ParallelProcessing = bool.TryParse(get(ParallelProcessingKey), out var parallel) && parallel,
       StagedProcessing = bool.TryParse(get(StagedProcessingKey), out var staged) && staged,
+      Shared = new AiEndpoint(get(SharedEndpointKey), string.Empty, Secret(SharedKeyKey)),
       Transcription = new AiEndpoint(get(TranscriptionEndpointKey), get(TranscriptionModelKey), Secret(TranscriptionKeyKey)),
       TranscriptionLanguage = get(TranscriptionLanguageKey) is { Length: > 0 } language ? language : null,
       Chat = new AiEndpoint(get(ChatEndpointKey), get(ChatModelKey), Secret(ChatKeyKey)),

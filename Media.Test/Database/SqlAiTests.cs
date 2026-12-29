@@ -289,21 +289,27 @@ public sealed class SqlAiTests : IAsyncLifetime
   }
 
   [Fact]
-  public async Task TitleMode_IsStoredForTheGenre()
+  public async Task TitleMode_IsTheBeginningUnlessTheGenreIsTranscribed()
   {
     RequireDatabase();
     var genre = await AddGenre("Songs");
     var record = await AddRecord("250101-001", genre);
     var ai = new SqlAiRepository(Context);
-    Assert.Equal(AiTitleMode.Content, ai.TitleMode("Songs"));
+    Assert.All(new[] { "Songs", "New", null }, name => Assert.Equal(AiTitleMode.Beginning, ai.TitleMode(name)));
+    Assert.Equal(AiTitleMode.Beginning, ai.Plan(record)!.TitleMode);
+    Assert.All(ai.GenreSettings(), s => Assert.Equal(AiTitleMode.Beginning, s.TitleMode));
 
-    ai.SaveGenreSetting(new AiGenreSetting { GenreId = genre, TitleMode = AiTitleMode.Beginning });
-
+    ai.SaveGenreSetting(new AiGenreSetting { GenreId = genre, TitleMode = AiTitleMode.Content });
     Assert.Equal(AiTitleMode.Beginning, ai.TitleMode("Songs"));
     Assert.Equal(AiTitleMode.Beginning, ai.Plan(record)!.TitleMode);
+
+    ai.SaveGenreSetting(new AiGenreSetting { GenreId = genre, Transcribe = true, TitleMode = AiTitleMode.Content });
+
+    Assert.Equal(AiTitleMode.Content, ai.TitleMode("Songs"));
+    Assert.Equal(AiTitleMode.Content, ai.Plan(record)!.TitleMode);
     Assert.True(ai.Plan(record)!.Owned);
-    Assert.Equal(AiTitleMode.Beginning, ai.GenreSettings().Single(s => s.GenreId == genre).TitleMode);
-    Assert.Equal(AiTitleMode.Content, ai.TitleMode(null));
+    Assert.Equal(AiTitleMode.Content, ai.GenreSettings().Single(s => s.GenreId == genre).TitleMode);
+    Assert.Equal(AiTitleMode.Beginning, ai.TitleMode(null));
   }
 
   [Fact]

@@ -19,6 +19,9 @@ public class AiConfiguration
   /// <summary>Whether all due records are transcribed first, then prepared, then titled and then embedded.</summary>
   public bool StagedProcessing { get; set; }
 
+  /// <summary>The API without model, which is used for all models without an own API.</summary>
+  public AiEndpoint Shared { get; set; } = new(string.Empty, string.Empty, null);
+
   /// <summary>The transcription API.</summary>
   public AiEndpoint Transcription { get; set; } = new(string.Empty, string.Empty, null);
 
@@ -48,4 +51,19 @@ public class AiConfiguration
 
   /// <summary>Minimum cosine similarity of semantic search hits.</summary>
   public double SemanticThreshold { get; set; } = AiSettings.DefaultSemanticThreshold;
+
+  /// <summary>
+  /// Uses URL and key of the shared API for all APIs without URL. Their models are kept.
+  /// </summary>
+  /// <returns>This configuration.</returns>
+  public AiConfiguration ApplySharedApi()
+  {
+    AiEndpoint Resolve(AiEndpoint own) => string.IsNullOrWhiteSpace(own.Url) ? Shared with { Model = own.Model } : own;
+
+    Transcription = Resolve(Transcription);
+    Chat = Resolve(Chat);
+    Embedding = Resolve(Embedding);
+    Image = Resolve(Image);
+    return this;
+  }
 }

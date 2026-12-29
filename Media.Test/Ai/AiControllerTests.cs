@@ -83,6 +83,80 @@ public class AiControllerTests
     Assert.Null(service.Current().Chat.Key);
   }
 
+  private static AiSettingsRequest SharedRequest(string? chatEndpoint = null, string? embeddingEndpoint = null, string? key = null)
+  {
+    var request = Request();
+    request.SharedEndpoint = "http://shared";
+    request.SharedKey = key;
+    request.ChatEndpoint = chatEndpoint;
+    request.EmbeddingEndpoint = embeddingEndpoint;
+    return request;
+  }
+
+  [Fact]
+  public async Task SharedApi_IsUsedForAllModelsWithoutAnOwnApi()
+  {
+    var controller = Create();
+    await controller.SaveSettings(Request(chatKey: "sk-chat"));
+
+    await controller.SaveSettings(SharedRequest(embeddingEndpoint: "http://own", key: "sk-shared"));
+
+    Assert.DoesNotContain("sk-shared", values[AiSettings.SharedKeyKey]);
+    var current = service.Current();
+    Assert.Equal(new AiEndpoint("http://shared", "model", "sk-shared"), current.Chat);
+    Assert.All(new[] { current.Transcription, current.Image }, api => Assert.Equal(new AiEndpoint("http://shared", string.Empty, "sk-shared"), api));
+    // the key of the shared API is never sent to another server
+    Assert.Equal(new AiEndpoint("http://own", "embed", null), current.Embedding);
+    var response = controller.GetSettings();
+    Assert.Equal(("http://shared", true), (response.SharedEndpoint, response.HasSharedKey));
+    Assert.Equal((string.Empty, "http://own", false), (response.ChatEndpoint, response.EmbeddingEndpoint, response.HasEmbeddingKey));
+
+    // older admin apps do not know the shared API and send own ones
+    await controller.SaveSettings(Request());
+    Assert.Equal(new AiEndpoint("http://llm:8000", "model", "sk-chat"), service.Current().Chat);
+    Assert.Equal(new AiEndpoint("http://shared", string.Empty, "sk-shared"), service.Current().Transcription);
+  }
+
+  [Fact]
+  public async Task SharedApi_RemovesEmbeddingsOnlyIfTheUsedApiChanges()
+  {
+    var controller = Create();
+    await controller.SaveSettings(SharedRequest(embeddingEndpoint: "http://shared"));
+    vectors.Invocations.Clear();
+
+    await controller.SaveSettings(SharedRequest());
+    vectors.Verify(v => v.Clear(), Times.Never);
+
+    await controller.SaveSettings(SharedRequest(embeddingEndpoint: "http://own"));
+    vectors.Verify(v => v.Clear(), Times.Once);
+  }
+
+  [Theory]
+  [InlineData(null, "http://shared", "sk-shared")]
+  [InlineData("http://own", "http://own", null)]
+  public async Task SharedApi_IsTestedWithTheEnteredValuesBeforeSaving(string? chatEndpoint, string expectedUrl, string? expectedKey)
+  {
+    AiConfiguration? used = null;
+    client.Setup(c => c.Chat(It.IsAny<AiConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<System.Threading.CancellationToken>()))
+      .Callback<AiConfiguration, string, string, System.Threading.CancellationToken>((configuration, _, _, _) => used = configuration)
+      .ReturnsAsync(("OK", false));
+
+    Assert.True((await service.Test("chat", SharedRequest(chatEndpoint, key: "sk-shared")))!.Success);
+
+    Assert.Equal(new AiEndpoint(expectedUrl, "model", expectedKey), used!.Chat);
+    Assert.Empty(values);
+  }
+
+  [Fact]
+  public async Task SharedApi_NeedsAValidEndpoint()
+  {
+    var request = SharedRequest();
+    request.SharedEndpoint = "http://localhost";
+
+    Assert.IsType<BadRequestResult>(await Create().SaveSettings(request));
+    Assert.Empty(values);
+  }
+
   [Theory]
   [InlineData("ftp://llm", null, "low")]
   [InlineData("http://llm", "german", "low")]

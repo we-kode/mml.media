@@ -26,6 +26,12 @@ public class AiSettingsResponse
   /// </summary>
   public bool StagedProcessing { get; set; }
 
+  /// <summary>Base URL of the API, which is used with its key for all models without an own base URL.</summary>
+  public string SharedEndpoint { get; set; } = string.Empty;
+
+  /// <summary>Whether an API key of the shared API is stored.</summary>
+  public bool HasSharedKey { get; set; }
+
   /// <summary>Base URL of the transcription API.</summary>
   public string TranscriptionEndpoint { get; set; } = string.Empty;
 

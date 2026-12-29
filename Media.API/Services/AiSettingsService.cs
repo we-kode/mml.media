@@ -46,7 +46,9 @@ public class AiSettingsService(
 
   private readonly IDataProtector protector = provider.CreateProtector(Purpose);
 
-  public AiConfiguration Current()
+  public AiConfiguration Current() => Stored().ApplySharedApi();
+
+  private AiConfiguration Stored()
   {
     var values = settingRepository.GetByPrefix(AiSettings.Prefix);
     return AiSettings.Read(key => values.TryGetValue(key, out var value) ? value : string.Empty, Unprotect);
@@ -69,13 +71,15 @@ public class AiSettingsService(
   /// </summary>
   public AiSettingsResponse Settings()
   {
-    var configuration = Current();
+    var configuration = Stored();
     return new AiSettingsResponse
     {
       Enabled = configuration.Enabled,
       TitleGeneration = configuration.TitleGeneration,
       ParallelProcessing = configuration.ParallelProcessing,
       StagedProcessing = configuration.StagedProcessing,
+      SharedEndpoint = configuration.Shared.Url,
+      HasSharedKey = configuration.Shared.Key != null,
       TranscriptionEndpoint = configuration.Transcription.Url,
       TranscriptionModel = configuration.Transcription.Model,
       HasTranscriptionKey = configuration.Transcription.Key != null,
@@ -106,6 +110,7 @@ public class AiSettingsService(
   /// <param name="request">The validated settings.</param>
   public async Task Save(AiSettingsRequest request)
   {
+    var stored = Stored();
     var before = Current();
     var values = new Dictionary<string, string?>
     {
@@ -113,6 +118,7 @@ public class AiSettingsService(
       [AiSettings.TitleGenerationKey] = request.TitleGeneration.ToString(),
       [AiSettings.ParallelProcessingKey] = request.ParallelProcessing.ToString(),
       [AiSettings.StagedProcessingKey] = request.StagedProcessing.ToString(),
+      [AiSettings.SharedEndpointKey] = request.SharedEndpoint ?? stored.Shared.Url,
       [AiSettings.TranscriptionEndpointKey] = request.TranscriptionEndpoint,
       [AiSettings.TranscriptionModelKey] = request.TranscriptionModel,
       [AiSettings.TranscriptionLanguageKey] = request.TranscriptionLanguage,
@@ -124,8 +130,8 @@ public class AiSettingsService(
       [AiSettings.ReasoningEnabledKey] = request.ReasoningEnabled.ToString(),
       [AiSettings.EmbeddingEndpointKey] = request.EmbeddingEndpoint,
       [AiSettings.EmbeddingModelKey] = request.EmbeddingModel,
-      [AiSettings.ImageEndpointKey] = request.ImageEndpoint ?? before.Image.Url,
-      [AiSettings.ImageModelKey] = request.ImageModel ?? before.Image.Model,
+      [AiSettings.ImageEndpointKey] = request.ImageEndpoint ?? stored.Image.Url,
+      [AiSettings.ImageModelKey] = request.ImageModel ?? stored.Image.Model,
       [AiSettings.SemanticThresholdKey] = request.SemanticThreshold.ToString(CultureInfo.InvariantCulture),
     };
     foreach (var (key, value) in values)
@@ -133,7 +139,7 @@ public class AiSettingsService(
       settingRepository.Save(key, value?.Trim() ?? string.Empty);
     }
 
-    foreach (var (key, apiKey) in new[] { (AiSettings.TranscriptionKeyKey, request.TranscriptionKey), (AiSettings.ChatKeyKey, request.ChatKey), (AiSettings.EmbeddingKeyKey, request.EmbeddingKey), (AiSettings.ImageKeyKey, request.ImageKey) })
+    foreach (var (key, apiKey) in new[] { (AiSettings.SharedKeyKey, request.SharedKey), (AiSettings.TranscriptionKeyKey, request.TranscriptionKey), (AiSettings.ChatKeyKey, request.ChatKey), (AiSettings.EmbeddingKeyKey, request.EmbeddingKey), (AiSettings.ImageKeyKey, request.ImageKey) })
     {
       if (apiKey != null)
       {
@@ -160,7 +166,7 @@ public class AiSettingsService(
   /// <returns>The result or null if the API is unknown.</returns>
   public async Task<AiTestResponse?> Test(string api, AiSettingsRequest? request)
   {
-    var configuration = request == null ? Current() : WithRequest(Current(), request);
+    var configuration = request == null ? Current() : WithRequest(Stored(), request);
     using var timeout = new CancellationTokenSource(api == "image" ? ImageTestTimeout : TestTimeout);
     try
     {
@@ -209,7 +215,7 @@ public class AiSettingsService(
   /// <returns>The models or null if the API is unknown.</returns>
   public async Task<AiModelsResponse?> Models(string api, AiSettingsRequest request)
   {
-    var configuration = WithRequest(Current(), request);
+    var configuration = WithRequest(Stored(), request);
     var endpoint = api switch
     {
       "transcription" => configuration.Transcription,
@@ -278,6 +284,7 @@ public class AiSettingsService(
     static AiEndpoint Endpoint(AiEndpoint stored, string? url, string? model, string? key) =>
       new(url?.Trim() ?? string.Empty, model?.Trim() ?? string.Empty, key == null ? stored.Key : key.Trim().Length == 0 ? null : key.Trim());
 
+    configuration.Shared = Endpoint(configuration.Shared, request.SharedEndpoint ?? configuration.Shared.Url, null, request.SharedKey);
     configuration.Transcription = Endpoint(configuration.Transcription, request.TranscriptionEndpoint, request.TranscriptionModel, request.TranscriptionKey);
     configuration.TranscriptionLanguage = string.IsNullOrWhiteSpace(request.TranscriptionLanguage) ? null : request.TranscriptionLanguage.Trim();
     configuration.Chat = Endpoint(configuration.Chat, request.ChatEndpoint, request.ChatModel, request.ChatKey);
@@ -286,7 +293,7 @@ public class AiSettingsService(
     configuration.ReasoningEnabled = request.ReasoningEnabled;
     configuration.Embedding = Endpoint(configuration.Embedding, request.EmbeddingEndpoint, request.EmbeddingModel, request.EmbeddingKey);
     configuration.Image = Endpoint(configuration.Image, request.ImageEndpoint, request.ImageModel, request.ImageKey);
-    return configuration;
+    return configuration.ApplySharedApi();
   }
 
   // one second of silence as 16 kHz mono wave

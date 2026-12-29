@@ -59,6 +59,19 @@ public class AiJobSchedulerTests
     ai.Verify(a => a.Enqueue(It.IsAny<IEnumerable<Guid>>(), It.IsAny<AiJobStep>(), It.IsAny<bool>()), Times.Never);
   }
 
+  [Theory]
+  [InlineData("http://shared", 1)]
+  [InlineData("", 0)]
+  public async Task ScheduleMissingEmbeddings_UsesTheSharedApiWithoutAnOwnOne(string endpoint, int expected)
+  {
+    vectors.Setup(v => v.Missing("embed")).ReturnsAsync([Guid.NewGuid()]);
+    var scheduler = Create(true, "embed");
+    settings.Setup(s => s.Get(AiSettings.EmbeddingEndpointKey, It.IsAny<string>())).Returns(string.Empty);
+    settings.Setup(s => s.Get(AiSettings.SharedEndpointKey, It.IsAny<string>())).Returns(endpoint);
+
+    Assert.Equal(expected, await scheduler.ScheduleMissingEmbeddings());
+  }
+
   [Fact]
   public async Task ScheduleMissingEmbeddings_EmbedsRecordsWithoutVectorsOfTheConfiguredModel()
   {

@@ -49,7 +49,8 @@ public interface IAiRepository
   AiRecordPlan? Plan(Guid recordId);
 
   /// <summary>
-  /// Returns what the titles of the records of a genre are created from.
+  /// Returns what the titles of the records of a genre are created from. The setting of a genre only applies while the genre is
+  /// transcribed, otherwise it is the beginning of the text.
   /// </summary>
   /// <param name="genre">Name of the genre or null for the records without genre.</param>
   AiTitleMode TitleMode(string? genre);

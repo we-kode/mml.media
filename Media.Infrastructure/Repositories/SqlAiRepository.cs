@@ -138,7 +138,7 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
       setting?.Transcribe == true,
       prompt,
       record.TitleFromFileName && record.OwnerInstance == Env.INSTANCE,
-      (AiTitleMode)(setting?.TitleMode ?? 0),
+      setting is { Transcribe: true } ? (AiTitleMode)setting.TitleMode : AiSettings.DefaultTitleMode,
       record.OwnerInstance == Env.INSTANCE,
       record.Duration,
       record.Language);
@@ -153,7 +153,7 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
   public AiTitleMode TitleMode(string? genre)
   {
     using var context = contextFactory();
-    return (AiTitleMode)Settings(context, genre).Select(s => s.TitleMode).FirstOrDefault();
+    return (AiTitleMode?)Settings(context, genre).Where(s => s.Transcribe).Select(s => (int?)s.TitleMode).FirstOrDefault() ?? AiSettings.DefaultTitleMode;
   }
 
   public bool Transcribes(string? genre)
@@ -316,7 +316,7 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
     TemplateId = setting?.TemplateId,
     CustomPrompt = setting?.CustomPrompt,
     CustomMode = (AiPromptMode)(setting?.CustomMode ?? 0),
-    TitleMode = (AiTitleMode)(setting?.TitleMode ?? 0),
+    TitleMode = (AiTitleMode?)setting?.TitleMode ?? AiSettings.DefaultTitleMode,
   };
 
   private static AiJob Map(DBContext.Models.AiJob job, string title) => new()
