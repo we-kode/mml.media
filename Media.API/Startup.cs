@@ -97,6 +97,7 @@ public class Startup(IConfiguration configuration)
     services.AddSingleton<AiActivity>();
     services.AddSingleton<IAiJobNotifier>(provider => provider.GetRequiredService<AiActivity>());
     services.AddHostedService<AiWorker>();
+    services.AddHostedService<BackupWorker>();
   }
 
   private void ConfigureFederationServices(IServiceCollection services)
@@ -401,6 +402,14 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<AudioPeaks>().AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<AudioConverter>().AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<RecordPeaksService>().AsImplementedInterfaces();
+
+    // backup
+    cBuilder.RegisterInstance(Configuration.GetSection(BackupOptions.Section).Get<BackupOptions>() ?? new BackupOptions());
+    cBuilder.RegisterType<BackupFolder>().AsImplementedInterfaces().SingleInstance();
+    cBuilder.RegisterType<SqlBackupRepository>().AsImplementedInterfaces();
+    cBuilder.RegisterType<BackupService>().AsImplementedInterfaces();
+    cBuilder.RegisterType<BackupProcessor>().AsImplementedInterfaces();
+    cBuilder.RegisterType<RecordBackupService>().AsImplementedInterfaces();
 
     // federation
     cBuilder.RegisterInstance(federationOptions);

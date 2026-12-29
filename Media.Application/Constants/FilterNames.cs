@@ -42,6 +42,11 @@ public static class FilterNames
   public const string SyncStates = "syncStates";
 
   /// <summary>
+  /// Backup states of the records.
+  /// </summary>
+  public const string BackupStates = "backupStates";
+
+  /// <summary>
   /// Statuses of audit entries.
   /// </summary>
   public const string Status = "status";

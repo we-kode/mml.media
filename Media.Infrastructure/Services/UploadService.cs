@@ -17,6 +17,7 @@ public class UploadService(
   IAudioInspector audioInspector,
   IAudioConverter audioConverter,
   IRecordValidator recordValidator,
+  IBackupService backupService,
   ILogger<UploadService> logger) : IUploadService
 {
   public async Task<string?> Upload(UploadFile file, List<Guid> groups, UploadTags? tags, CancellationToken cancellationToken)
@@ -60,7 +61,7 @@ public class UploadService(
       }
     }
 
-    _ = Index(folder, fileName, file.ModifiedAt, groups, tags);
+    _ = Index(folder, fileName, file, groups, tags);
     return null;
   }
 
@@ -85,11 +86,12 @@ public class UploadService(
       : recordValidator.ValidateUpload(tags.ToRecordTags()) ?? (indexService.IsIndexed(path) ? RecordErrors.Exists : null);
   }
 
-  private async Task Index(DirectoryInfo folder, string fileName, DateTime modifiedAt, List<Guid> groups, UploadTags? tags)
+  private async Task Index(DirectoryInfo folder, string fileName, UploadFile file, List<Guid> groups, UploadTags? tags)
   {
     try
     {
-      await indexService.IndexFile(Path.Combine(folder.Name, fileName), modifiedAt, groups, tags).ConfigureAwait(false);
+      var backup = backupService.ConnectedDrive == null ? null : file.Backup;
+      await indexService.IndexFile(Path.Combine(folder.Name, fileName), file.ModifiedAt, groups, tags, backup).ConfigureAwait(false);
     }
     catch (Exception e)
     {

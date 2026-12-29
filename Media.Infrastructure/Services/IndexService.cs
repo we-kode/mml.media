@@ -36,7 +36,7 @@ public class IndexService(ISettingRepository settingsRepository,
   private readonly FileChecksumService checksumService = new(new Sha1Algorithm(), EncodingType.Hex);
   private const string Mp3Codec = "mp3";
 
-  public async Task IndexFile(string fileName, DateTime modifiedAt, List<Guid> groups, UploadTags? tags)
+  public async Task IndexFile(string fileName, DateTime modifiedAt, List<Guid> groups, UploadTags? tags, UploadBackup? backup = null)
   {
     var inputPath = Path.Combine(RecordPaths.Uploads, fileName);
 
@@ -65,6 +65,7 @@ public class IndexService(ISettingRepository settingsRepository,
       ? await ReadTags(inputPath, isMp3, probe, originalFileName, modifiedAt).ConfigureAwait(false)
       : await FromTags(tags).ConfigureAwait(false);
     metadata.OriginalFileName = originalFileName;
+    metadata.Backup = backup;
     metadata.PhysicalFilePath = outputPath;
     metadata.Checksum = outputFileName;
     metadata.Duration = probe.Duration;
@@ -126,7 +127,7 @@ public class IndexService(ISettingRepository settingsRepository,
       Genre = tags.Genre,
       Language = tags.Language,
       TrackNumber = tags.TrackNumber,
-      Date = isDateParsed ? parsedDate.ToUniversalTime().AddMinutes(tags.TrackNumber) : modifiedAt.ToUniversalTime(),
+      Date = isDateParsed ? parsedDate.ToUniversalTime().AddTrack(tags.TrackNumber) : modifiedAt.ToUniversalTime(),
       Cover = await SaveCover(file.Tag.Pictures.FirstOrDefault()?.Data.Data).ConfigureAwait(false),
     };
   }
@@ -139,7 +140,7 @@ public class IndexService(ISettingRepository settingsRepository,
     Genre = tags.Genre?.Trim(),
     Language = tags.Language,
     TrackNumber = tags.TrackNumber,
-    Date = tags.Date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local).ToUniversalTime().AddMinutes(tags.TrackNumber),
+    Date = tags.Date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local).ToUniversalTime().AddTrack(tags.TrackNumber),
     Cover = await SaveCover(tags.Cover).ConfigureAwait(false) ?? (tags.CoverId is { } id ? coverRepository.Get([id]).FirstOrDefault()?.FileName : null),
   };
 

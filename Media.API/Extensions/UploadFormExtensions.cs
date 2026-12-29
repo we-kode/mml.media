@@ -21,6 +21,7 @@ public static class UploadFormExtensions
   private const string DateField = "LastModifiedDate";
   private const string TagsField = "Tags";
   private const string CoverField = "Cover";
+  private const string BackupField = "Backup";
 
   /// <summary>
   /// Returns the ids of the groups the record is assigned to.
@@ -35,7 +36,17 @@ public static class UploadFormExtensions
   public static UploadFile UploadFile(this IFormCollection form)
   {
     var file = form.Files.GetFile(FileField) ?? form.Files[0];
-    return new UploadFile(file.FileName, file.OpenReadStream(), DateTime.Parse(form[DateField]!));
+    return new UploadFile(file.FileName, file.OpenReadStream(), DateTime.Parse(form[DateField]!), form.UploadBackup().Backup);
+  }
+
+  /// <summary>
+  /// Returns the request for the backup, null if none is sent, and whether it is valid.
+  /// </summary>
+  /// <param name="form">The form.</param>
+  public static (UploadBackup? Backup, bool IsValid) UploadBackup(this IFormCollection form)
+  {
+    var backup = form.TryGetValue(BackupField, out var json) ? Application.Models.UploadBackup.Parse(json.ToString()) : null;
+    return (backup, backup != null || !form.ContainsKey(BackupField));
   }
 
   /// <summary>

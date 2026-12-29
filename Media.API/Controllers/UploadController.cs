@@ -34,7 +34,8 @@ public class UploadController(IUploadService uploadService, IRecordValidator rec
 
   /// <summary>
   /// Uploads one file to the tmp folder. The maximum file size is limited by the reverse proxy. The optional form field `Tags` contains the
-  /// metadata as json, which replace the tags of the file, and the optional form file `Cover` a new cover.
+  /// metadata as json, which replace the tags of the file, and the optional form file `Cover` a new cover. The optional form field `Backup`
+  /// contains json with the session and its name and backs the record up, if a backup folder is connected.
   /// </summary>
   /// <response code="400">If wrong or no file is uploaded or its tags are invalid. The answer contains the error code.</response>
   /// <response code="403">If other groups than the default groups are passed without the permission to assign groups.</response>
@@ -55,6 +56,11 @@ public class UploadController(IUploadService uploadService, IRecordValidator rec
       }
 
       var (tags, error) = await Request.Form.UploadTags(configuration.MaxCoverSize(), HttpContext.RequestAborted).ConfigureAwait(false);
+      if (!Request.Form.UploadBackup().IsValid)
+      {
+        error = RecordErrors.InvalidTags;
+      }
+
       if (error == null)
       {
         var file = Request.Form.UploadFile();

@@ -17,7 +17,8 @@ public interface IIndexService
   /// <param name="modifiedAt">Last modification date of file.</param>
   /// <param name="groups">Group ids to which the file will be assigned to.</param>
   /// <param name="tags">Metadata, which replace the tags of the file, or null.</param>
-  Task IndexFile(string fileName, DateTime modifiedAt, List<Guid> groups, UploadTags? tags);
+  /// <param name="backup">Requests the backup of the record or null.</param>
+  Task IndexFile(string fileName, DateTime modifiedAt, List<Guid> groups, UploadTags? tags, UploadBackup? backup = null);
 
   /// <summary>
   /// Returns whether the file is already part of the library.

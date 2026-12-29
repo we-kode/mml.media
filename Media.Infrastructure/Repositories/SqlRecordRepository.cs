@@ -17,7 +17,6 @@ namespace Media.Infrastructure.Repositories;
 
 public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGroupRepository groupRepository) : IRecordRepository
 {
-  private const int MinutesPerDay = 1440;
 
   public bool IsIndexed(string checksum)
   {
@@ -43,7 +42,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
         .ThenByDescending(rec => rec.Date.Date).ThenBy(rec => rec.Date),
       _ => query.OrderByDescending(rec => rec.Date.Date).ThenBy(rec => rec.Date),
     };
-    query = ordered.ThenBy(rec => rec.RecordId);
+    query = ordered.ThenBy(rec => rec.TrackNumber).ThenBy(rec => rec.RecordId);
 
     var count = query.Count();
     var records = query
@@ -162,6 +161,13 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     if (tagFilter.Instances.Count > 0)
     {
       query = query.Where(tagFilter.IsInverted(FilterNames.Instances), rec => tagFilter.Instances.Contains(rec.OwnerInstance));
+    }
+
+    if (tagFilter.BackupStates.Count > 0)
+    {
+      var includesNone = tagFilter.BackupStates.Contains(RecordBackupState.None);
+      var linked = SqlBackupRepository.InState(context, tagFilter.BackupStates);
+      query = query.Where(tagFilter.IsInverted(FilterNames.BackupStates), rec => (includesNone && rec.Backup == null) || linked.Contains(rec.RecordId));
     }
 
     if (tagFilter.SyncStates.Count > 0)
@@ -368,7 +374,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
   private static IQueryable<DBContext.Models.SeedRecord> Filter(ApplicationDBContext context, string? filter, TagFilter tagFilter, bool filterByGroups, IList<Guid> groups)
   {
     // Same order as List, so next and previous follow the shown list.
-    var byDate = "Cast(rec.date as Date) DESC, rec.date, rec.record_id";
+    var byDate = "Cast(rec.date as Date) DESC, rec.date, rec.track_number, rec.record_id";
     var order = tagFilter.Sort switch
     {
       RecordSort.Album => $"(al.album_name IS NULL), al.album_name, rec.album_id, {byDate}",
@@ -506,6 +512,17 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     record.GenreId = metaData.GenreId;
     record.AlbumId = metaData.AlbumId;
     record.LanguageId = metaData.LanguageId;
+
+    if (metaData.Backup != null)
+    {
+      record.Backup = new DBContext.Models.RecordBackup
+      {
+        Session = metaData.Backup.Session,
+        SessionName = metaData.Backup.SessionName,
+        FileName = metaData.OriginalFileName,
+        CreatedAt = DateTime.UtcNow,
+      };
+    }
 
     context.Records.Add(record);
     context.SaveChanges();
@@ -656,7 +673,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     {
       recordToUpdated.TitleFromFileName &= recordToUpdated.Title == record.Title;
       recordToUpdated.Title = record.Title;
-      recordToUpdated.Date = fromOwner ? record.Date : MoveTrack(recordToUpdated.Date, recordToUpdated.TrackNumber, record.TrackNumber);
+      recordToUpdated.Date = fromOwner ? record.Date : recordToUpdated.Date.MoveTrack(recordToUpdated.TrackNumber, record.TrackNumber);
       recordToUpdated.TrackNumber = record.TrackNumber;
       recordToUpdated.ArtistId = references.artistId;
       recordToUpdated.AlbumId = references.albumId;
@@ -695,10 +712,6 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
 
     await context.SaveChangesAsync().ConfigureAwait(false);
   }
-
-  // records with a date in their file name are ordered within a day by the track number, which is stored as minutes of the date
-  private static DateTime MoveTrack(DateTime date, int track, int newTrack) =>
-    newTrack < MinutesPerDay && date.AddMinutes(-track).ToLocalTime().TimeOfDay == TimeSpan.Zero ? date.AddMinutes(newTrack - track) : date;
 
   public byte[]? Peaks(Guid id)
   {
