@@ -161,20 +161,37 @@ public sealed class SqlLibraryTests : LibraryDatabase
   }
 
   [Fact]
+  public async Task AiSetting_WithoutTranscriptionAndPromptIsNoUsageAndIsReplacedByMerge()
+  {
+    RequireDatabase();
+    var source = await Add(new Genre { Name = "A" });
+    var target = await Add(new Genre { Name = "B" });
+    await Add(new AiGenreSetting { GenreId = source.GenreId, Transcribe = true, TitleMode = (int)AiTitleMode.Beginning });
+    await Add(new AiGenreSetting { GenreId = target.GenreId, TitleMode = (int)AiTitleMode.Content });
+    Assert.True(Entry(LibraryType.Genres, source.GenreId).Ai);
+    Assert.False(Entry(LibraryType.Genres, target.GenreId).Ai);
+
+    await Service.Merge(LibraryType.Genres, source.GenreId, target.GenreId);
+
+    using var context = Context();
+    Assert.True(Assert.Single(context.AiGenreSettings.ToList()).Transcribe);
+  }
+
+  [Fact]
   public async Task Merge_KeepsSettingsOfTheTarget()
   {
     RequireDatabase();
     var source = await Add(new Genre { Name = "A", Bitrate = 64 });
     var target = await Add(new Genre { Name = "B", Bitrate = 128 });
     await Add(new AiGenreSetting { GenreId = source.GenreId, Transcribe = true });
-    await Add(new AiGenreSetting { GenreId = target.GenreId, TitleMode = 1 });
+    await Add(new AiGenreSetting { GenreId = target.GenreId, CustomPrompt = "Verses" });
 
     await Service.Merge(LibraryType.Genres, source.GenreId, target.GenreId);
 
     using var context = Context();
     Assert.Equal(128, context.Genres.Single().Bitrate);
     var setting = Assert.Single(context.AiGenreSettings.ToList());
-    Assert.Equal((false, 1), (setting.Transcribe, setting.TitleMode));
+    Assert.Equal((false, "Verses"), (setting.Transcribe, setting.CustomPrompt));
   }
 
   [Fact]

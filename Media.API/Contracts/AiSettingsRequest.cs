@@ -28,6 +28,15 @@ public class AiSettingsRequest
   /// </summary>
   public bool StagedProcessing { get; set; }
 
+  /// <summary>
+  /// Base URL of the OpenAI compatible API, which is used with its key for all models without an own base URL. Null, as sent by older
+  /// admin apps, keeps the stored one.
+  /// </summary>
+  public string? SharedEndpoint { get; set; }
+
+  /// <summary>The API key of the shared API.</summary>
+  public string? SharedKey { get; set; }
+
   /// <summary>Base URL of the OpenAI compatible transcription API.</summary>
   public string? TranscriptionEndpoint { get; set; }
 
@@ -90,7 +99,7 @@ public class AiSettingsRequest
   /// is supported.
   /// </summary>
   public bool IsValid() =>
-    AiSettings.IsValidEndpoint(TranscriptionEndpoint) && AiSettings.IsValidEndpoint(ChatEndpoint)
+    AiSettings.IsValidEndpoint(SharedEndpoint) && AiSettings.IsValidEndpoint(TranscriptionEndpoint) && AiSettings.IsValidEndpoint(ChatEndpoint)
     && AiSettings.IsValidEndpoint(EmbeddingEndpoint) && AiSettings.IsValidEndpoint(ImageEndpoint) && AiSettings.IsValidLanguage(TranscriptionLanguage)
     && (ReasoningEffort == null || AiSettings.ReasoningEfforts.Contains(ReasoningEffort));
 }

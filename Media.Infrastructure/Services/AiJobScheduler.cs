@@ -27,7 +27,11 @@ public class AiJobScheduler(
 
   public async Task<int> ScheduleMissingEmbeddings()
   {
-    var embedding = new AiEndpoint(settingRepository.Get(AiSettings.EmbeddingEndpointKey, string.Empty), settingRepository.Get(AiSettings.EmbeddingModelKey, string.Empty), null);
+    var embedding = new AiConfiguration
+    {
+      Shared = new AiEndpoint(settingRepository.Get(AiSettings.SharedEndpointKey, string.Empty), string.Empty, null),
+      Embedding = new AiEndpoint(settingRepository.Get(AiSettings.EmbeddingEndpointKey, string.Empty), settingRepository.Get(AiSettings.EmbeddingModelKey, string.Empty), null),
+    }.ApplySharedApi().Embedding;
     if (!vectorStore.IsAvailable || !embedding.IsConfigured)
     {
       return 0;
