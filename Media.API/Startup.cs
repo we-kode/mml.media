@@ -6,7 +6,9 @@ using Media.API.Extensions;
 using Media.API.Filters;
 using Media.API.HostedServices;
 using Media.API.Middleware;
+using Media.API.Services;
 using Media.API.Services.Ai;
+using Media.API.Services.Backup;
 using Media.API.Services.ClientAccess;
 using Media.API.Services.Evaluation;
 using Media.API.Services.Federation;
@@ -396,9 +398,12 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<SqlStatisticsEvaluationRepository>().AsImplementedInterfaces();
     cBuilder.RegisterInstance((Configuration.GetSection(ShareOptions.Section).Get<ShareOptions>() ?? new ShareOptions()).LoadShareStyling());
     cBuilder.RegisterType<SharePages>().SingleInstance();
+    cBuilder.RegisterType<ShareService>();
+    cBuilder.RegisterType<ShareListening>();
     cBuilder.RegisterType<ShareLinkRevoker>().AsImplementedInterfaces();
     cBuilder.RegisterType<ShareArchiveService>().AsImplementedInterfaces();
     cBuilder.RegisterType<RecordService>().AsImplementedInterfaces();
+    cBuilder.RegisterType<RecordQueryService>().AsImplementedInterfaces();
     cBuilder.RegisterType<LibraryService>().AsImplementedInterfaces();
     cBuilder.RegisterType<CoverService>().AsImplementedInterfaces();
     cBuilder.RegisterType<RecordValidator>().AsImplementedInterfaces();
@@ -413,11 +418,14 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<SqlTranscriptRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<PgVectorStore>().AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<AiSettingsService>().AsSelf().AsImplementedInterfaces();
+    cBuilder.RegisterType<AiSuggestionService>();
+    cBuilder.RegisterType<AiJobService>();
     cBuilder.RegisterType<AiJobScheduler>().AsImplementedInterfaces();
     cBuilder.RegisterType<AiProcessor>().AsImplementedInterfaces();
     cBuilder.RegisterType<AiPriority>().AsSelf().SingleInstance();
     cBuilder.RegisterType<AiSuggester>().AsImplementedInterfaces();
     cBuilder.RegisterType<SemanticSearch>().AsImplementedInterfaces();
+    cBuilder.RegisterType<TranscriptService>().AsImplementedInterfaces();
     cBuilder.RegisterType<AudioSegmenter>().AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<AudioPeaks>().AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<AudioConverter>().AsImplementedInterfaces().SingleInstance();
@@ -428,6 +436,8 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<BackupFolder>().AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<SqlBackupRepository>().AsImplementedInterfaces();
     cBuilder.RegisterType<BackupService>().AsImplementedInterfaces();
+    cBuilder.RegisterType<BackupStatusService>();
+    cBuilder.RegisterType<StorageService>();
     cBuilder.RegisterType<BackupProcessor>().AsImplementedInterfaces();
     cBuilder.RegisterType<RecordBackupService>().AsImplementedInterfaces();
 
@@ -446,6 +456,7 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<FederationAuditLogger>().AsImplementedInterfaces();
     cBuilder.RegisterType<FederationService>().AsImplementedInterfaces();
     cBuilder.RegisterType<FederationSyncService>().AsImplementedInterfaces();
+    cBuilder.RegisterType<RecordSyncService>().AsImplementedInterfaces();
     cBuilder.RegisterType<FederationJobProcessor>().AsImplementedInterfaces();
   }
 

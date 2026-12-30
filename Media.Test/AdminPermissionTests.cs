@@ -26,6 +26,10 @@ using Messages.Events;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
@@ -73,17 +77,13 @@ public class AdminPermissionTests
 
   private RecordController RecordController(bool admin = true) => new(
     records.Object,
-    Mock.Of<IArtistRepository>(),
-    Mock.Of<IGenreRepository>(),
-    Mock.Of<IAlbumRepository>(),
+    new RecordQueryService(records.Object, Mock.Of<ISemanticSearch>()),
     recordService.Object,
-    Mock.Of<ILanguageRepository>(),
     Mock.Of<ICoverLoader>(),
     authClient.Object,
     new ConfigurationBuilder().Build(),
-    Mock.Of<ISemanticSearch>(),
     Mock.Of<ITranscriptRepository>(),
-    Mock.Of<Application.Contracts.Repositories.Ai.IAiRepository>(),
+    Mock.Of<ITranscriptService>(),
     new RecordChangeService(Mock.Of<ICoverRepository>(), Mock.Of<IRecordValidator>(v => v.Validate(It.IsAny<RecordTags>()) == new Dictionary<string, string>()), recordService.Object))
   {
     ControllerContext = new ControllerContext { HttpContext = Context(admin) },
@@ -95,10 +95,10 @@ public class AdminPermissionTests
   public async Task SharedEndpoint_AdminWithoutPermission_IsForbidden()
   {
     Grant(Permissions.Livestreams.View);
-    Assert.IsType<ForbidResult>((await RecordController().List(new API.Contracts.Recordings.TagFilter(), null)).Result);
+    Assert.IsType<ForbidResult>(await Refusal(admin: true));
 
     Grant(Permissions.Records.View);
-    Assert.NotNull((await RecordController().List(new API.Contracts.Recordings.TagFilter(), null)).Value);
+    Assert.Null(await Refusal(admin: true));
   }
 
   [Fact]
@@ -106,6 +106,7 @@ public class AdminPermissionTests
   {
     authClient.Setup(a => a.GetGroups("client", It.IsAny<bool>())).ReturnsAsync([group]);
 
+    Assert.Null(await Refusal(admin: false));
     Assert.NotNull((await RecordController(admin: false).List(new API.Contracts.Recordings.TagFilter(), null)).Value);
     authClient.Verify(a => a.GetAdminPermissions(It.IsAny<long>()), Times.Never);
   }
@@ -115,7 +116,58 @@ public class AdminPermissionTests
   {
     authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync((AdminPermissions?)null);
 
-    Assert.IsType<ForbidResult>((await RecordController().List(new API.Contracts.Recordings.TagFilter(), null)).Result);
+    Assert.IsType<ForbidResult>(await Refusal(admin: true));
+  }
+
+  [Fact]
+  public void SharedEndpoints_RequireThePermissionsOfAdmins()
+  {
+    var expected = new Dictionary<string, string>
+    {
+      ["LivestreamController.Get"] = Permissions.Livestreams.View,
+      ["LivestreamController.List"] = Permissions.Livestreams.View,
+      ["RecordController.Check"] = Permissions.Records.Upload,
+      ["RecordController.Get"] = Permissions.Records.View,
+      ["RecordController.GetTranscript"] = Permissions.Transcripts.View,
+      ["RecordController.List"] = Permissions.Records.View,
+      ["RecordController.ListFolder"] = Permissions.Records.View,
+      ["RecordController.Similar"] = Permissions.Records.View,
+      ["ShareController.Check"] = Permissions.Share.Create,
+      ["ShareController.Create"] = Permissions.Share.Create,
+      ["ShareController.DeleteLink"] = Permissions.Share.Create,
+      ["ShareController.GetLinks"] = Permissions.Share.Create,
+      ["StreamController.Get"] = Permissions.Records.View,
+      ["StreamController.Next"] = Permissions.Records.View,
+      ["StreamController.Peaks"] = Permissions.Records.View,
+      ["StreamController.Play"] = Permissions.Records.View,
+      ["StreamController.Previous"] = Permissions.Records.View,
+      ["StreamController.Upcoming"] = Permissions.Records.View,
+    };
+
+    var actual = typeof(RecordController).Assembly.GetTypes()
+      .Where(t => typeof(ControllerBase).IsAssignableFrom(t))
+      .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+      .Where(m => m.GetCustomAttribute<RequireAdminPermissionAttribute>() != null)
+      .ToDictionary(m => $"{m.DeclaringType!.Name}.{m.Name}", m => m.GetCustomAttribute<RequireAdminPermissionAttribute>()!.AnyOf.Single());
+
+    Assert.Equal(expected.OrderBy(e => e.Key), actual.OrderBy(e => e.Key));
+  }
+
+  // the answer of the filter of an endpoint, which clients and admins share, or null if the endpoint is executed
+  private async Task<IActionResult?> Refusal(bool admin)
+  {
+    var context = Context(admin);
+    context.RequestServices = new ServiceCollection().AddSingleton(authClient.Object).BuildServiceProvider();
+    var filter = typeof(RecordController).GetMethod(nameof(API.Controllers.Recordings.RecordController.List))!.GetCustomAttribute<RequireAdminPermissionAttribute>()!;
+    var executing = new ActionExecutingContext(new ActionContext(context, new RouteData(), new ActionDescriptor()), [], new Dictionary<string, object?>(), new object());
+    var executed = false;
+    await filter.OnActionExecutionAsync(executing, () =>
+    {
+      executed = true;
+      return Task.FromResult(new ActionExecutedContext(executing, [], new object()));
+    });
+    Assert.Equal(executed, executing.Result == null);
+    return executing.Result;
   }
 
   [Fact]
@@ -188,7 +240,7 @@ public class AdminPermissionTests
   public async Task Setting_RequiresPermissionOfItsKey(string key, string permission, bool allowed)
   {
     Grant(permission);
-    var controller = new SettingsController(Mock.Of<ISettingRepository>(), new ConfigurationBuilder().Build(), authClient.Object)
+    var controller = new SettingsController(Mock.Of<ISettingRepository>(), authClient.Object)
     {
       ControllerContext = new ControllerContext { HttpContext = Context(true) },
     };
@@ -293,7 +345,7 @@ public class AdminPermissionTests
     // Endpoints every admin may use, because they only read lookup data, global settings or the instance name.
     var anyAdmin = new HashSet<string>
     {
-      "AiController.GetSettings", "FederationController.ListInstances", "GenreController.Bitrates", "GroupController.List", "RecordController.Bitrates",
+      "AiController.GetSettings", "FederationController.ListInstances", "GenreController.Bitrates", "GroupController.List", "LegacyRecordController.Bitrates",
       "SettingsController.Get", "SettingsController.Post", "StatisticsController.Status", "SyncController.GetInstance",
     };
 

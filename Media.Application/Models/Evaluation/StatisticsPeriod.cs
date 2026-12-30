@@ -1,3 +1,4 @@
+using Media.Application.Constants;
 using System;
 
 namespace Media.Application.Models.Evaluation;
@@ -21,4 +22,9 @@ public class StatisticsPeriod
   /// Whether whole years are evaluated, which includes the summed counters of past years.
   /// </summary>
   public bool Yearly { get; set; }
+
+  /// <summary>
+  /// Whether the period does not end before its start and is not longer than the limits.
+  /// </summary>
+  public bool IsValid() => From <= To && (Yearly ? To.Year - From.Year < StatisticsLimits.MaxYears : To.DayNumber - From.DayNumber < StatisticsLimits.MaxDays);
 }

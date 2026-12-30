@@ -27,6 +27,8 @@ Controllers, contracts, models, types, repositories, services, and tests are gro
 | `Recordings` | Records, streaming, peaks, upload, index |
 | `Sharing` | Share links, rules, queries, download pages |
 
+Controllers only contain routing, permissions, the validation of the request, and the status codes. Everything else belongs to a service. Validate requests with an `IsValid()` method on the contract, if the client must receive a plain 400 as before. Admin endpoints need `[RequirePermission]`; endpoints shared by clients and admins need `[RequireAdminPermission]`, which does not affect clients.
+
 Code used by several modules, e.g. settings, stays directly in the folder of its layer. `Media.DBContext/Models` stays flat, because the EF snapshot contains the full class names. Do not name a module like a class, e.g. `Records`, since the namespace would hide it.
 
 Keep API contracts separate from infrastructure details. Media files are external state and must be handled with validation, bounded paths, authorization, and correct cleanup. Do not modify deployed migrations in place.

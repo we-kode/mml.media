@@ -1,5 +1,7 @@
+using Media.Application.Constants;
 using Media.Application.Models.ClientAccess;
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 
 namespace Media.API.Contracts.ClientAccess;
 
@@ -18,4 +20,11 @@ public class ClientSettingsRequest
   /// Transfer revision known by the client.
   /// </summary>
   public long TransferRevision { get; set; }
+
+  /// <summary>
+  /// Whether the names of the categories and the size of the settings are within the limits.
+  /// </summary>
+  public bool IsValid() =>
+    Payload.Categories.TrueForAll(c => !string.IsNullOrWhiteSpace(c) && c.Length <= ClientSettingsLimits.CategoryLength)
+    && JsonSerializer.SerializeToUtf8Bytes(Payload, JsonSerializerOptions.Web).Length <= ClientSettingsLimits.Size;
 }

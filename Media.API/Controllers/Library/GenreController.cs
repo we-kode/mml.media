@@ -32,9 +32,8 @@ public class GenreController(IGenreRepository genresRepository, IAuthorizationCl
   [HttpGet("genres")]
   public async Task<Genres> GetGenres([FromQuery] string? filter, [FromQuery] int skip = List.Skip, [FromQuery] int take = List.Take)
   {
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    return genresRepository.List(filter, !isAdmin, clientGroups, skip, take);
+    var scope = await HttpContext.ClientScope(authClient);
+    return genresRepository.List(filter, scope.FilterByGroups, scope.Groups, skip, take);
   }
 
   /// <summary>

@@ -4,8 +4,6 @@ using Media.API.Contracts.Federation;
 using Media.API.Extensions;
 using Media.API.Filters;
 using Media.Application.Constants;
-using Media.Application.Contracts.Repositories.Federation;
-using Media.Application.Contracts.Repositories.Recordings;
 using Media.Application.Contracts.Services.Federation;
 using Media.Application.Models.Federation;
 using Microsoft.AspNetCore.Authorization;
@@ -26,11 +24,7 @@ namespace Media.API.Controllers.Federation;
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
 [TypeFilter(typeof(FederationExceptionFilter))]
-public class SyncController(
-  IFederationSyncService syncService,
-  IFederationLinkRepository linkRepository,
-  IFederationJobRepository jobRepository,
-  IRecordRepository recordRepository) : ControllerBase
+public class SyncController(IRecordSyncService syncService) : ControllerBase
 {
   /// <summary>
   /// The instance name of the running service.
@@ -53,11 +47,7 @@ public class SyncController(
   [RequirePermission(Permissions.Records.Sync)]
   public async Task<ActionResult<SyncResult>> Synchronize([FromBody] SyncRequest request)
   {
-    var peerIds = request.PeerIds?.ToList();
-    var folderRecordIds = request.Folders.SelectMany(folder => recordRepository.GetRecords(folder.Map())).Except(request.RecordIds).ToList();
-    var selected = await syncService.Synchronize(request.RecordIds, peerIds, includeExcluded: true).ConfigureAwait(false);
-    var folders = folderRecordIds.Count == 0 ? new SyncResult(0, 0) : await syncService.Synchronize(folderRecordIds, peerIds).ConfigureAwait(false);
-    return new SyncResult(selected.Queued + folders.Queued, selected.Skipped + folders.Skipped);
+    return await syncService.Synchronize(request.RecordIds, request.Folders.Select(folder => folder.Map()), request.PeerIds?.ToList()).ConfigureAwait(false);
   }
 
   /// <summary>
@@ -70,8 +60,7 @@ public class SyncController(
   [RequirePermission(Permissions.Records.Sync)]
   public async Task<ActionResult<SyncResult>> Revoke([FromBody] SyncRequest request)
   {
-    var recordIds = request.RecordIds.Concat(request.Folders.SelectMany(folder => recordRepository.GetRecords(folder.Map())));
-    return await syncService.Revoke(recordIds, request.PeerIds?.ToList()).ConfigureAwait(false);
+    return await syncService.Revoke(request.RecordIds, request.Folders.Select(folder => folder.Map()), request.PeerIds?.ToList()).ConfigureAwait(false);
   }
 
   /// <summary>
@@ -83,12 +72,6 @@ public class SyncController(
   [RequirePermission(Permissions.Records.Sync, Permissions.Records.View)]
   public ActionResult<RecordSyncInfo> GetRecordSync(Guid recordId)
   {
-    return new RecordSyncInfo
-    {
-      Links = linkRepository.ListByRecord(recordId),
-      Problems = jobRepository.ListProblems(recordId),
-      Transfers = jobRepository.ListTransfers(recordId),
-      Exclusions = linkRepository.ListExclusions(recordId),
-    };
+    return syncService.Info(recordId);
   }
 }

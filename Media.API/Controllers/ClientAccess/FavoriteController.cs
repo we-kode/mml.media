@@ -1,17 +1,15 @@
 using Asp.Versioning;
 using Media.API.Authorization;
 using Media.API.Contracts.ClientAccess;
+using Media.API.Extensions;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories.ClientAccess;
 using Media.Application.Models.ClientAccess;
-using Media.Application.Types.ClientAccess;
-using Media.DBContext.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using OpenIddict.Validation.AspNetCore;
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using FavoriteEntries = Media.Application.Models.ClientAccess.FavoriteEntries;
 using FavoriteLists = Media.Application.Models.ClientAccess.FavoriteLists;
@@ -26,11 +24,6 @@ namespace Media.API.Controllers.ClientAccess;
 [EnableRateLimiting(RateLimits.Favorites)]
 public class FavoriteController(IFavoriteRepository repository) : ControllerBase
 {
-  /// <summary>
-  /// Largest number of changes in one request.
-  /// </summary>
-  public const int MaxChanges = 500;
-
   /// <summary>
   /// Largest number of lists or entries loaded at once.
   /// </summary>
@@ -59,7 +52,7 @@ public class FavoriteController(IFavoriteRepository repository) : ControllerBase
   [Authorize(Policy = Roles.Client)]
   public async Task<ActionResult<FavoriteStateResponse>> Changes([FromBody] FavoriteChangesRequest request)
   {
-    var changes = Normalize(request.Changes);
+    var changes = request.Changes.Normalize();
     if (changes == null)
     {
       return BadRequest();
@@ -119,7 +112,7 @@ public class FavoriteController(IFavoriteRepository repository) : ControllerBase
   [DisableRateLimiting]
   public async Task<IActionResult> Transfer([FromBody] ClientTransferRequest request)
   {
-    if (string.IsNullOrWhiteSpace(request.SourceClientId) || string.IsNullOrWhiteSpace(request.TargetClientId) || request.SourceClientId == request.TargetClientId)
+    if (!request.IsValid())
     {
       return BadRequest();
     }
@@ -127,40 +120,4 @@ public class FavoriteController(IFavoriteRepository repository) : ControllerBase
     await repository.Transfer(request.SourceClientId, request.TargetClientId).ConfigureAwait(false);
     return Ok();
   }
-
-  /// <summary>
-  /// Returns the changes with shortened names and titles, or null if the changes are invalid.
-  /// </summary>
-  /// <param name="changes">The changes to be checked.</param>
-  public static IList<FavoriteChange>? Normalize(IList<FavoriteChange>? changes)
-  {
-    if (changes == null || changes.Count == 0 || changes.Count > MaxChanges)
-    {
-      return null;
-    }
-
-    foreach (var change in changes)
-    {
-      var valid = change.ListId != Guid.Empty && change.Type switch
-      {
-        FavoriteChangeType.UpsertList => !string.IsNullOrWhiteSpace(change.Name),
-        FavoriteChangeType.DeleteList => true,
-        FavoriteChangeType.AddEntry => change.RecordId is Guid id && id != Guid.Empty
-          && !string.IsNullOrWhiteSpace(change.Checksum) && change.Checksum.Length <= FavoriteLimits.Checksum,
-        FavoriteChangeType.RemoveEntry => change.RecordId is Guid id && id != Guid.Empty,
-        _ => false,
-      };
-      if (!valid)
-      {
-        return null;
-      }
-
-      change.Name = Shorten(change.Name?.Trim(), FavoriteLimits.Name);
-      change.Title = Shorten(change.Title, FavoriteLimits.Title);
-    }
-
-    return [.. changes];
-  }
-
-  private static string? Shorten(string? value, int length) => value == null || value.Length <= length ? value : value[..length];
 }

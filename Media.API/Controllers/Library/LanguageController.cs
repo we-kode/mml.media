@@ -26,8 +26,7 @@ public class LanguageController(ILanguageRepository languageRepository, IAuthori
   [HttpGet("languages")]
   public async Task<Languages> GetLanguages([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
   {
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    return languageRepository.ListLanguages(filter, !isAdmin, clientGroups, skip, take);
+    var scope = await HttpContext.ClientScope(authClient);
+    return languageRepository.ListLanguages(filter, scope.FilterByGroups, scope.Groups, skip, take);
   }
 }

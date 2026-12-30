@@ -9,7 +9,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using OpenIddict.Validation.AspNetCore;
 using System;
-using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace Media.API.Controllers.ClientAccess;
@@ -47,7 +46,7 @@ public class ClientSettingsController(IClientSettingsRepository repository) : Co
   [RequestSizeLimit(ClientSettingsLimits.RequestSize)]
   public async Task<IActionResult> Save([FromBody] ClientSettingsRequest request)
   {
-    if (!IsValid(request.Payload))
+    if (!request.IsValid())
     {
       return BadRequest();
     }
@@ -77,23 +76,12 @@ public class ClientSettingsController(IClientSettingsRepository repository) : Co
   [DisableRateLimiting]
   public async Task<IActionResult> Transfer([FromBody] ClientTransferRequest request)
   {
-    if (string.IsNullOrWhiteSpace(request.SourceClientId) || string.IsNullOrWhiteSpace(request.TargetClientId) || request.SourceClientId == request.TargetClientId)
+    if (!request.IsValid())
     {
       return BadRequest();
     }
 
     await repository.Transfer(request.SourceClientId, request.TargetClientId).ConfigureAwait(false);
     return NoContent();
-  }
-
-  /// <summary>
-  /// Returns true, if all category names are filled and not too long and the settings do not exceed the size limit. Required values and
-  /// the number of categories are checked with the annotations of <see cref="ClientSettingsPayload"/>.
-  /// </summary>
-  /// <param name="payload">The settings to be checked.</param>
-  public static bool IsValid(ClientSettingsPayload payload)
-  {
-    return payload.Categories.TrueForAll(c => !string.IsNullOrWhiteSpace(c) && c.Length <= ClientSettingsLimits.CategoryLength)
-      && JsonSerializer.SerializeToUtf8Bytes(payload, JsonSerializerOptions.Web).Length <= ClientSettingsLimits.Size;
   }
 }

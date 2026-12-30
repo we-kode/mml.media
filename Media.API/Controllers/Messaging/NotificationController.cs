@@ -83,7 +83,7 @@ public class NotificationController(INotificationRepository repository, IAuthori
   [RequirePermission(Permissions.Announcements.Create, Permissions.Announcements.Edit, Permissions.Announcements.AssignGroups)]
   public async Task<IActionResult> Post([FromBody] NotificationChangeRequest request)
   {
-    if (request.ValidFrom.HasValue && request.ValidTo.HasValue && request.ValidFrom >= request.ValidTo)
+    if (!request.IsValid())
     {
       return BadRequest();
     }
@@ -94,27 +94,13 @@ public class NotificationController(INotificationRepository repository, IAuthori
     }
 
     var existing = request.NotificationId.HasValue ? repository.Load(request.NotificationId.Value) : null;
-    var changesTargets = !(existing?.Groups.Select(g => g.Id) ?? []).ToHashSet().SetEquals(request.Groups.Select(g => g.Id))
-      || !(existing?.ClientIds ?? []).ToHashSet().SetEquals(request.ClientIds);
-    var changesContent = existing == null || existing.Title != request.Title || existing.Message != request.Message || existing.Severity != request.Severity
-      || existing.ValidFrom != request.ValidFrom || existing.ValidTo != request.ValidTo;
-    if ((changesContent && !await HttpContext.HasPermission(authClient, existing == null ? Permissions.Announcements.Create : Permissions.Announcements.Edit))
-      || (changesTargets && !await HttpContext.HasPermission(authClient, Permissions.Announcements.AssignGroups)))
+    if ((request.ChangesContent(existing) && !await HttpContext.HasPermission(authClient, existing == null ? Permissions.Announcements.Create : Permissions.Announcements.Edit))
+      || (request.ChangesTargets(existing) && !await HttpContext.HasPermission(authClient, Permissions.Announcements.AssignGroups)))
     {
       return Forbid();
     }
 
-    await repository.Save(new Notification
-    {
-      NotificationId = request.NotificationId ?? Guid.NewGuid(),
-      Title = request.Title,
-      Message = request.Message,
-      Severity = request.Severity,
-      ValidFrom = request.ValidFrom,
-      ValidTo = request.ValidTo,
-      ClientIds = request.ClientIds,
-      Groups = request.Groups,
-    }).ConfigureAwait(false);
+    await repository.Save(request.Map()).ConfigureAwait(false);
     return Ok();
   }
 

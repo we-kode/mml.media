@@ -8,17 +8,14 @@ using Media.API.Services.ClientAccess;
 using Media.Application.Constants;
 using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories.Ai;
-using Media.Application.Contracts.Repositories.Library;
 using Media.Application.Contracts.Repositories.Recordings;
 using Media.Application.Contracts.Services.Ai;
 using Media.Application.Contracts.Services.Recordings;
 using Media.Application.Extensions;
-using Media.Application.Models;
 using Media.Application.Models.Ai;
 using Media.Application.Models.ClientAccess;
 using Media.Application.Models.Library;
 using Media.Application.Models.Recordings;
-using Media.Application.Types.Ai;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -38,17 +35,13 @@ namespace Media.API.Controllers.Recordings;
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
 public class RecordController(
   IRecordRepository recordRepository,
-  IArtistRepository artistsRepository,
-  IGenreRepository genresRepository,
-  IAlbumRepository albumsRepository,
+  IRecordQueryService records,
   IRecordService recordsService,
-  ILanguageRepository languageRepository,
   ICoverLoader coverLoader,
   IAuthorizationClient authClient,
   IConfiguration configuration,
-  ISemanticSearch semanticSearch,
   ITranscriptRepository transcriptRepository,
-  IAiRepository aiRepository,
+  ITranscriptService transcripts,
   IRecordChangeService recordChanges) : ControllerBase
 {
   /// <summary>
@@ -59,18 +52,10 @@ public class RecordController(
   /// <param name="take">Size of chunk to be loaded</param>
   /// <returns><see cref="Records"/></returns>
   [HttpPost("list")]
+  [RequireAdminPermission(Permissions.Records.View)]
   public async Task<ActionResult<Records>> List([FromBody] Contracts.Recordings.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
-    {
-      return Forbid();
-    }
-
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    var records = recordRepository.List(filter, await WithSemanticMatches(tagFilter.Map(), filter), !isAdmin, clientGroups, skip, take);
-    HideGroups(records.Items);
-    return records;
+    return await records.List(filter, tagFilter.Map(), await HttpContext.ClientScope(authClient), skip, take);
   }
 
   /// <summary>
@@ -81,22 +66,10 @@ public class RecordController(
   /// <param name="take">Size of chunk to be loaded</param>
   /// <returns><see cref="RecordFolders"/></returns>
   [HttpPost("listFolder")]
+  [RequireAdminPermission(Permissions.Records.View)]
   public async Task<ActionResult<RecordFolders>> ListFolder([FromBody] Contracts.Recordings.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
-    {
-      return Forbid();
-    }
-
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    return recordRepository.ListFolder(filter, await WithSemanticMatches(tagFilter.Map(), filter), !isAdmin, clientGroups, skip, take);
-  }
-
-  private async Task<Application.Contracts.Repositories.Recordings.TagFilter> WithSemanticMatches(Application.Contracts.Repositories.Recordings.TagFilter tagFilter, string? filter)
-  {
-    tagFilter.SemanticMatches = await semanticSearch.Matches(filter).ConfigureAwait(false);
-    return tagFilter;
+    return await records.ListFolder(filter, tagFilter.Map(), await HttpContext.ClientScope(authClient), skip, take);
   }
 
   /// <summary>
@@ -108,21 +81,12 @@ public class RecordController(
   [HttpGet("{id:Guid}/transcript")]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   [ProducesResponseType(StatusCodes.Status403Forbidden)]
+  [RequireAdminPermission(Permissions.Transcripts.View)]
   public async Task<ActionResult<Transcript>> GetTranscript(Guid id)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Transcripts.View))
+    if (records.Check(id, await HttpContext.ClientScope(authClient)).ToRefusal() is { } refusal)
     {
-      return Forbid();
-    }
-
-    if (!recordRepository.Exists(id))
-    {
-      return NotFound();
-    }
-
-    if (!HttpContext.IsAdmin() && !recordRepository.IsInGroup(id, await HttpContext.ClientGroups(authClient)))
-    {
-      return Forbid();
+      return refusal;
     }
 
     var transcript = transcriptRepository.Get(id);
@@ -145,14 +109,7 @@ public class RecordController(
       return NotFound();
     }
 
-    transcriptRepository.Save(new Transcript
-    {
-      RecordId = id,
-      RawText = request.RawText,
-      PreparedText = request.PreparedText,
-      Prompt = transcriptRepository.Get(id)?.Prompt,
-    }, edited: true);
-    aiRepository.Enqueue([id], AiJobStep.Embed, force: false);
+    transcripts.Save(id, request.RawText, request.PreparedText);
     return Ok();
   }
 
@@ -166,29 +123,16 @@ public class RecordController(
   [HttpGet("{id:Guid}/similar")]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   [ProducesResponseType(StatusCodes.Status403Forbidden)]
+  [RequireAdminPermission(Permissions.Records.View)]
   public async Task<ActionResult<Records>> Similar(Guid id, [FromQuery] int take = 20)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
+    var scope = await HttpContext.ClientScope(authClient);
+    if (records.Check(id, scope).ToRefusal() is { } refusal)
     {
-      return Forbid();
+      return refusal;
     }
 
-    if (!recordRepository.Exists(id))
-    {
-      return NotFound();
-    }
-
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    if (!isAdmin && !recordRepository.IsInGroup(id, clientGroups))
-    {
-      return Forbid();
-    }
-
-    var ids = await semanticSearch.Similar(id, !isAdmin, clientGroups, Math.Clamp(take, 1, Application.Constants.List.Take)).ConfigureAwait(false);
-    var records = recordRepository.GetRecordsByIds(ids).OrderBy(r => ids.IndexOf(r.RecordId)).ToList();
-    HideGroups(records);
-    return new Records { TotalCount = records.Count, Items = records };
+    return await records.Similar(id, scope, take);
   }
 
   /// <summary>
@@ -299,26 +243,16 @@ public class RecordController(
   [HttpGet("{id:Guid}")]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   [ProducesResponseType(StatusCodes.Status403Forbidden)]
+  [RequireAdminPermission(Permissions.Records.View)]
   public async Task<ActionResult<Record>> Get(Guid id)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
+    var scope = await HttpContext.ClientScope(authClient);
+    if (records.Check(id, scope).ToRefusal() is { } refusal)
     {
-      return Forbid();
+      return refusal;
     }
 
-    if (!recordRepository.Exists(id))
-    {
-      return NotFound();
-    }
-
-    if (!HttpContext.IsAdmin() && !recordRepository.IsInGroup(id, await HttpContext.ClientGroups(authClient)))
-    {
-      return Forbid();
-    }
-
-    var record = recordRepository.GetRecord(id);
-    HideGroups([record]);
-    return record;
+    return records.Get(id, scope);
   }
 
   /// <summary>
@@ -372,30 +306,10 @@ public class RecordController(
   /// </summary>
   /// <param name="checksums">Checksums of records to be loaded.</param>
   [HttpPost("check")]
+  [RequireAdminPermission(Permissions.Records.Upload)]
   public async Task<ActionResult<List<Record>>> Check([FromBody] List<string> checksums)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.Upload))
-    {
-      return Forbid();
-    }
-
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    var records = recordRepository.GetRecords(checksums, clientGroups);
-    HideGroups(records);
-    return records;
-  }
-
-  private void HideGroups(IEnumerable<Record> records)
-  {
-    if (HttpContext.IsAdmin())
-    {
-      return;
-    }
-
-    foreach (var record in records)
-    {
-      record.Groups = [];
-    }
+    return records.ListByChecksums(checksums, await HttpContext.ClientScope(authClient));
   }
 
   /// <summary>
@@ -415,118 +329,4 @@ public class RecordController(
 
     return File(coverData, coverData.ToContentType() ?? "image/jpeg");
   }
-
-  #region obsolete
-  /// <summary>
-  /// Returns available bitrates.
-  /// </summary>
-  [HttpGet("bitrates")]
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
-  [MapToApiVersion(1.0)]
-  [Obsolete("Use /media/genre/bitrates endpoint")]
-  public GenreBitrates Bitrates()
-  {
-    return genresRepository.Bitrates();
-  }
-
-  /// <summary>
-  /// Returns available bitrates.
-  /// </summary>
-  [HttpPost("bitrates")]
-  [RequirePermission(Permissions.Settings.Compression)]
-  [MapToApiVersion(1.0)]
-  [Obsolete("Use /media/genre/bitrates endpoint")]
-  public async Task<IActionResult> Bitrates([FromBody] List<GenreBitrate> bitrates)
-  {
-    await genresRepository.UpdateBitrates(bitrates).ConfigureAwait(false);
-    return Ok();
-  }
-
-  /// <summary>
-  /// Removes one bitrate.
-  /// </summary>
-  [HttpDelete("bitrate/{genreId:Guid}")]
-  [ProducesResponseType(StatusCodes.Status404NotFound)]
-  [RequirePermission(Permissions.Settings.Compression)]
-  [MapToApiVersion(1.0)]
-  [Obsolete("Use /media/genre/bitrate/{id} endpoint")]
-  public IActionResult Bitrate(Guid genreId)
-  {
-    if (!genresRepository.Exists(genreId))
-    {
-      return NotFound();
-    }
-
-    genresRepository.DeleteBitrate(genreId);
-    return Ok();
-  }
-
-  /// <summary>
-  /// Loads a list of artists.
-  /// </summary>
-  /// <param name="filter">Filter request to filter the list of artists.</param>
-  /// <param name="skip">Offset of the list</param>
-  /// <param name="take">Size of chunk to be loaded</param>
-  /// <returns><see cref="Artists"/></returns>
-  [HttpGet("artists")]
-  [MapToApiVersion(1.0)]
-  [Obsolete("Use /media/artist/artists endpoint")]
-  public async Task<Artists> GetArtists([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
-  {
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    return artistsRepository.List(filter, !isAdmin, clientGroups, skip, take);
-  }
-
-  /// <summary>
-  /// Loads a list of genres.
-  /// </summary>
-  /// <param name="filter">Filter request to filter the list of genres</param>
-  /// <param name="skip">Offset of the list</param>
-  /// <param name="take">Size of chunk to be loaded</param>
-  /// <returns><see cref="Artists"/></returns>
-  [HttpGet("genres")]
-  [MapToApiVersion(1.0)]
-  [Obsolete("Use /media/genre/genres endpoint")]
-  public async Task<Genres> GetGenres([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
-  {
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    return genresRepository.List(filter, !isAdmin, clientGroups, skip, take);
-  }
-
-  /// <summary>
-  /// Loads a list of albums.
-  /// </summary>
-  /// <param name="filter">Filter request to filter the list of albums.</param>
-  /// <param name="skip">Offset of the list</param>
-  /// <param name="take">Size of chunk to be loaded</param>
-  /// <returns><see cref="Albums"/></returns>
-  [HttpGet("albums")]
-  [MapToApiVersion(1.0)]
-  [Obsolete("Use /media/album/albums endpoint")]
-  public async Task<Albums> GetAlbums([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
-  {
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    return albumsRepository.List(filter, !isAdmin, clientGroups, skip, take);
-  }
-
-  /// <summary>
-  /// Loads a list of languages.
-  /// </summary>
-  /// <param name="filter">Filter request to filter the list of albums.</param>
-  /// <param name="skip">Offset of the list</param>
-  /// <param name="take">Size of chunk to be loaded</param>
-  /// <returns><see cref="Languages"/></returns>
-  [HttpGet("languages")]
-  [MapToApiVersion(1.0)]
-  [Obsolete("Use /media/language/languages endpoint")]
-  public async Task<Languages> GetLanguages([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
-  {
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    return languageRepository.ListLanguages(filter, !isAdmin, clientGroups, skip, take);
-  }
-  #endregion
 }

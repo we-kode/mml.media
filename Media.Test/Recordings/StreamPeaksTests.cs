@@ -51,7 +51,7 @@ public class StreamPeaksTests
     var settings = new Mock<ISettingRepository>();
     settings.Setup(s => s.Get(It.IsAny<string>(), It.IsAny<string>())).Returns(statistics);
     var reports = new PlayReportService(settings.Object, repository.Object, new PlayBuffer(), listeners);
-    return new StreamController(repository.Object, authClient.Object, Mock.Of<Media.Application.Contracts.Services.Ai.ISemanticSearch>(), peaks, reports)
+    return new StreamController(repository.Object, new RecordQueryService(repository.Object, Mock.Of<Media.Application.Contracts.Services.Ai.ISemanticSearch>()), authClient.Object, peaks, reports)
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) } },
     };

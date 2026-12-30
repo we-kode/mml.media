@@ -39,7 +39,7 @@ public class AiControllerTests
     service = new AiSettingsService(settings.Object, vectors.Object, new EphemeralDataProtectionProvider(), client.Object, scheduler.Object, activity);
   }
 
-  private AiController Create() => new(service, ai.Object, suggester.Object, activity, new Mock<IAuthorizationClient>().GrantAll().Object)
+  private AiController Create() => new(service, ai.Object, new AiSuggestionService(service, suggester.Object), new AiJobService(ai.Object, activity, service), new Mock<IAuthorizationClient>().GrantAll().Object)
   {
     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", TestEnvironment.AdminSubject), new Claim("role", "Admin")], "test")) } },
   };

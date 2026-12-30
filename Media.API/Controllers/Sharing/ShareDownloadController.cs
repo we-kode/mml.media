@@ -14,8 +14,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading.Tasks;
 
 namespace Media.API.Controllers.Sharing;
@@ -28,7 +26,7 @@ namespace Media.API.Controllers.Sharing;
 [ApiVersionNeutral]
 [Route("media/s")]
 public class ShareDownloadController(IShareLinkRepository linkRepository, IRecordRepository recordRepository, IShareArchiveService archive, IShareLinkRevoker revoker,
-  SharePages pages) : ControllerBase
+  SharePages pages, ShareListening listening) : ControllerBase
 {
   private const string ListenGrantCookie = "mml_listen_grant";
 
@@ -169,26 +167,13 @@ public class ShareDownloadController(IShareLinkRepository linkRepository, IRecor
 
   private async Task<bool> MayListen(ShareLink link, string token)
   {
-    var now = DateTime.UtcNow;
-    if (link.ListenGrantHash != null)
+    var (allowed, newGrant) = await listening.Listen(link, Request.Cookies[ListenGrantCookie]).ConfigureAwait(false);
+    if (newGrant == null)
     {
-      return Request.Cookies.TryGetValue(ListenGrantCookie, out var grant)
-        && now < link.ExpiresAt
-        && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(ShareTokens.Hash(grant)), Encoding.UTF8.GetBytes(link.ListenGrantHash));
+      return allowed;
     }
 
-    if (!link.SingleUse)
-    {
-      return true;
-    }
-
-    var secret = ShareTokens.Create();
-    if (!await linkRepository.TryUseForListening(link.Id, now, ShareTokens.Hash(secret)).ConfigureAwait(false))
-    {
-      return false;
-    }
-
-    Response.Cookies.Append(ListenGrantCookie, secret, new CookieOptions
+    Response.Cookies.Append(ListenGrantCookie, newGrant, new CookieOptions
     {
       HttpOnly = true,
       Secure = true,

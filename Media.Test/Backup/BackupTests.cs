@@ -1,5 +1,6 @@
 using Media.API.Authorization;
 using Media.API.Controllers.Backup;
+using Media.API.Services.Backup;
 using Media.API.Services.ClientAccess;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories;
@@ -244,7 +245,8 @@ public sealed class BackupTests : IDisposable
   {
     await service.Connect(false);
     var authClient = new Mock<IAuthorizationClient>();
-    var controller = new BackupController(service, Mock.Of<IBackupRepository>(b => b.Counts() == Task.FromResult(new BackupCounts(2, 1, DateTime.UtcNow.AddDays(-2)))), Mock.Of<IRecordBackupService>(), authClient.Object) { ControllerContext = new ControllerContext { HttpContext = TestEnvironment.AdminContext() } };
+    var repository = Mock.Of<IBackupRepository>(b => b.Counts() == Task.FromResult(new BackupCounts(2, 1, DateTime.UtcNow.AddDays(-2))));
+    var controller = new BackupController(service, repository, Mock.Of<IRecordBackupService>(), new BackupStatusService(service, repository), authClient.Object) { ControllerContext = new ControllerContext { HttpContext = TestEnvironment.AdminContext() } };
 
     authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync(new AdminPermissions([Permissions.Records.View], true));
     var limited = await controller.Status();

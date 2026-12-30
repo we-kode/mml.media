@@ -6,10 +6,8 @@ using Media.API.Services.Ai;
 using Media.API.Services.ClientAccess;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories.Ai;
-using Media.Application.Contracts.Services.Ai;
 using Media.Application.Models.Ai;
 using Media.Application.Types.Ai;
-using Media.Infrastructure.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -18,9 +16,7 @@ using OpenIddict.Validation.AspNetCore;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
-using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -37,15 +33,10 @@ namespace Media.API.Controllers.Ai;
 public class AiController(
   AiSettingsService settingsService,
   IAiRepository aiRepository,
-  IAiSuggester suggester,
-  AiActivity activity,
+  AiSuggestionService suggestions,
+  AiJobService jobs,
   IAuthorizationClient authClient) : ControllerBase
 {
-  /// <summary>
-  /// Time after which a suggestion is given up.
-  /// </summary>
-  public static readonly TimeSpan SuggestionTimeout = TimeSpan.FromMinutes(5);
-
   /// <summary>
   /// Returns which AI features are available. Clients use it to show transcripts and the semantic search.
   /// </summary>
@@ -137,7 +128,7 @@ public class AiController(
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   public ActionResult<AiSuggestions> Suggestions([FromRoute] Guid recordId, [FromQuery] string? genre = null)
   {
-    var available = suggester.Available(recordId, genre, settingsService.Current());
+    var available = suggestions.Available(recordId, genre);
     return available == null ? NotFound() : available;
   }
 
@@ -154,7 +145,7 @@ public class AiController(
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   [ProducesResponseType(StatusCodes.Status409Conflict)]
   public Task<ActionResult<AiSuggestionResponse>> SuggestTitle([FromRoute] Guid recordId, [FromQuery] string? genre = null, CancellationToken cancellationToken = default) =>
-    Suggest(recordId, genre, available => available.Title, (configuration, token) => suggester.Title(recordId, genre, configuration, token), cancellationToken);
+    Suggest(recordId, genre, available => available.Title, () => suggestions.Title(recordId, genre, cancellationToken));
 
   /// <summary>
   /// Detects the languages of a record from its content, also if its genre is not transcribed. Nothing is stored.
@@ -168,7 +159,7 @@ public class AiController(
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   [ProducesResponseType(StatusCodes.Status409Conflict)]
   public Task<ActionResult<AiSuggestionResponse>> SuggestLanguage([FromRoute] Guid recordId, CancellationToken cancellationToken = default) =>
-    Suggest(recordId, null, available => available.Language, (configuration, token) => suggester.Language(recordId, configuration, token), cancellationToken);
+    Suggest(recordId, null, available => available.Language, () => suggestions.Language(recordId, cancellationToken));
 
   /// <summary>
   /// Creates a cover from a description with the image API. Nothing is stored.
@@ -181,54 +172,13 @@ public class AiController(
   [ProducesResponseType(StatusCodes.Status409Conflict)]
   public async Task<ActionResult<AiCoverResponse>> DesignCover([FromBody] AiCoverRequest request, CancellationToken cancellationToken = default)
   {
-    var configuration = settingsService.Current();
-    if (!settingsService.Status().CoverDesign)
-    {
-      return Conflict();
-    }
-
-    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-    timeout.CancelAfter(SuggestionTimeout);
-    try
-    {
-      var image = await suggester.Cover(request.Description, configuration, timeout.Token).ConfigureAwait(false);
-      return new AiCoverResponse { Success = true, Image = image };
-    }
-    catch (Exception e) when (AiSettingsService.IsRequestError(e) && !cancellationToken.IsCancellationRequested)
-    {
-      return new AiCoverResponse { Success = false, Message = AiSettingsService.ErrorMessage(e) };
-    }
+    return suggestions.CanDesignCovers ? await suggestions.Cover(request.Description, cancellationToken).ConfigureAwait(false) : Conflict();
   }
 
-  private async Task<ActionResult<AiSuggestionResponse>> Suggest(
-    Guid recordId,
-    string? genre,
-    Func<AiSuggestions, bool> isAvailable,
-    Func<AiConfiguration, CancellationToken, Task<string?>> suggest,
-    CancellationToken cancellationToken)
-  {
-    var configuration = settingsService.Current();
-    if (suggester.Available(recordId, genre, configuration) is not { } available)
-    {
-      return NotFound();
-    }
-
-    if (!isAvailable(available))
-    {
-      return Conflict();
-    }
-
-    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-    timeout.CancelAfter(SuggestionTimeout);
-    try
-    {
-      return new AiSuggestionResponse { Success = true, Value = await suggest(configuration, timeout.Token).ConfigureAwait(false) };
-    }
-    catch (Exception e) when (AiSettingsService.IsRequestError(e) && !cancellationToken.IsCancellationRequested)
-    {
-      return new AiSuggestionResponse { Success = false, Message = AiSettingsService.ErrorMessage(e) };
-    }
-  }
+  private async Task<ActionResult<AiSuggestionResponse>> Suggest(Guid recordId, string? genre, Func<AiSuggestions, bool> isAvailable, Func<Task<AiSuggestionResponse>> suggest) =>
+    suggestions.Available(recordId, genre) is not { } available ? NotFound()
+    : isAvailable(available) ? await suggest().ConfigureAwait(false)
+    : Conflict();
 
   /// <summary>
   /// Returns the built-in and the admin defined prompt templates.
@@ -251,13 +201,7 @@ public class AiController(
       return Forbid();
     }
 
-    var template = aiRepository.SaveTemplate(new AiPromptTemplate
-    {
-      TemplateId = request.TemplateId ?? Guid.Empty,
-      Name = request.Name,
-      Prompt = request.Prompt,
-      Mode = request.Mode,
-    });
+    var template = aiRepository.SaveTemplate(request.Map());
     return template == null ? NotFound() : template;
   }
 
@@ -284,18 +228,7 @@ public class AiController(
   [HttpPost("genres")]
   [RequirePermission(Permissions.AiGenres.Edit)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  public IActionResult SaveGenre([FromBody] AiGenreSettingRequest request)
-  {
-    return aiRepository.SaveGenreSetting(new AiGenreSetting
-    {
-      GenreId = request.GenreId,
-      Transcribe = request.Transcribe,
-      TemplateId = request.TemplateId,
-      CustomPrompt = request.CustomPrompt,
-      CustomMode = request.CustomMode,
-      TitleMode = request.TitleMode,
-    }) ? Ok() : NotFound();
-  }
+  public IActionResult SaveGenre([FromBody] AiGenreSettingRequest request) => aiRepository.SaveGenreSetting(request.Map()) ? Ok() : NotFound();
 
   /// <summary>
   /// Returns a page of the pending, running and failed jobs, oldest first. The running job contains its step and its progress over all steps.
@@ -303,31 +236,7 @@ public class AiController(
   /// <param name="request">Filter and page of the jobs.</param>
   [HttpPost("jobs")]
   [RequirePermission(Permissions.AiJobs.View)]
-  public AiJobs Jobs([FromBody] AiJobsRequest request)
-  {
-    var filter = new AiJobFilter
-    {
-      States = request.States is { Count: > 0 } states ? states : request.FailedOnly ? [AiJobState.Failed] : [],
-      Steps = request.Steps ?? [],
-      Running = activity.Running,
-      Text = request.Filter,
-    };
-    var jobs = aiRepository.Jobs(filter, Math.Max(request.Skip, 0), Math.Clamp(request.Take, 1, List.Take));
-    foreach (var job in jobs.Items)
-    {
-      var run = activity.Find(job.RecordId);
-      job.Running = run != null;
-      if (run != null)
-      {
-        job.Step = run.Job.Step;
-        job.Progress = run.Progress;
-      }
-
-      job.Outline = null;
-    }
-
-    return jobs;
-  }
+  public AiJobs Jobs([FromBody] AiJobsRequest request) => jobs.List(request);
 
   /// <summary>
   /// Returns whether a record is processed or waits for its processing, so an opened transcript is updated afterwards.
@@ -335,10 +244,7 @@ public class AiController(
   /// <param name="recordId">The record.</param>
   [HttpGet("jobs/{recordId:Guid}")]
   [RequirePermission(Permissions.Transcripts.View, Permissions.AiJobs.View)]
-  public AiProcessingResponse Processing([FromRoute] Guid recordId) => new()
-  {
-    Processing = settingsService.Status().Enabled && (activity.Find(recordId) != null || aiRepository.HasOpenJob(recordId)),
-  };
+  public AiProcessingResponse Processing([FromRoute] Guid recordId) => new() { Processing = jobs.IsOpen(recordId) };
 
   /// <summary>
   /// Cancels the job of a record. A running job is stopped. The record keeps the transcript created so far.
@@ -347,12 +253,7 @@ public class AiController(
   [HttpDelete("jobs/{recordId:Guid}")]
   [RequirePermission(Permissions.AiJobs.Cancel)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
-  public IActionResult Cancel([FromRoute] Guid recordId)
-  {
-    var removed = aiRepository.Remove(recordId);
-    var running = activity.Cancel(recordId);
-    return removed || running ? Ok() : NotFound();
-  }
+  public IActionResult Cancel([FromRoute] Guid recordId) => jobs.Cancel(recordId) ? Ok() : NotFound();
 
   /// <summary>
   /// Makes a failed job due again.

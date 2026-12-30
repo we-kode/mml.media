@@ -99,6 +99,7 @@ public static class LivestreamServiceExtensions
       sp.GetRequiredService<ILoggerFactory>()));
     services.AddSingleton<ILivestreamDemand>(sp => sp.GetRequiredService<LiveChannelManager>());
     services.AddHostedService(sp => sp.GetRequiredService<LiveChannelManager>());
+    services.AddTransient<LivestreamService>();
     return services;
   }
 

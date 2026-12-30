@@ -1,7 +1,6 @@
 using Media.API.Controllers;
 using Media.API.Services.ClientAccess;
 using Media.Application.Constants;
-using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Repositories.Library;
 using Media.Application.Contracts.Services.Ai;
@@ -12,11 +11,9 @@ using Media.Application.Models.Recordings;
 using Media.Infrastructure.Services.Recordings;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -137,7 +134,7 @@ public sealed class RecordValidatorTests : IDisposable
   [InlineData("{}", true)]
   public async Task Setting_RejectsInvalidFormats(string value, bool accepted)
   {
-    var controller = new SettingsController(settings.Object, new ConfigurationBuilder().Build(), new Mock<IAuthorizationClient>().GrantAll().Object)
+    var controller = new SettingsController(settings.Object, new Mock<IAuthorizationClient>().GrantAll().Object)
     {
       ControllerContext = new ControllerContext { HttpContext = TestEnvironment.AdminContext() },
     };

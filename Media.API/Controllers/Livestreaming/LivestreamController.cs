@@ -3,26 +3,17 @@ using Media.API.Authorization;
 using Media.API.Contracts;
 using Media.API.Contracts.Livestreaming;
 using Media.API.Extensions;
-using Media.API.HostedServices;
 using Media.API.Services.ClientAccess;
 using Media.API.Services.Livestreaming;
 using Media.Application.Constants;
-using Media.Application.Contracts.IO;
-using Media.Application.Contracts.Repositories.Livestreaming;
-using Media.Application.Contracts.Services.Livestreaming;
-using Media.Application.Extensions;
 using Media.Application.Models.ClientAccess;
 using Media.Application.Models.Livestreaming;
-using Media.Application.Models.Recordings;
-using Media.Application.Types.Livestreaming;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using OpenIddict.Validation.AspNetCore;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -33,17 +24,7 @@ namespace Media.API.Controllers.Livestreaming;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
-public class LivestreamController(
-  ILivestreamRepository repository,
-  IAuthorizationClient authClient,
-  ILivestreamSourceValidator validator,
-  IAudioDevices audioDevices,
-  IChannelServerClient channelClient,
-  ILivestreamReconciler reconciler,
-  LiveChannelManager channels,
-  LivestreamSourceTester tester,
-  LivestreamSourceChanges changes,
-  IMediaMtxClient mediaMtx) : ControllerBase
+public class LivestreamController(LivestreamService livestreams, IAuthorizationClient authClient) : ControllerBase
 {
   /// <summary>
   /// Tells clients, that the server plays livestreams with WebRTC and HLS and where. Servers before 4.1.0 answer with 404.
@@ -60,16 +41,7 @@ public class LivestreamController(
       return Ok(new { whep = LivestreamPaths.Whep, hls = LivestreamPaths.Hls });
     }
 
-    MediaMtxIngestPorts ports;
-    try
-    {
-      ports = await mediaMtx.IngestPorts(cancellationToken).ConfigureAwait(false);
-    }
-    catch (HttpRequestException)
-    {
-      ports = new MediaMtxIngestPorts(null, null);
-    }
-
+    var ports = await livestreams.IngestPorts(cancellationToken).ConfigureAwait(false);
     return Ok(new
     {
       whep = LivestreamPaths.Whep,
@@ -87,25 +59,10 @@ public class LivestreamController(
   /// <param name="excludedGroups">Groups of the client whose livestreams are hidden. A livestream stays visible while it is in another group of the client.</param>
   /// <returns><see cref="Records"/></returns>
   [HttpPost("list")]
+  [RequireAdminPermission(Permissions.Livestreams.View)]
   public async Task<ActionResult<Livestreams>> List([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take, [FromQuery] List<Guid>? excludedGroups = null)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Livestreams.View))
-    {
-      return Forbid();
-    }
-
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = (await HttpContext.ClientGroups(authClient)).Except(excludedGroups ?? []).ToList();
-    var livestreams = repository.List(filter, !isAdmin, clientGroups, skip, take);
-    foreach (var livestream in livestreams.Items)
-    {
-      var status = reconciler.Status(livestream.RecordId);
-      livestream.State = status.State;
-      livestream.Listeners = isAdmin ? status.Listeners : null;
-      livestream.FallbackListeners = isAdmin ? status.FallbackListeners : null;
-    }
-
-    return livestreams;
+    return livestreams.List(filter, await HttpContext.ClientScope(authClient), excludedGroups ?? [], skip, take);
   }
 
   /// <summary>
@@ -116,13 +73,7 @@ public class LivestreamController(
   [RequirePermission(Permissions.Livestreams.Delete)]
   public async Task<IActionResult> DeleteList([FromBody] IList<Guid> ids)
   {
-    foreach (var id in ids)
-    {
-      await repository.Delete(id).ConfigureAwait(false);
-    }
-
-    await channels.StopChanged().ConfigureAwait(false);
-    reconciler.Trigger();
+    await livestreams.Delete(ids).ConfigureAwait(false);
     return Ok();
   }
 
@@ -134,8 +85,7 @@ public class LivestreamController(
   [RequirePermission(Permissions.Livestreams.AssignGroups)]
   public IActionResult Assign([FromBody] AssignmentRequest request)
   {
-    repository.Assign(request.Items, request.InitGroups, request.Groups);
-    reconciler.Trigger();
+    livestreams.Assign(request.Items, request.InitGroups, request.Groups);
     return Ok();
   }
 
@@ -147,9 +97,8 @@ public class LivestreamController(
   [RequirePermission(Permissions.Livestreams.AssignGroups, Permissions.Livestreams.View)]
   public Groups AssignedGroups([FromBody] List<Guid> items)
   {
-    return repository.GetAssignedGroups(items);
+    return livestreams.GetAssignedGroups(items);
   }
-
 
   /// <summary>
   /// Loads one existing livestream. Admins receive the full <see cref="LivestreamSettings"/>, clients only the public <see cref="Livestream"/> fields of a livestream in one of their groups.
@@ -162,38 +111,21 @@ public class LivestreamController(
   [ProducesResponseType<LivestreamSettings>(StatusCodes.Status200OK)]
   [ProducesResponseType(StatusCodes.Status403Forbidden)]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
+  [RequireAdminPermission(Permissions.Livestreams.View)]
   public async Task<IActionResult> Get(Guid id)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Livestreams.View))
-    {
-      return Forbid();
-    }
-
-    if (!repository.Exists(id))
+    if (!livestreams.Exists(id))
     {
       return NotFound();
     }
 
-    var settings = repository.Load(id);
-    var status = reconciler.Status(id);
-    if (HttpContext.IsAdmin())
+    var scope = await HttpContext.ClientScope(authClient);
+    if (scope.IsAdmin)
     {
-      var publisher = channels.Publisher(id);
-      settings.State = status.State;
-      settings.Listeners = status.Listeners;
-      settings.FallbackListeners = status.FallbackListeners;
-      settings.Restarts = publisher?.RestartsToday ?? 0;
-      settings.LastError = publisher?.LastError;
-      return Ok(settings);
+      return Ok(livestreams.GetSettings(id));
     }
 
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    if (!repository.IsInGroup(id, clientGroups))
-    {
-      return Forbid();
-    }
-
-    return Ok(new Livestream { RecordId = settings.RecordId, Title = settings.Title, Kind = settings.Kind, State = status.State });
+    return livestreams.IsInGroup(id, scope.Groups) ? Ok(livestreams.Get(id)) : Forbid();
   }
 
   /// <summary>
@@ -211,46 +143,20 @@ public class LivestreamController(
   [RequirePermission(Permissions.Livestreams.Create, Permissions.Livestreams.Edit)]
   public async Task<IActionResult> Post([FromBody] LivestreamChangeRequest request, CancellationToken cancellationToken)
   {
-    if (request.RecordId.HasValue && !repository.Exists(request.RecordId.Value))
+    if (request.RecordId.HasValue && !livestreams.Exists(request.RecordId.Value))
     {
       return NotFound();
     }
 
-    var existing = request.RecordId.HasValue ? repository.Load(request.RecordId.Value) : null;
-    var changesGroups = !(existing?.Groups.Select(g => g.Id) ?? []).ToHashSet().SetEquals(request.Groups.Select(g => g.Id));
+    var existing = livestreams.Find(request.RecordId);
     if (!await HttpContext.HasPermission(authClient, existing == null ? Permissions.Livestreams.Create : Permissions.Livestreams.Edit)
-      || (changesGroups && !await HttpContext.HasPermission(authClient, Permissions.Livestreams.AssignGroups)))
+      || (request.ChangesGroups(existing) && !await HttpContext.HasPermission(authClient, Permissions.Livestreams.AssignGroups)))
     {
       return Forbid();
     }
 
-    if (changes.Read(request, existing) is not { } change)
-    {
-      return Error(LivestreamErrors.InvalidUrl);
-    }
-
-    var (type, source, _, migrated) = change;
-    var error = await validator.Validate(type, source, cancellationToken).ConfigureAwait(false);
-    if (error != null)
-    {
-      return Error(error);
-    }
-
-    var id = request.RecordId ?? Guid.NewGuid();
-    await repository.Update(new LivestreamSettings
-    {
-      RecordId = id,
-      Title = request.Title,
-      SourceType = type,
-      Source = source,
-      Enabled = existing?.Enabled ?? true,
-      Kind = type.IsAudioOnly() ? LivestreamKind.Audio : request.Kind ?? existing?.Kind ?? LivestreamKind.Audio,
-      Migrated = migrated,
-      Groups = request.Groups,
-    }, changes.ProtectedSecret(request, existing, change)).ConfigureAwait(false);
-    await channels.StopChanged().ConfigureAwait(false);
-    reconciler.Trigger();
-    return Ok(new { recordId = id });
+    var (id, error) = await livestreams.Save(request, existing, cancellationToken).ConfigureAwait(false);
+    return error == null ? Ok(new { recordId = id }) : Error(error);
   }
 
   /// <summary>
@@ -287,19 +193,12 @@ public class LivestreamController(
   [RequirePermission(Permissions.Livestreams.Credentials)]
   public async Task<IActionResult> PushCredentials(Guid id)
   {
-    if (!repository.Exists(id))
+    if (!livestreams.Exists(id))
     {
       return NotFound();
     }
 
-    if (!repository.Load(id).SourceType.IsPush())
-    {
-      return Error(LivestreamErrors.NoPushSource);
-    }
-
-    var password = LivestreamPushSecret.Generate();
-    await repository.SetPushSecretHash(id, LivestreamPushSecret.Hash(password)).ConfigureAwait(false);
-    return Ok(new PushCredentialsResponse(LivestreamPushSecret.Username, password));
+    return await livestreams.CreatePushCredentials(id).ConfigureAwait(false) is { } credentials ? Ok(credentials) : Error(LivestreamErrors.NoPushSource);
   }
 
   /// <summary>
@@ -312,12 +211,12 @@ public class LivestreamController(
   [RequirePermission(Permissions.Livestreams.Credentials)]
   public async Task<IActionResult> RemovePushCredentials(Guid id)
   {
-    if (!repository.Exists(id))
+    if (!livestreams.Exists(id))
     {
       return NotFound();
     }
 
-    await repository.SetPushSecretHash(id, null).ConfigureAwait(false);
+    await livestreams.RemovePushCredentials(id).ConfigureAwait(false);
     return Ok();
   }
 
@@ -331,14 +230,12 @@ public class LivestreamController(
   [RequirePermission(Permissions.Livestreams.Credentials)]
   public async Task<IActionResult> RemoveSecret(Guid id)
   {
-    if (!repository.Exists(id))
+    if (!livestreams.Exists(id))
     {
       return NotFound();
     }
 
-    await repository.RemoveProtectedSecret(id).ConfigureAwait(false);
-    await channels.StopChanged().ConfigureAwait(false);
-    reconciler.Trigger();
+    await livestreams.RemoveSecret(id).ConfigureAwait(false);
     return Ok();
   }
 
@@ -350,8 +247,8 @@ public class LivestreamController(
   /// <returns>The inputs or an empty list, if no sound card or sound server is passed into the container.</returns>
   [HttpGet("devices")]
   [RequirePermission(Permissions.Livestreams.Create, Permissions.Livestreams.Edit)]
-  public async Task<IList<AudioDevice>> Devices([FromQuery] bool @virtual = false, CancellationToken cancellationToken = default) =>
-    @virtual ? await audioDevices.ListVirtual(cancellationToken).ConfigureAwait(false) : audioDevices.List();
+  public Task<IList<AudioDevice>> Devices([FromQuery] bool @virtual = false, CancellationToken cancellationToken = default) =>
+    livestreams.Devices(@virtual, cancellationToken);
 
   /// <summary>
   /// Loads one chunk of the channels of a channel server.
@@ -376,15 +273,13 @@ public class LivestreamController(
     CancellationToken cancellationToken = default)
   {
     var url = request.Url.Trim();
-    var error = await validator.Validate(LivestreamSourceType.WebRtcPull, new LivestreamSource { Url = url }, cancellationToken).ConfigureAwait(false);
+    var error = await livestreams.ValidateChannelServer(url, cancellationToken).ConfigureAwait(false);
     if (error != null)
     {
       return Error(error);
     }
 
-    var apiKey = string.IsNullOrEmpty(request.ApiKey) ? changes.StoredApiKey(request.RecordId, url) : request.ApiKey;
-
-    var (channels, loadError) = await channelClient.List(url, apiKey, filter, Math.Max(skip, 0), Math.Clamp(take, 1, Application.Constants.List.Take), cancellationToken).ConfigureAwait(false);
+    var (channels, loadError) = await livestreams.Channels(url, request.ApiKey, request.RecordId, filter, skip, take, cancellationToken).ConfigureAwait(false);
     return loadError == null ? Ok(channels) : Error(loadError, StatusCodes.Status502BadGateway);
   }
 
@@ -404,36 +299,24 @@ public class LivestreamController(
   [RequirePermission(Permissions.Livestreams.Create, Permissions.Livestreams.Edit)]
   public async Task<IActionResult> Test([FromBody] LivestreamChangeRequest request, CancellationToken cancellationToken)
   {
-    if (request.RecordId.HasValue && !repository.Exists(request.RecordId.Value))
+    if (request.RecordId.HasValue && !livestreams.Exists(request.RecordId.Value))
     {
       return NotFound();
     }
 
-    var existing = request.RecordId.HasValue ? repository.Load(request.RecordId.Value) : null;
-    if (changes.Read(request, existing) is not { } change)
-    {
-      return Error(LivestreamErrors.InvalidUrl);
-    }
-
-    var error = await validator.Validate(change.Type, change.Source, cancellationToken).ConfigureAwait(false);
-    if (error != null)
-    {
-      return Error(error);
-    }
-
-    return Ok(await tester.Test(change.Type, change.Source, changes.Secret(request, existing, change), cancellationToken).ConfigureAwait(false));
+    var existing = livestreams.Find(request.RecordId);
+    var (result, error) = await livestreams.Test(request, existing, cancellationToken).ConfigureAwait(false);
+    return error == null ? Ok(result) : Error(error);
   }
 
   private async Task<IActionResult> SetEnabled(Guid id, bool enabled)
   {
-    if (!repository.Exists(id))
+    if (!livestreams.Exists(id))
     {
       return NotFound();
     }
 
-    await repository.SetEnabled(id, enabled).ConfigureAwait(false);
-    await channels.StopChanged().ConfigureAwait(false);
-    reconciler.Trigger();
+    await livestreams.SetEnabled(id, enabled).ConfigureAwait(false);
     return Ok();
   }
 

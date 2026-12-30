@@ -93,7 +93,7 @@ public class ClientSettingsControllerTests
   [Fact]
   public void IsValid_AcceptsSettings()
   {
-    Assert.True(ClientSettingsController.IsValid(Payload("appearance", "list")));
+    Assert.True(new ClientSettingsRequest { Payload = Payload("appearance", "list") }.IsValid());
   }
 
   [Theory]
@@ -101,13 +101,13 @@ public class ClientSettingsControllerTests
   [InlineData("")]
   public void IsValid_RejectsEmptyCategoryNames(string category)
   {
-    Assert.False(ClientSettingsController.IsValid(Payload(category)));
+    Assert.False(new ClientSettingsRequest { Payload = Payload(category) }.IsValid());
   }
 
   [Fact]
   public void IsValid_RejectsTooLongCategoryNames()
   {
-    Assert.False(ClientSettingsController.IsValid(Payload(new string('c', ClientSettingsLimits.CategoryLength + 1))));
+    Assert.False(new ClientSettingsRequest { Payload = Payload(new string('c', ClientSettingsLimits.CategoryLength + 1)) }.IsValid());
   }
 
   [Fact]
@@ -116,7 +116,7 @@ public class ClientSettingsControllerTests
     var payload = Payload("appearance");
     payload.Values["appearance"] = JsonSerializer.SerializeToElement(new string('v', ClientSettingsLimits.Size));
 
-    Assert.False(ClientSettingsController.IsValid(payload));
+    Assert.False(new ClientSettingsRequest { Payload = payload }.IsValid());
   }
 
   [Fact]

@@ -1,14 +1,11 @@
 using Asp.Versioning;
 using Media.API.Contracts.Sharing;
 using Media.API.Services.Sharing;
-using Media.Application.Constants;
 using Media.Application.Contracts.Repositories.Sharing;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenIddict.Validation.AspNetCore;
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -21,10 +18,6 @@ namespace Media.API.Controllers.Sharing;
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
 public class ShareQueryController(IShareQueryRepository repository) : ControllerBase
 {
-  private const int MaxValues = 1000;
-  private const int MaxValueLength = 500;
-  private static readonly string[] ExcludableTags = [FilterNames.Artists, FilterNames.Genres, FilterNames.Albums, FilterNames.Languages];
-
   /// <summary>
   /// Returns a short token for the filters of a search, so the search can be shared with a short link.
   /// </summary>
@@ -33,7 +26,7 @@ public class ShareQueryController(IShareQueryRepository repository) : Controller
   [HttpPost]
   public async Task<ActionResult<ShareQueryResponse>> Create([FromBody] ShareSearch search)
   {
-    var canonical = Canonical(search);
+    var canonical = search.ToCanonical();
     if (canonical == null)
     {
       return BadRequest();
@@ -61,32 +54,5 @@ public class ShareQueryController(IShareQueryRepository repository) : Controller
     {
       return NotFound();
     }
-  }
-
-  // returns the filters with sorted values, so equal searches get the same token, or null if they are invalid.
-  private static ShareSearch? Canonical(ShareSearch search)
-  {
-    List<List<string>> lists = [search.Artist, search.ArtistName, search.Genre, search.GenreName, search.Album, search.AlbumName, search.Language];
-    var values = lists.SelectMany(l => l).Concat(new[] { search.Q, search.From, search.To }.OfType<string>()).ToList();
-    if (values.Count == 0 || values.Count > MaxValues || values.Any(v => v.Length > MaxValueLength) || search.Exclude.Except(ExcludableTags).Any())
-    {
-      return null;
-    }
-
-    static List<string> Sorted(List<string> values) => [.. values.Order(StringComparer.Ordinal)];
-    return new ShareSearch
-    {
-      Q = search.Q,
-      Artist = Sorted(search.Artist),
-      ArtistName = Sorted(search.ArtistName),
-      Genre = Sorted(search.Genre),
-      GenreName = Sorted(search.GenreName),
-      Album = Sorted(search.Album),
-      AlbumName = Sorted(search.AlbumName),
-      Language = Sorted(search.Language),
-      From = search.From,
-      To = search.To,
-      Exclude = [.. Sorted(search.Exclude).Distinct()],
-    };
   }
 }

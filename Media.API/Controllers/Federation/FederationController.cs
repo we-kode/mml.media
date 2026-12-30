@@ -7,7 +7,7 @@ using Media.Application.Constants;
 using Media.Application.Contracts.Repositories.Federation;
 using Media.Application.Contracts.Repositories.Recordings;
 using Media.Application.Contracts.Services.Federation;
-using Media.Application.Models.ClientAccess;
+using Media.Application.Extensions;
 using Media.Application.Models.Federation;
 using Media.Application.Models.Library;
 using Media.Application.Models.Recordings;
@@ -173,9 +173,7 @@ public class FederationController(
   public ActionResult<Rules> ListRules([FromQuery] SyncDirection? direction, [FromQuery] Guid? peerId, [FromQuery] LibraryReference reference)
   {
     var rules = (peerId.HasValue ? ruleRepository.ListFor(peerId.Value, direction) : ruleRepository.List(direction)).Items
-      .Where(rule => (reference.Genre == null || rule.Genres.Any(g => g.GenreId == reference.Genre))
-        && (reference.Artist == null || rule.Artists.Any(a => a.ArtistId == reference.Artist))
-        && (reference.Album == null || rule.Albums.Any(a => a.AlbumId == reference.Album)))
+      .Where(rule => rule.Contains(reference))
       .ToList();
     return new Rules { TotalCount = rules.Count, Items = rules };
   }
@@ -189,7 +187,7 @@ public class FederationController(
   [RequirePermission(Permissions.FederationRules.Create)]
   public async Task<ActionResult<Rule>> CreateRule([FromBody] RuleRequest request)
   {
-    return await ruleRepository.Create(ToRule(request)).ConfigureAwait(false);
+    return await ruleRepository.Create(request.Map()).ConfigureAwait(false);
   }
 
   /// <summary>
@@ -208,7 +206,7 @@ public class FederationController(
       return NotFound();
     }
 
-    var rule = ToRule(request);
+    var rule = request.Map();
     rule.RuleId = ruleId;
     await ruleRepository.Update(rule).ConfigureAwait(false);
     return Ok();
@@ -285,20 +283,5 @@ public class FederationController(
   public async Task<ActionResult<int>> ClearAudit([FromQuery] AuditFilter query)
   {
     return Ok(await auditRepository.Delete(query.Map()).ConfigureAwait(false));
-  }
-
-  private static Rule ToRule(RuleRequest request)
-  {
-    var rule = new Rule
-    {
-      Direction = request.Direction,
-      Peers = [.. request.Peers.Distinct().Select(id => new Peer { PeerId = id })],
-      Artists = [.. request.Artists.Distinct().Select(id => new Artist { ArtistId = id })],
-      Albums = [.. request.Albums.Distinct().Select(id => new Album { AlbumId = id })],
-      Genres = [.. request.Genres.Distinct().Select(id => new Genre { GenreId = id })],
-      Groups = [.. request.Groups.Distinct().Select(id => new Group(id, string.Empty, false))],
-    };
-
-    return rule;
   }
 }

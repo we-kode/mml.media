@@ -26,8 +26,7 @@ public class AlbumController(IAlbumRepository albumsRepository, IAuthorizationCl
   [HttpGet("albums")]
   public async Task<Albums> GetAlbums([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
   {
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    return albumsRepository.List(filter, !isAdmin, clientGroups, skip, take);
+    var scope = await HttpContext.ClientScope(authClient);
+    return albumsRepository.List(filter, scope.FilterByGroups, scope.Groups, skip, take);
   }
 }

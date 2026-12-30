@@ -58,7 +58,7 @@ public class ShareControllerTests
       claims.Add(new Claim("role", "Admin"));
     }
 
-    return new ShareController(records.Object, rules.Object, links.Object, settings.Object, auth.Object, Options.Create(options))
+    return new ShareController(new ShareService(records.Object, rules.Object, links.Object, settings.Object, Options.Create(options)), rules.Object, links.Object, settings.Object, auth.Object)
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) } },
     };

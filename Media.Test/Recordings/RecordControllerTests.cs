@@ -12,6 +12,7 @@ using Media.Application.Models.ClientAccess;
 using Media.Application.Models.Library;
 using Media.Application.Models.Recordings;
 using Media.Application.Types.Ai;
+using Media.Infrastructure.Services.Ai;
 using Media.Infrastructure.Services.Recordings;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -66,17 +67,13 @@ public class RecordControllerTests
 
     return new RecordController(
       repository.Object,
-      Mock.Of<IArtistRepository>(),
-      Mock.Of<IGenreRepository>(),
-      Mock.Of<IAlbumRepository>(),
+      new RecordQueryService(repository.Object, semanticSearch.Object),
       recordService.Object,
-      Mock.Of<ILanguageRepository>(),
       Mock.Of<ICoverLoader>(),
       authClient.Object,
       new ConfigurationBuilder().Build(),
-      semanticSearch.Object,
       transcripts.Object,
-      ai.Object,
+      new TranscriptService(transcripts.Object, ai.Object),
       new RecordChangeService(covers.Object, validator.Object, recordService.Object))
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) } },

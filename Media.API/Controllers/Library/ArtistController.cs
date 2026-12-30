@@ -26,9 +26,8 @@ public class ArtistController(IArtistRepository artistsRepository, IAuthorizatio
   [HttpGet("artists")]
   public async Task<Artists> GetArtists([FromQuery] string? filter, [FromQuery] int skip = Application.Constants.List.Skip, [FromQuery] int take = Application.Constants.List.Take)
   {
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    return artistsRepository.List(filter, !isAdmin, clientGroups, skip, take);
+    var scope = await HttpContext.ClientScope(authClient);
+    return artistsRepository.List(filter, scope.FilterByGroups, scope.Groups, skip, take);
   }
 
   /// <summary>

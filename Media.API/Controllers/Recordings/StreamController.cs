@@ -1,10 +1,10 @@
 ﻿using Asp.Versioning;
+using Media.API.Authorization;
 using Media.API.Extensions;
 using Media.API.Services.ClientAccess;
 using Media.API.Services.Evaluation;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories.Recordings;
-using Media.Application.Contracts.Services.Ai;
 using Media.Application.Contracts.Services.Recordings;
 using Media.Application.Models.Recordings;
 using Microsoft.AspNetCore.Authorization;
@@ -24,7 +24,7 @@ namespace Media.API.Controllers.Recordings;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
-public class StreamController(IRecordRepository repository, IAuthorizationClient authClient, ISemanticSearch semanticSearch, IRecordPeaksService peaks, PlayReportService reports) : ControllerBase
+public class StreamController(IRecordRepository repository, IRecordQueryService records, IAuthorizationClient authClient, IRecordPeaksService peaks, PlayReportService reports) : ControllerBase
 {
 
   /// <summary>
@@ -35,23 +35,12 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
   /// <response code="404">If record does not exist.</response>
   /// <response code="403">If record is not in group of client.</response>
   [HttpGet("{id:Guid}")]
+  [RequireAdminPermission(Permissions.Records.View)]
   public async Task<IActionResult> Get(Guid id)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
+    if (records.Check(id, await HttpContext.ClientScope(authClient)).ToRefusal() is { } refusal)
     {
-      return Forbid();
-    }
-
-    if (!repository.Exists(id))
-    {
-      return NotFound();
-    }
-
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    if (!isAdmin && !repository.IsInGroup(id, clientGroups))
-    {
-      return Forbid();
+      return refusal;
     }
 
     var stream = repository.StreamRecord(id);
@@ -67,6 +56,7 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
   /// <response code="404">If record does not exist.</response>
   /// <response code="403">If record is not in group of client.</response>
   [HttpGet("{id:Guid}.mp3")]
+  [RequireAdminPermission(Permissions.Records.View)]
   public async Task<IActionResult> Play(Guid id)
   {
     var result = await Get(id);
@@ -89,22 +79,12 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
   /// <response code="404">If record does not exist.</response>
   /// <response code="403">If record is not in group of client.</response>
   [HttpGet("{id:Guid}/peaks")]
+  [RequireAdminPermission(Permissions.Records.View)]
   public async Task<ActionResult<int[]>> Peaks(Guid id, CancellationToken cancellationToken)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
+    if (records.Check(id, await HttpContext.ClientScope(authClient)).ToRefusal() is { } refusal)
     {
-      return Forbid();
-    }
-
-    if (!repository.Exists(id))
-    {
-      return NotFound();
-    }
-
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    if (!HttpContext.IsAdmin() && !repository.IsInGroup(id, clientGroups))
-    {
-      return Forbid();
+      return refusal;
     }
 
     return (await peaks.Get(id, cancellationToken)).Select(peak => (int)peak).ToArray();
@@ -123,18 +103,10 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
   /// <param name="shuffle">True, if a random record should be loaded next.</param>
   /// <returns><see cref="Guid" /> or null if no next record exists.</returns>
   [HttpPost("next/{id:Guid}")]
+  [RequireAdminPermission(Permissions.Records.View)]
   public async Task<ActionResult<Record?>> Next(Guid id, [FromBody] Contracts.Recordings.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] bool? repeat, [FromQuery] bool? shuffle)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
-    {
-      return Forbid();
-    }
-
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    var filterModel = tagFilter.Map();
-    filterModel.SemanticMatches = await semanticSearch.Matches(filter);
-    return repository.Next(id, filter, filterModel, !isAdmin, clientGroups, repeat ?? false, shuffle ?? false);
+    return await records.Next(id, filter, tagFilter.Map(), await HttpContext.ClientScope(authClient), repeat ?? false, shuffle ?? false);
   }
 
   /// <summary>
@@ -148,18 +120,10 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
   /// <param name="count">Maximum number of records, 1 to 50, 10 if not set.</param>
   /// <returns>The following records.</returns>
   [HttpPost("upcoming/{id:Guid}")]
+  [RequireAdminPermission(Permissions.Records.View)]
   public async Task<ActionResult<IList<Record>>> Upcoming(Guid id, [FromBody] Contracts.Recordings.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] bool? repeat, [FromQuery] int? count)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
-    {
-      return Forbid();
-    }
-
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    var filterModel = tagFilter.Map();
-    filterModel.SemanticMatches = await semanticSearch.Matches(filter);
-    return Ok(repository.Upcoming(id, filter, filterModel, !isAdmin, clientGroups, repeat ?? false, Math.Clamp(count ?? 10, 1, 50)));
+    return Ok(await records.Upcoming(id, filter, tagFilter.Map(), await HttpContext.ClientScope(authClient), repeat ?? false, count ?? 10));
   }
 
   /// <summary>
@@ -173,18 +137,9 @@ public class StreamController(IRecordRepository repository, IAuthorizationClient
   /// <param name="repeat">True, if the records should play endless.</param>
   /// <returns><see cref="Guid" /> or null if no previous record exists.</returns>
   [HttpPost("previous/{id:Guid}")]
+  [RequireAdminPermission(Permissions.Records.View)]
   public async Task<ActionResult<Record?>> Previous(Guid id, [FromBody] Contracts.Recordings.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] bool? repeat)
   {
-    if (await HttpContext.IsAdminWithout(authClient, Permissions.Records.View))
-    {
-      return Forbid();
-    }
-
-    var isAdmin = HttpContext.IsAdmin();
-    var clientGroups = await HttpContext.ClientGroups(authClient);
-    var filterModel = tagFilter.Map();
-    filterModel.SemanticMatches = await semanticSearch.Matches(filter);
-    return repository.Previous(id, filter, filterModel, !isAdmin, clientGroups, repeat ?? false);
+    return await records.Previous(id, filter, tagFilter.Map(), await HttpContext.ClientScope(authClient), repeat ?? false);
   }
-
 }

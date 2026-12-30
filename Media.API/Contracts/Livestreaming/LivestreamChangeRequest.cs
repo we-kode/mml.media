@@ -4,6 +4,7 @@ using Media.Application.Types.Livestreaming;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
 
 namespace Media.API.Contracts.Livestreaming
 {
@@ -54,5 +55,12 @@ namespace Media.API.Contracts.Livestreaming
     /// List of groups the record is assigned to.
     /// </summary>
     public ICollection<Group> Groups { get; set; } = groups ?? [];
+
+    /// <summary>
+    /// Whether the request changes the groups of the livestream.
+    /// </summary>
+    /// <param name="existing">The stored livestream or null for a new one.</param>
+    public bool ChangesGroups(LivestreamSettings? existing) =>
+      !(existing?.Groups.Select(g => g.Id) ?? []).ToHashSet().SetEquals(Groups.Select(g => g.Id));
   }
 }

@@ -3,6 +3,7 @@ using Media.API.Authorization;
 using Media.API.Contracts;
 using Media.API.Contracts.Backup;
 using Media.API.Extensions;
+using Media.API.Services.Backup;
 using Media.API.Services.ClientAccess;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories.Backup;
@@ -30,7 +31,7 @@ namespace Media.API.Controllers.Backup;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
-public class BackupController(IBackupService backupService, IBackupRepository backupRepository, IRecordBackupService recordBackups, IAuthorizationClient authClient) : ControllerBase
+public class BackupController(IBackupService backupService, IBackupRepository backupRepository, IRecordBackupService recordBackups, BackupStatusService backupStatus, IAuthorizationClient authClient) : ControllerBase
 {
   /// <summary>
   /// Returns the state of the backup and what is asked for new uploads. Size and free space are only returned to admins, who may change the
@@ -38,26 +39,8 @@ public class BackupController(IBackupService backupService, IBackupRepository ba
   /// </summary>
   [HttpGet("status")]
   [RequirePermission(Permissions.Records.View, Permissions.Records.Upload, Permissions.Settings.Backup)]
-  public async Task<BackupStatusResponse> Status()
-  {
-    var status = await backupService.Status().ConfigureAwait(false);
-    var settings = backupService.Settings();
-    var showsUsage = await HttpContext.HasPermission(authClient, Permissions.Settings.Backup);
-    var isSetUp = backupService.ConnectedDrive != null && status.State != BackupTargetState.NotConfigured;
-    var counts = isSetUp ? await backupRepository.Counts().ConfigureAwait(false) : new BackupCounts(0, 0, null);
-    return new BackupStatusResponse
-    {
-      State = status.State,
-      IsSetUp = isSetUp,
-      TotalBytes = showsUsage ? status.TotalBytes : null,
-      FreeBytes = showsUsage ? status.FreeBytes : null,
-      UsesSession = settings.Rule.Uses(BackupPartType.Session),
-      UsesSessionName = settings.Rule.Uses(BackupPartType.SessionName),
-      Waiting = counts.Waiting,
-      Problems = counts.Problems,
-      IsDelayed = status.State != BackupTargetState.Connected && counts.WaitingSince < DateTime.UtcNow.AddDays(-1),
-    };
-  }
+  public async Task<BackupStatusResponse> Status() =>
+    await backupStatus.Status(showsUsage: await HttpContext.HasPermission(authClient, Permissions.Settings.Backup)).ConfigureAwait(false);
 
   /// <summary>
   /// Returns the number of the next session of a day.

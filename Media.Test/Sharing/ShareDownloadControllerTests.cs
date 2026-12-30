@@ -46,7 +46,7 @@ public class ShareDownloadControllerTests : IDisposable
 
   private ShareDownloadController Create()
   {
-    return new ShareDownloadController(links.Object, records.Object, new ShareArchiveService(records.Object, covers.Object), revoker.Object, new SharePages(new ShareStyling()))
+    return new ShareDownloadController(links.Object, records.Object, new ShareArchiveService(records.Object, covers.Object), revoker.Object, new SharePages(new ShareStyling()), new ShareListening(links.Object))
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { Response = { Body = body } } },
     };

@@ -1,8 +1,10 @@
 ﻿using Media.Application.Models.ClientAccess;
+using Media.Application.Models.Messaging;
 using Media.Application.Types.Messaging;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
 
 namespace Media.API.Contracts.Messaging;
 
@@ -54,4 +56,25 @@ public class NotificationChangeRequest
   /// Groups whose clients the notification is shown to. Without groups and clients it is shown to all clients.
   /// </summary>
   public ICollection<Group> Groups { get; set; } = [];
+
+  /// <summary>
+  /// Whether the end of the validity is after its start.
+  /// </summary>
+  public bool IsValid() => !ValidFrom.HasValue || !ValidTo.HasValue || ValidFrom < ValidTo;
+
+  /// <summary>
+  /// Whether the request changes the groups or clients, which receive the notification.
+  /// </summary>
+  /// <param name="existing">The stored notification or null for a new one.</param>
+  public bool ChangesTargets(Notification? existing) =>
+    !(existing?.Groups.Select(g => g.Id) ?? []).ToHashSet().SetEquals(Groups.Select(g => g.Id))
+    || !(existing?.ClientIds ?? []).ToHashSet().SetEquals(ClientIds);
+
+  /// <summary>
+  /// Whether the request changes the text, severity or validity of the notification.
+  /// </summary>
+  /// <param name="existing">The stored notification or null for a new one.</param>
+  public bool ChangesContent(Notification? existing) =>
+    existing == null || existing.Title != Title || existing.Message != Message || existing.Severity != Severity
+    || existing.ValidFrom != ValidFrom || existing.ValidTo != ValidTo;
 }

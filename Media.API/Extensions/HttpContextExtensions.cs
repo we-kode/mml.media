@@ -1,5 +1,6 @@
 ﻿using Media.API.Authorization;
 using Media.API.Services.ClientAccess;
+using Media.Application.Models.ClientAccess;
 using Microsoft.AspNetCore.Http;
 using OpenIddict.Abstractions;
 using System;
@@ -46,6 +47,15 @@ public static class HttpContextExtensions
   }
 
   /// <summary>
+  /// Returns which records and livestreams the requester may access.
+  /// </summary>
+  /// <param name="context"><see cref="HttpContext"/></param>
+  /// <param name="authorization">Client of the identity service.</param>
+  /// <returns>The scope of the admin or client.</returns>
+  public static async Task<ClientScope> ClientScope(this HttpContext context, IAuthorizationClient authorization) =>
+    new(context.IsAdmin(), await context.ClientGroups(authorization));
+
+  /// <summary>
   /// Loads the current permissions of the admin of the request. They are loaded once per request.
   /// </summary>
   /// <param name="context"><see cref="HttpContext"/></param>
@@ -74,14 +84,4 @@ public static class HttpContextExtensions
   /// <returns>True, if the request is from an admin with one of the permissions.</returns>
   public static async Task<bool> HasPermission(this HttpContext context, IAuthorizationClient authorization, params string[] anyOf)
     => (await context.AdminPermissions(authorization)).HasAny(anyOf);
-
-  /// <summary>
-  /// Determines if the request is from an admin who currently has none of the given permissions. Clients are not affected.
-  /// </summary>
-  /// <param name="context"><see cref="HttpContext"/></param>
-  /// <param name="authorization">Client of the identity service.</param>
-  /// <param name="anyOf">Permissions of which at least one is required.</param>
-  /// <returns>True, if the request is from an admin without any of the permissions.</returns>
-  public static async Task<bool> IsAdminWithout(this HttpContext context, IAuthorizationClient authorization, params string[] anyOf)
-    => context.IsAdmin() && !await context.HasPermission(authorization, anyOf);
 }

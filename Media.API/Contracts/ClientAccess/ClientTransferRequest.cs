@@ -14,4 +14,9 @@ public class ClientTransferRequest
   /// Id of the client, who receives the data.
   /// </summary>
   public string TargetClientId { get; set; } = string.Empty;
+
+  /// <summary>
+  /// Whether two different clients are given.
+  /// </summary>
+  public bool IsValid() => !string.IsNullOrWhiteSpace(SourceClientId) && !string.IsNullOrWhiteSpace(TargetClientId) && SourceClientId != TargetClientId;
 }

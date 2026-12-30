@@ -237,7 +237,7 @@ public class BackupRuleTests
     var repository = new Mock<ISettingRepository>();
     repository.Setup(r => r.Get(BackupSettings.SettingKey, It.IsAny<string>())).Returns(() => stored);
     repository.Setup(r => r.Save(BackupSettings.SettingKey, It.IsAny<string>())).Callback((string _, string value) => stored = value);
-    var controller = new BackupController(new BackupService(Mock.Of<IBackupTarget>(), repository.Object), Mock.Of<IBackupRepository>(), Mock.Of<IRecordBackupService>(), Mock.Of<IAuthorizationClient>());
+    var controller = new BackupController(new BackupService(Mock.Of<IBackupTarget>(), repository.Object), Mock.Of<IBackupRepository>(), Mock.Of<IRecordBackupService>(), null!, Mock.Of<IAuthorizationClient>());
 
     Assert.Equal("2024-05-11/106 Titel.mp3", controller.Preview(new BackupPreviewRequest(Values)).Value!.Path);
     Assert.IsType<BadRequestResult>(controller.Save(new BackupSettings { Rule = Rule([]) }));

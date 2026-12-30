@@ -1,5 +1,6 @@
 using Media.API.Contracts.ClientAccess;
 using Media.API.Controllers.ClientAccess;
+using Media.API.Extensions;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories.ClientAccess;
 using Media.Application.Models.ClientAccess;
@@ -47,7 +48,7 @@ public class FavoriteControllerTests
       new() { Type = FavoriteChangeType.RemoveEntry, ListId = Guid.NewGuid(), RecordId = Guid.NewGuid() },
     };
 
-    Assert.Equal(4, FavoriteController.Normalize(changes)!.Count);
+    Assert.Equal(4, FavoriteChangeExtensions.Normalize(changes)!.Count);
   }
 
   [Fact]
@@ -57,7 +58,7 @@ public class FavoriteControllerTests
     var add = Add();
     add.Title = new string('t', 400);
 
-    FavoriteController.Normalize([upsert, add]);
+    FavoriteChangeExtensions.Normalize([upsert, add]);
 
     Assert.Equal(200, upsert.Name!.Length);
     Assert.Equal(300, add.Title.Length);
@@ -79,16 +80,16 @@ public class FavoriteControllerTests
   [MemberData(nameof(InvalidChanges))]
   public void Normalize_RejectsInvalidChanges(FavoriteChange change)
   {
-    Assert.Null(FavoriteController.Normalize([Upsert(), change]));
+    Assert.Null(FavoriteChangeExtensions.Normalize([Upsert(), change]));
   }
 
   [Fact]
   public void Normalize_RejectsEmptyAndTooLargeBatches()
   {
-    Assert.Null(FavoriteController.Normalize([]));
-    Assert.Null(FavoriteController.Normalize(null));
-    Assert.Null(FavoriteController.Normalize([.. Enumerable.Range(0, FavoriteController.MaxChanges + 1).Select(_ => Upsert())]));
-    Assert.NotNull(FavoriteController.Normalize([.. Enumerable.Range(0, FavoriteController.MaxChanges).Select(_ => Upsert())]));
+    Assert.Null(FavoriteChangeExtensions.Normalize([]));
+    Assert.Null(FavoriteChangeExtensions.Normalize(null));
+    Assert.Null(FavoriteChangeExtensions.Normalize([.. Enumerable.Range(0, FavoriteChangeExtensions.MaxChanges + 1).Select(_ => Upsert())]));
+    Assert.NotNull(FavoriteChangeExtensions.Normalize([.. Enumerable.Range(0, FavoriteChangeExtensions.MaxChanges).Select(_ => Upsert())]));
   }
 
   [Fact]

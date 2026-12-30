@@ -81,11 +81,11 @@ public class LivestreamControllerTests
       claims.Add(new Claim(Claims.Role, role));
     }
 
-    return new LivestreamController(repository.Object, authClient.Object, validator.Object, devices.Object, channelClient.Object, reconciler.Object,
+    return new LivestreamController(new LivestreamService(repository.Object, validator.Object, devices.Object, channelClient.Object, reconciler.Object,
       new LiveChannelManager(repository.Object, reconciler.Object, null!, Mock.Of<ILivestreamNotifier>(), NullLoggerFactory.Instance),
       new LivestreamSourceTester(Mock.Of<IServiceProvider>(), devices.Object, new Media.Infrastructure.Services.Livestreaming.LivestreamSourceValidator(new LivestreamOptions())),
       new LivestreamSourceChanges(repository.Object, protector),
-      mediaMtx.Object)
+      mediaMtx.Object), authClient.Object)
     {
       ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) } },
     };

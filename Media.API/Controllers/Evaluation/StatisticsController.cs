@@ -65,18 +65,7 @@ public class StatisticsController(
   /// </summary>
   [HttpGet("status")]
   [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
-  public StatisticsStatus Status()
-  {
-    var (firstDay, firstYear) = repository.Range();
-    return new StatisticsStatus
-    {
-      Enabled = StatisticsSettings.Enabled(settings.Get(StatisticsSettings.EnabledKey, string.Empty)),
-      RetentionDays = StatisticsSettings.RetentionDays(settings.Get(StatisticsSettings.RetentionDaysKey, string.Empty)),
-      Years = StatisticsSettings.Years(settings.Get(StatisticsSettings.YearsKey, string.Empty)),
-      FirstDay = firstDay,
-      FirstYear = firstYear,
-    };
-  }
+  public StatisticsStatus Status() => settings.LoadStatisticsStatus(repository);
 
   /// <summary>
   /// Returns the key figures of the period and of the period before with the same length.
@@ -228,7 +217,7 @@ public class StatisticsController(
 
   private ActionResult<T> Evaluate<T>(DateOnly from, DateOnly to, bool yearly, Func<StatisticsPeriod, T> evaluate)
   {
-    var invalid = from > to || (yearly ? to.Year - from.Year >= StatisticsLimits.MaxYears : to.DayNumber - from.DayNumber >= StatisticsLimits.MaxDays);
-    return invalid ? BadRequest() : evaluate(new StatisticsPeriod { From = from, To = to, Yearly = yearly });
+    var period = new StatisticsPeriod { From = from, To = to, Yearly = yearly };
+    return period.IsValid() ? evaluate(period) : BadRequest();
   }
 }

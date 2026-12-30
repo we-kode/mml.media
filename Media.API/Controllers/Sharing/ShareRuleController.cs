@@ -64,7 +64,7 @@ public class ShareRuleController(IShareRuleRepository repository, IShareLinkRevo
   [RequirePermission(Permissions.ShareRules.Create, Permissions.ShareRules.Edit)]
   public async Task<IActionResult> Save([FromBody] ShareRuleRequest request)
   {
-    if (!request.AllRecords && request.Genres.Count + request.Albums.Count + request.Artists.Count == 0)
+    if (!request.IsValid())
     {
       return BadRequest();
     }

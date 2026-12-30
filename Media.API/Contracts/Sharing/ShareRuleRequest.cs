@@ -45,4 +45,9 @@ public class ShareRuleRequest
   /// Ids of the artists the rule matches.
   /// </summary>
   public IList<Guid> Artists { get; set; } = [];
+
+  /// <summary>
+  /// Whether the rule matches all records or has at least one criterion.
+  /// </summary>
+  public bool IsValid() => AllRecords || Genres.Count + Albums.Count + Artists.Count > 0;
 }
