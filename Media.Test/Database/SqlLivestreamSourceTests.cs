@@ -1,13 +1,10 @@
-using Media.Application.Contracts.Repositories;
-using Media.Application.Models;
-using Media.Application.Models.Options;
-using Media.Application.Types;
+using Media.Application.Models.Livestreaming;
+using Media.Application.Types.Livestreaming;
 using Media.DBContext;
-using Media.Infrastructure.Repositories;
+using Media.Infrastructure.Repositories.Livestreaming;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Moq;
 using Npgsql;
 using System;
 using System.Linq;
@@ -39,7 +36,7 @@ public sealed class SqlLivestreamSourceTests : IAsyncLifetime
     connection = new NpgsqlConnectionStringBuilder(Server) { Database = $"media_test_{Guid.NewGuid():N}" }.ConnectionString;
     using var context = Context();
     await context.Database.MigrateAsync();
-    repository = new SqlLivestreamRepository(Context, new Mock<IGroupRepository>().Object);
+    repository = new SqlLivestreamRepository(Context);
   }
 
   public async ValueTask DisposeAsync()

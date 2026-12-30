@@ -1,6 +1,6 @@
 using Media.DBContext;
 using Media.DBContext.Models;
-using Media.Infrastructure.Repositories;
+using Media.Infrastructure.Repositories.Sharing;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using System;

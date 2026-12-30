@@ -1,4 +1,5 @@
 using Media.API;
+using Media.API.Extensions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -29,7 +30,7 @@ public class ApiVersioningTests : IAsyncLifetime
     builder.Logging.ClearProviders();
     builder.WebHost.UseUrls("http://127.0.0.1:0");
     builder.Services.AddControllers().AddApplicationPart(typeof(Startup).Assembly);
-    Startup.ConfigureApiServices(builder.Services);
+    builder.Services.AddVersionedApi();
     app = builder.Build();
     app.MapControllers();
     await app.StartAsync(TestContext.Current.CancellationToken);
@@ -95,7 +96,7 @@ public class ApiVersioningTests : IAsyncLifetime
     Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", "Development");
     try
     {
-      Startup.ConfigureApiServices(builder.Services);
+      builder.Services.AddVersionedApi();
     }
     finally
     {

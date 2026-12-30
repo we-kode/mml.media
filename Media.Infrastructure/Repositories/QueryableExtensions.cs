@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 
@@ -20,4 +21,15 @@ public static class QueryableExtensions
   {
     return query.Where(negate ? Expression.Lambda<Func<T, bool>>(Expression.Not(predicate.Body), predicate.Parameters) : predicate);
   }
+
+  /// <summary>
+  /// Loads a chunk of the entries and counts all of them.
+  /// </summary>
+  /// <param name="query">The ordered entries.</param>
+  /// <param name="skip">Offset of the chunk.</param>
+  /// <param name="take">Size of the chunk.</param>
+  /// <param name="map">Creates the model of an entry.</param>
+  /// <returns>The number of all entries and the chunk.</returns>
+  public static (int TotalCount, List<TModel> Items) Page<T, TModel>(this IQueryable<T> query, int skip, int take, Expression<Func<T, TModel>> map) =>
+    (query.Count(), [.. query.Skip(skip).Take(take).Select(map)]);
 }

@@ -1,6 +1,6 @@
 using Media.Application.Models.Federation;
 using Media.Infrastructure.IO;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Federation;
 using Microsoft.Extensions.Caching.Memory;
 using System.Collections.Generic;
 using System.Threading.Tasks;

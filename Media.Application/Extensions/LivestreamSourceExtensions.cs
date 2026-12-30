@@ -1,5 +1,5 @@
-using Media.Application.Models;
-using Media.Application.Types;
+using Media.Application.Models.Livestreaming;
+using Media.Application.Types.Livestreaming;
 using System;
 using System.Linq;
 using System.Text.RegularExpressions;

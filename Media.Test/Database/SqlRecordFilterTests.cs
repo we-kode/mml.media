@@ -1,10 +1,9 @@
-using Media.Application.Constants;
-using Media.Application.Contracts.Repositories;
+using Media.Application.Constants.Recordings;
+using Media.Application.Contracts.Repositories.Recordings;
 using Media.DBContext;
 using Media.DBContext.Models;
-using Media.Infrastructure.Repositories;
+using Media.Infrastructure.Repositories.Recordings;
 using Microsoft.EntityFrameworkCore;
-using Moq;
 using Npgsql;
 using System;
 using System.Collections.Generic;
@@ -12,7 +11,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Record = Media.DBContext.Models.Record;
-using TagFilter = Media.Application.Contracts.Repositories.TagFilter;
+using TagFilter = Media.Application.Contracts.Repositories.Recordings.TagFilter;
 
 namespace Media.Test.Database;
 
@@ -54,7 +53,7 @@ public sealed class SqlRecordFilterTests : IAsyncLifetime
       Record("both", jazzGenre, artist, firstGroup, secondGroup),
       Record("only second", null, artist, secondGroup));
     await context.SaveChangesAsync();
-    repository = new SqlRecordsRepository(Context, new Mock<IGroupRepository>().Object);
+    repository = new SqlRecordsRepository(Context);
   }
 
   public async ValueTask DisposeAsync()
@@ -119,6 +118,20 @@ public sealed class SqlRecordFilterTests : IAsyncLifetime
 
     Assert.Null(repository.Next(Guid.NewGuid(), null, new TagFilter { ExcludedGroups = [first, second] }, true, [first, second], true, false));
     Assert.Null(repository.Next(Guid.NewGuid(), null, new TagFilter(), true, [], true, false));
+  }
+
+  [Fact]
+  public void Shuffle_ReachesEveryRecord()
+  {
+    RequireDatabase();
+    var visible = repository.List(null, new TagFilter(), true, [first, second], 0, 100).Items.Select(r => r.RecordId).ToHashSet();
+
+    var played = Enumerable.Range(0, 100)
+      .Select(_ => repository.Next(Guid.NewGuid(), null, new TagFilter(), true, [first, second], false, true)!.RecordId)
+      .ToHashSet();
+
+    Assert.Equal(3, visible.Count);
+    Assert.Equal(visible, played);
   }
 
   [Fact]

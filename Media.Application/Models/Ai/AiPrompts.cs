@@ -1,4 +1,5 @@
-using Media.Application.Types;
+using Media.Application.Models.Library;
+using Media.Application.Types.Ai;
 using System;
 using System.Collections.Generic;
 using System.Linq;

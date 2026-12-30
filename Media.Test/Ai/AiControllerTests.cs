@@ -1,18 +1,20 @@
-using Media.API.Contracts;
-using System.Security.Claims;
-using Microsoft.AspNetCore.Http;
-using Media.API.Controllers;
-using Media.API.Services;
+using Media.API.Contracts.Ai;
+using Media.API.Controllers.Ai;
+using Media.API.Services.Ai;
+using Media.API.Services.ClientAccess;
 using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Repositories.Ai;
+using Media.Application.Contracts.Services.Ai;
 using Media.Application.Models.Ai;
-using Media.Application.Types;
+using Media.Application.Types.Ai;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -34,10 +36,10 @@ public class AiControllerTests
   {
     settings.Setup(s => s.GetByPrefix(AiSettings.Prefix)).Returns(() => new Dictionary<string, string>(values));
     settings.Setup(s => s.Save(It.IsAny<string>(), It.IsAny<string>())).Callback<string, string>((key, value) => values[key] = value);
-    service = new AiSettingsService(settings.Object, vectors.Object, new EphemeralDataProtectionProvider(), client.Object, scheduler.Object, activity);
+    service = new AiSettingsService(settings.Object, vectors.Object, new EphemeralDataProtectionProvider(), scheduler.Object, activity);
   }
 
-  private AiController Create() => new(service, ai.Object, suggester.Object, activity, new Mock<IAuthorizationClient>().GrantAll().Object)
+  private AiController Create() => new(service, new AiConnectionTester(service, client.Object), ai.Object, new AiSuggestionService(service, suggester.Object), new AiJobService(ai.Object, activity, service), new Mock<IAuthorizationClient>().GrantAll().Object)
   {
     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", TestEnvironment.AdminSubject), new Claim("role", "Admin")], "test")) } },
   };
@@ -141,7 +143,7 @@ public class AiControllerTests
       .Callback<AiConfiguration, string, string, System.Threading.CancellationToken>((configuration, _, _, _) => used = configuration)
       .ReturnsAsync(("OK", false));
 
-    Assert.True((await service.Test("chat", SharedRequest(chatEndpoint, key: "sk-shared")))!.Success);
+    Assert.True((await new AiConnectionTester(service, client.Object).Test("chat", SharedRequest(chatEndpoint, key: "sk-shared")))!.Success);
 
     Assert.Equal(new AiEndpoint(expectedUrl, "model", expectedKey), used!.Chat);
     Assert.Empty(values);

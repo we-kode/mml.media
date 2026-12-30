@@ -1,5 +1,5 @@
 using Media.Application.Models.Federation;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Federation;
 using System.Net;
 using Xunit;
 

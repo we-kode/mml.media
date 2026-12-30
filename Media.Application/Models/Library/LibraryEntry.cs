@@ -1,3 +1,5 @@
+using Media.Application.Models.Recordings;
+using Media.Application.Models.Sharing;
 using System;
 
 namespace Media.Application.Models.Library;

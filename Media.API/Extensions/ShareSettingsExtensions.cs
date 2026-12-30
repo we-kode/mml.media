@@ -1,5 +1,5 @@
 using Media.Application.Contracts.Repositories;
-using Media.Application.Models.Options;
+using Media.Application.Models.Sharing;
 
 namespace Media.API.Extensions;
 

@@ -1,9 +1,9 @@
-using Media.Application.Contracts.Services;
-using Media.Application.Types;
+using Media.API.Extensions;
+using Media.Application.Contracts.Services.Federation;
+using Media.Application.Types.Federation;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using System;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Threading.Tasks;
@@ -17,7 +17,7 @@ public class FederationPeerAuthenticationHandler(
   IOptionsMonitor<AuthenticationSchemeOptions> options,
   ILoggerFactory logger,
   UrlEncoder encoder,
-  IFederationService federationService) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+  IFederationTrustService trustService) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
   /// <summary>
   /// Name of the authentication scheme.
@@ -31,13 +31,12 @@ public class FederationPeerAuthenticationHandler(
 
   protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
   {
-    var header = Request.Headers.Authorization.ToString();
-    if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+    if (Request.BearerToken() is not { } assertion)
     {
       return AuthenticateResult.NoResult();
     }
 
-    var authenticated = await federationService.Authenticate(header["Bearer ".Length..].Trim(), PeerState.PendingApproval, PeerState.ResponsePending, PeerState.Linked);
+    var authenticated = await trustService.Authenticate(assertion, PeerState.PendingApproval, PeerState.ResponsePending, PeerState.Linked);
     if (authenticated == null)
     {
       return AuthenticateResult.Fail("Invalid assertion.");

@@ -1,5 +1,5 @@
 using Media.Application.Contracts.IO;
-using Media.Application.Models;
+using Media.Application.Models.Recordings;
 using System;
 using System.Collections.Generic;
 using System.Globalization;

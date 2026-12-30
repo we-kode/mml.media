@@ -1,9 +1,9 @@
-using Media.API.Services;
-using Media.Application.Constants;
-using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
-using Media.Application.Models.Options;
-using Media.Application.Types;
+using Media.API.Services.Livestreaming;
+using Media.Application.Constants.Livestreaming;
+using Media.Application.Contracts.Repositories.Livestreaming;
+using Media.Application.Contracts.Services.Livestreaming;
+using Media.Application.Models.Livestreaming;
+using Media.Application.Types.Livestreaming;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System;

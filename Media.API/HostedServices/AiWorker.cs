@@ -1,9 +1,10 @@
+using Media.API.Extensions;
 using Media.API.Middleware;
-using Media.API.Services;
-using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
+using Media.API.Services.Ai;
+using Media.Application.Contracts.Repositories.Ai;
+using Media.Application.Contracts.Services.Ai;
 using Media.Application.Models.Ai;
-using Media.Application.Types;
+using Media.Application.Types.Ai;
 using Media.Infrastructure.Exceptions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -39,7 +40,7 @@ internal class AiWorker(
 
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
-    await Startup.RetryTransient("Vector store", vectorStore.Ensure, TimeSpan.FromMinutes(5)).ConfigureAwait(false);
+    await InfrastructureStartup.Retry("Vector store", vectorStore.Ensure, TimeSpan.FromMinutes(5)).ConfigureAwait(false);
     await Task.WhenAll(Run(preparation: false, stoppingToken), Run(preparation: true, stoppingToken)).ConfigureAwait(false);
   }
 

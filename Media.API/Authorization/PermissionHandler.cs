@@ -1,5 +1,5 @@
 using Media.API.Extensions;
-using Media.API.Services;
+using Media.API.Services.ClientAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using System.Threading.Tasks;

@@ -1,28 +1,26 @@
 ﻿using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
 using Autofac;
-using Media.API.Authentication;
 using Media.API.Extensions;
 using Media.API.Filters;
 using Media.API.HostedServices;
 using Media.API.Middleware;
-using Media.API.Services;
-using Media.API.Share;
+using Media.API.Services.Ai;
+using Media.API.Services.Evaluation;
+using Media.API.Services.Sharing;
 using Media.API.Sockets;
 using Media.Application.Constants;
-using Media.Application.Consumers;
-using Media.Application.Contracts.Services;
-using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Services.Ai;
+using Media.Application.Contracts.Services.Federation;
 using Media.Application.Models.Federation;
-using Media.Application.Models.Options;
+using Media.Application.Models.Livestreaming;
+using Media.Application.Models.Sharing;
 using Media.DBContext;
-using Media.Infrastructure.IO;
-using Media.Infrastructure.Repositories;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Ai;
+using Media.Infrastructure.Services.Federation;
 using Messages.Events;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -36,20 +34,13 @@ using Rebus.Config;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using System;
 using System.IO;
-using System.Net.Http;
 using System.Threading.RateLimiting;
-using System.Threading.Tasks;
 
 namespace Media.API;
 
 public class Startup(IConfiguration configuration)
 {
   public IConfiguration Configuration { get; } = configuration;
-
-  private readonly Uri issuer = new(configuration["OpenId:Issuer"] ?? throw new ArgumentNullException("OpenId:Issuer"));
-
-  private static readonly TimeSpan InfrastructureTimeout = TimeSpan.FromSeconds(60);
-  private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(10);
 
   private readonly FederationOptions federationOptions = (configuration.GetSection("Federation").Get<FederationOptions>() ?? new FederationOptions())
     .UseIssuerAsDefault(configuration["OpenId:Issuer"]);
@@ -67,12 +58,7 @@ public class Startup(IConfiguration configuration)
     services.AddMemoryCache();
     ConfigureFolders();
     services.AddControllers(options => options.Filters.Add<LegacyClientCoverFilter>());
-    ConfigureLocaleServices(services);
-    ConfigureApiServices(services);
-    ConfigureMBusServices(services);
-    ConfigureCorsServices(services);
-    ConfigureAuth(services);
-    ConfigureRateLimits(services);
+    services.AddValidationMessages().AddVersionedApi().AddMessageBus(Configuration).AddOpenCors().AddAuth(Configuration).AddRateLimits();
     services.AddHostedService<MigrateBitrates>();
     services.AddHostedService<MigrateCovers>();
     services.AddHostedService<CleanupCovers>();
@@ -133,163 +119,6 @@ public class Startup(IConfiguration configuration)
         Directory.CreateDirectory(path);
       }
     }
-  }
-
-  private static void ConfigureLocaleServices(IServiceCollection services)
-  {
-    services.AddMvc().AddDataAnnotationsLocalization(options =>
-    {
-      options.DataAnnotationLocalizerProvider = (type, factory) =>
-          factory.Create(typeof(Resources.ValidationMessages));
-    });
-  }
-
-  internal static void ConfigureApiServices(IServiceCollection services)
-  {
-    services.AddApiVersioning(config =>
-    {
-      config.ApiVersionReader = new UrlSegmentApiVersionReader();
-    }).AddMvc().AddApiExplorer(options =>
-    {
-      options.GroupNameFormat = "'v'VV";
-      options.SubstituteApiVersionInUrl = true;
-      options.SubstitutionFormat = "VV";
-    });
-    services.AddEndpointsApiExplorer();
-    if (Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") == "Development")
-    {
-      // configuring Swagger/OpenAPI. More at https://aka.ms/aspnetcore/swashbuckle
-      services.AddSwaggerGen(config =>
-      {
-        config.EnableAnnotations();
-        config.CustomSchemaIds(type => type.FullName!.Replace('+', '.'));
-      });
-      services.AddOptions<SwaggerGenOptions>().Configure<IApiVersionDescriptionProvider>((config, provider) =>
-      {
-        foreach (var description in provider.ApiVersionDescriptions)
-        {
-          config.SwaggerDoc(description.GroupName, new OpenApiInfo { Title = "Media Api", Version = description.GroupName });
-        }
-      });
-    }
-  }
-
-  private void ConfigureMBusServices(IServiceCollection services)
-  {
-    // Configure Rebus with RabbitMQ transport
-    var mBusConnection = Configuration.GetMessageBusConnectionString();
-
-    services.AddRebus(mt =>
-      mt.Transport(t => t.UseRabbitMq(mBusConnection, "mml.media.queue")),
-      onCreated: bus => RetryTransient("Message bus", async () =>
-      {
-        // Hier werden alle Abonnements beim Start einmalig registriert
-        await bus.Subscribe<GroupCreated>();
-        await bus.Subscribe<GroupDeleted>();
-        await bus.Subscribe<GroupUpdated>();
-        await bus.Subscribe<ClientStateUpdated>();
-        await bus.Subscribe<AdminPermissionsChanged>();
-      }, InfrastructureTimeout)
-    );
-
-    services.AutoRegisterHandlersFromAssemblyOf<GroupConsumer>();
-    services.AutoRegisterHandlersFromAssemblyOf<AuthorizationClient>();
-  }
-
-  private static void ConfigureCorsServices(IServiceCollection services)
-  {
-    services.AddCors(options =>
-    {
-      options.AddDefaultPolicy(builder =>
-      {
-        builder.AllowAnyOrigin()
-                 .AllowAnyMethod()
-                 .AllowAnyHeader();
-      });
-    });
-  }
-
-  /// <summary>
-  /// Configures the rate limits, which protect the server from clients sending too many requests.
-  /// </summary>
-  /// <param name="services">Services of the application.</param>
-  internal static void ConfigureRateLimits(IServiceCollection services)
-  {
-    static string Partition(HttpContext context) => context.User.FindFirst("sub")?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
-
-    services.AddRateLimiter(options =>
-    {
-      options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-      options.OnRejected = (context, _) =>
-      {
-        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
-        {
-          context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
-        }
-
-        return ValueTask.CompletedTask;
-      };
-      foreach (var (name, (permits, window)) in RateLimits.Policies)
-      {
-        options.AddPolicy(name, context => RateLimitPartition.GetFixedWindowLimiter(Partition(context), _ => new FixedWindowRateLimiterOptions
-        {
-          PermitLimit = permits,
-          Window = window,
-        }));
-      }
-    });
-  }
-
-  internal void ConfigureAuth(IServiceCollection services)
-  {
-    services.AddHttpClient<IAuthorizationClient, AuthorizationClient>(c =>
-    {
-      c.BaseAddress = issuer!;
-    })
-    .ConfigureHttpClient(c =>
-    {
-      c.DefaultRequestHeaders.Add("ClientId", Configuration["ApiClient:ClientId"]);
-      c.DefaultRequestHeaders.Add("ClientSecret", Configuration["ApiClient:ClientSecret"]);
-    });
-
-    services.AddAuthentication(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
-      .AddScheme<AuthenticationSchemeOptions, FederationPeerAuthenticationHandler>(FederationPeerAuthenticationHandler.SchemeName, null);
-
-    services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, Media.API.Authorization.PermissionHandler>();
-    services.AddAuthorizationBuilder()
-      .AddPolicy(Roles.Admin, policy =>
-      {
-        policy.AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
-        policy.RequireAuthenticatedUser();
-        policy.RequireClaim(OpenIddictConstants.Claims.Role, Roles.Admin);
-      })
-      .AddPolicy(Roles.Client, policy =>
-      {
-        policy.AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
-        policy.RequireAuthenticatedUser();
-        policy.RequireClaim(OpenIddictConstants.Claims.Role, Roles.Client);
-      });
-
-    services.AddOpenIddict()
-    .AddValidation(options =>
-    {
-      options.SetIssuer(issuer);
-      options.AddAudiences($"wekode.mml.media/{Env.INSTANCE.ToLower()}");
-      options.UseSystemNetHttp()
-        .ConfigureHttpClient(c =>
-        {
-          c.DefaultRequestHeaders.Add("ClientId", Configuration["ApiClient:ClientId"]);
-          c.DefaultRequestHeaders.Add("ClientSecret", Configuration["ApiClient:ClientSecret"]);
-        })
-        .ConfigureHttpClientHandler(handler =>
-        {
-          if (Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") == "Development")
-          {
-            handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
-          }
-        });
-      options.UseAspNetCore();
-    });
   }
 
   // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
@@ -354,113 +183,15 @@ public class Startup(IConfiguration configuration)
     }
 
     cBuilder.RegisterInstance(factory);
-    MigrateDB(factory);
+    InfrastructureStartup.Migrate(factory);
 
-    cBuilder.RegisterType<SqlAlbumRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlArtistRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlGenreRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlLibraryRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlCoverRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlLanguageRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlSettingsRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlRecordsRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlGroupRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlLivestreamRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlNotificationRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlShareRuleRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlShareQueryRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlShareLinkRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlFavoriteRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlClientSettingsRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlStatisticsRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlStatisticsEvaluationRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterInstance((Configuration.GetSection(ShareOptions.Section).Get<ShareOptions>() ?? new ShareOptions()).LoadShareStyling());
-    cBuilder.RegisterType<SharePages>().SingleInstance();
-    cBuilder.RegisterType<ShareLinkRevoker>().AsImplementedInterfaces();
-    cBuilder.RegisterType<ShareArchiveService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<RecordService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<LibraryService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<CoverService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<RecordValidator>().AsImplementedInterfaces();
-    cBuilder.RegisterType<RecordChangeService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<IndexService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<UploadService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<CoverLoader>().AsImplementedInterfaces();
-    cBuilder.RegisterType<Mp3Inspector>().AsImplementedInterfaces().SingleInstance();
-
-    // ai
-    cBuilder.RegisterType<SqlAiRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlTranscriptRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<PgVectorStore>().AsImplementedInterfaces().SingleInstance();
-    cBuilder.RegisterType<AiSettingsService>().AsSelf().AsImplementedInterfaces();
-    cBuilder.RegisterType<AiJobScheduler>().AsImplementedInterfaces();
-    cBuilder.RegisterType<AiProcessor>().AsImplementedInterfaces();
-    cBuilder.RegisterType<AiPriority>().AsSelf().SingleInstance();
-    cBuilder.RegisterType<AiSuggester>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SemanticSearch>().AsImplementedInterfaces();
-    cBuilder.RegisterType<AudioSegmenter>().AsImplementedInterfaces().SingleInstance();
-    cBuilder.RegisterType<AudioPeaks>().AsImplementedInterfaces().SingleInstance();
-    cBuilder.RegisterType<AudioConverter>().AsImplementedInterfaces().SingleInstance();
-    cBuilder.RegisterType<RecordPeaksService>().AsImplementedInterfaces();
-
-    // backup
-    cBuilder.RegisterInstance(Configuration.GetSection(BackupOptions.Section).Get<BackupOptions>() ?? new BackupOptions());
-    cBuilder.RegisterType<BackupFolder>().AsImplementedInterfaces().SingleInstance();
-    cBuilder.RegisterType<SqlBackupRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<BackupService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<BackupProcessor>().AsImplementedInterfaces();
-    cBuilder.RegisterType<RecordBackupService>().AsImplementedInterfaces();
-
-    // federation
-    cBuilder.RegisterInstance(federationOptions);
-    cBuilder.RegisterType<FederationKeyStore>().UsingConstructor(typeof(FederationOptions)).AsImplementedInterfaces().SingleInstance();
-    cBuilder.RegisterType<FederationAssertionService>().AsImplementedInterfaces().SingleInstance();
-    cBuilder.RegisterType<FederationUploadStore>().AsImplementedInterfaces().SingleInstance();
-    cBuilder.RegisterType<SqlFederationPeerRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlFederationAuditRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlFederationJobRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlFederationInvitationRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlFederationRuleRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlFederationLinkRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<FederationNotifier>().AsImplementedInterfaces();
-    cBuilder.RegisterType<FederationAuditLogger>().AsImplementedInterfaces();
-    cBuilder.RegisterType<FederationService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<FederationSyncService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<FederationJobProcessor>().AsImplementedInterfaces();
-  }
-
-  private static void MigrateDB(Func<ApplicationDBContext> factory)
-  {
-    RetryTransient("Database", () =>
-    {
-      using var context = factory();
-      if (context.Database.IsRelational())
-      {
-        context.Database.Migrate();
-      }
-
-      InstanceNameGuard.Ensure(new SqlSettingsRepository(factory), Env.INSTANCE);
-      return Task.CompletedTask;
-    }, InfrastructureTimeout).GetAwaiter().GetResult();
-  }
-
-  internal static async Task RetryTransient(string service, Func<Task> action, TimeSpan timeout)
-  {
-    var deadline = DateTime.UtcNow + timeout;
-    var delay = TimeSpan.FromSeconds(1);
-    for (var attempt = 1; ; attempt++)
-    {
-      try
-      {
-        await action();
-        return;
-      }
-      catch (Exception e) when (TransientFailureHandler.IsTransient(e) && DateTime.UtcNow + delay < deadline)
-      {
-        Console.WriteLine($"{service} is not available (attempt {attempt}): {e.GetType().Name}: {e.Message}. Retrying in {delay.TotalSeconds} s.");
-        await Task.Delay(delay);
-        delay = delay * 2 < MaxRetryDelay ? delay * 2 : MaxRetryDelay;
-      }
-    }
+    cBuilder.RegisterShared();
+    cBuilder.RegisterLibrary();
+    cBuilder.RegisterRecordings();
+    cBuilder.RegisterClientAccess();
+    cBuilder.RegisterSharing(Configuration);
+    cBuilder.RegisterAi();
+    cBuilder.RegisterBackup(Configuration);
+    cBuilder.RegisterFederation(federationOptions);
   }
 }

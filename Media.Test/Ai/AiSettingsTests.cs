@@ -1,5 +1,5 @@
 using Media.Application.Models.Ai;
-using Media.Application.Types;
+using Media.Application.Types.Ai;
 using System.Collections.Generic;
 using Xunit;
 

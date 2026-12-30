@@ -1,5 +1,6 @@
 using Media.Application.Models.Federation;
-using Media.Application.Types;
+using Media.Application.Models.Library;
+using Media.Application.Types.Federation;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -52,6 +53,16 @@ public static class FederationRuleExtensions
       .ThenBy(rule => rule.CreatedAt)
       .FirstOrDefault();
   }
+
+  /// <summary>
+  /// Returns whether the rule contains the given genre, artist and album.
+  /// </summary>
+  /// <param name="rule">The rule.</param>
+  /// <param name="reference">The genre, artist and album, null values are ignored.</param>
+  public static bool Contains(this Rule rule, LibraryReference reference) =>
+    (reference.Genre == null || rule.Genres.Any(g => g.GenreId == reference.Genre))
+    && (reference.Artist == null || rule.Artists.Any(a => a.ArtistId == reference.Artist))
+    && (reference.Album == null || rule.Albums.Any(a => a.AlbumId == reference.Album));
 
   private static bool Matches(IEnumerable<string> criterion, string? value)
   {

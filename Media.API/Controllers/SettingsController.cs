@@ -1,25 +1,21 @@
-﻿using Media.API.Authorization;
-using Asp.Versioning;
+﻿using Asp.Versioning;
+using Media.API.Authorization;
 using Media.API.Contracts;
 using Media.API.Extensions;
 using Media.API.Services;
+using Media.API.Services.ClientAccess;
 using Media.Application.Constants;
-using Media.Application.Models.Federation;
-using System.Threading.Tasks;
 using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
+using Media.Application.Extensions;
 using Media.Application.Models;
 using Media.Application.Models.Ai;
-using Media.Application.Models.Statistics;
-using Media.Application.Types;
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
+using Media.Application.Models.Evaluation;
+using Media.Application.Models.Federation;
+using Media.Application.Models.Recordings;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Configuration;
 using OpenIddict.Validation.AspNetCore;
+using System.Threading.Tasks;
 namespace Media.API.Controllers;
 
 [ApiController]
@@ -27,10 +23,8 @@ namespace Media.API.Controllers;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Application.Constants.Roles.Admin)]
-public class SettingsController(ISettingRepository settingsRepository, IConfiguration configuration, IAuthorizationClient authClient) : ControllerBase
+public class SettingsController(ISettingRepository settingsRepository, IAuthorizationClient authClient) : ControllerBase
 {
-  private static readonly Dictionary<string, string> defaultStoragePaths = new() { { "Records", "/records" }, { "Data", "/" } };
-
   /// <summary>
   /// Returns available settings.
   /// </summary>
@@ -46,24 +40,7 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
   /// </summary>
   [HttpGet("storage")]
   [RequirePermission(Permissions.Settings.Storage)]
-  public async Task<StorageResponse> GetStorage([FromServices] IBackupService backupService)
-  {
-    var paths = configuration.GetSection("Storage:Paths").Get<Dictionary<string, string>>();
-    var storages = (paths is { Count: > 0 } ? paths : defaultStoragePaths)
-      .Select(path => ReadUsage(path.Key, path.Value))
-      .OfType<StorageUsage>()
-      .ToList();
-    if (await backupService.Status().ConfigureAwait(false) is { State: BackupTargetState.Connected, TotalBytes: { } total, FreeBytes: { } free })
-    {
-      storages.Add(new StorageUsage { Name = "Backup", TotalBytes = total, FreeBytes = free });
-    }
-
-    return new StorageResponse
-    {
-      Storages = storages,
-      WarningThresholdPercent = StorageWarning.Percent(settingsRepository.Get(StorageWarning.SettingKey, string.Empty))
-    };
-  }
+  public Task<StorageResponse> GetStorage([FromServices] StorageService storages) => storages.Usage();
 
   /// <summary>
   /// Returns available settings.
@@ -94,8 +71,7 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
       return Forbid();
     }
 
-    if ((key == StorageWarning.SettingKey && !StorageWarning.IsValid(value.Value)) || !StatisticsSettings.IsValid(key, value.Value) || AiSettings.IsAiKey(key)
-      || (key == UploadValidation.SettingKey && !UploadValidation.Parse(value.Value).HasValidFileNameFormat()))
+    if (!SettingValidation.IsValid(key, value.Value))
     {
       return BadRequest();
     }
@@ -127,22 +103,4 @@ public class SettingsController(ISettingRepository settingsRepository, IConfigur
     StatisticsSettings.EnabledKey or StatisticsSettings.RetentionDaysKey or StatisticsSettings.YearsKey or StatisticsSettings.RolledUpYearKey => Permissions.Settings.Statistics,
     _ => Permissions.FullAccess,
   };
-
-  private static StorageUsage? ReadUsage(string name, string path)
-  {
-    try
-    {
-      if (!Directory.Exists(path))
-      {
-        return null;
-      }
-
-      var drive = new DriveInfo(path);
-      return new StorageUsage { Name = name, TotalBytes = drive.TotalSize, FreeBytes = drive.AvailableFreeSpace };
-    }
-    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
-    {
-      return null;
-    }
-  }
 }

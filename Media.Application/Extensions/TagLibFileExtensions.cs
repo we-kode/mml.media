@@ -1,4 +1,5 @@
-using Media.Application.Models;
+using Media.Application.Models.Library;
+using Media.Application.Models.Recordings;
 using System.Linq;
 
 namespace Media.Application.Extensions

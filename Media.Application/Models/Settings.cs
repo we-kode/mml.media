@@ -1,4 +1,4 @@
-﻿using Media.Application.Constants;
+﻿using Media.Application.Constants.Recordings;
 using System.Collections.Generic;
 
 namespace Media.Application.Models;

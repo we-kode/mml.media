@@ -1,9 +1,14 @@
 using Media.Application.Extensions;
 using Media.Application.Models;
 using Media.Application.Models.Library;
-using Media.Application.Types;
+using Media.Application.Models.Recordings;
+using Media.Application.Models.Sharing;
+using Media.Application.Types.Ai;
+using Media.Application.Types.Federation;
+using Media.Application.Types.Library;
 using Media.DBContext.Models;
-using Media.Infrastructure.Repositories;
+using Media.Infrastructure.Repositories.Library;
+using Media.Infrastructure.Repositories.Recordings;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Linq;
@@ -272,8 +277,8 @@ public sealed class SqlLibraryTests : LibraryDatabase
       await context.Records.ExecuteUpdateAsync(s => s.SetProperty(r => r.Date, date), TestContext.Current.CancellationToken);
     }
 
-    var records = new SqlRecordsRepository(Context, Moq.Mock.Of<Application.Contracts.Repositories.IGroupRepository>());
-    await records.Update(new Application.Models.Record(record.RecordId, "Title", string.Empty) { TrackNumber = newTrack }, (null, null, null, null));
+    var records = new SqlRecordsRepository(Context);
+    await records.Update(new Application.Models.Recordings.Record(record.RecordId, "Title", string.Empty) { TrackNumber = newTrack }, (null, null, null, null));
 
     var updated = records.GetRecord(record.RecordId);
     Assert.Equal((newTrack, date.AddMinutes(movedBy)), (updated.TrackNumber, updated.Date));

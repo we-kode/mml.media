@@ -44,6 +44,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
+	  <EmbeddedResource Include="Resources\SharePage.html" />
+	  <EmbeddedResource Include="Resources\SharePlayer.js" />
 	  <EmbeddedResource Update="Resources\ValidationMessages.resx">
 	    <Generator>PublicResXFileCodeGenerator</Generator>
 	    <LastGenOutput>ValidationMessages.Designer.cs</LastGenOutput>

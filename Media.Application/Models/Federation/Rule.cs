@@ -1,4 +1,6 @@
-using Media.Application.Types;
+using Media.Application.Models.ClientAccess;
+using Media.Application.Models.Library;
+using Media.Application.Types.Federation;
 using System;
 using System.Collections.Generic;
 

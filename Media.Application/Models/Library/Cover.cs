@@ -1,3 +1,4 @@
+using Media.Application.Models.Recordings;
 using System;
 using System.Collections.Generic;
 

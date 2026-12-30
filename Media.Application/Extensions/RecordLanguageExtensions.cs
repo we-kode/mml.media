@@ -1,5 +1,5 @@
-using Media.Application.Constants;
-using Media.Application.Models;
+using Media.Application.Constants.Library;
+using Media.Application.Models.Library;
 using System;
 using System.Collections.Generic;
 using System.Linq;

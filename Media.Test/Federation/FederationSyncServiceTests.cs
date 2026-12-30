@@ -1,11 +1,15 @@
 using Media.Application.Contracts.IO;
-using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
-using Media.Application.Models;
+using Media.Application.Contracts.Repositories.Federation;
+using Media.Application.Contracts.Repositories.Recordings;
+using Media.Application.Contracts.Services.Federation;
+using Media.Application.Contracts.Services.Recordings;
+using Media.Application.Models.ClientAccess;
 using Media.Application.Models.Federation;
-using Media.Application.Types;
+using Media.Application.Models.Library;
+using Media.Application.Models.Recordings;
+using Media.Application.Types.Federation;
 using Media.Infrastructure.IO;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Federation;
 using Moq;
 using System;
 using System.Collections.Generic;
@@ -17,7 +21,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Xunit;
-using Record = Media.Application.Models.Record;
+using Record = Media.Application.Models.Recordings.Record;
 
 namespace Media.Test.Federation;
 
@@ -65,9 +69,12 @@ public class FederationSyncServiceTests
       && queued.All(job => job.PeerId == peer.PeerId && job.Type == FederationJobType.PushRecord && job.TransactionId.HasValue && recordIds.Contains(job.RecordId!.Value)))), Times.Once);
   }
 
-  private FederationSyncService CreateService() => new(
-    peers.Object, rules.Object, links.Object, jobs.Object, client.Object, audit.Object, auditRepository.Object, notifier.Object, records.Object, recordService.Object, covers.Object,
-    uploadStore, audioInspector.Object, options);
+  private FederationSyncService CreateService() => new(peers.Object, rules.Object, links.Object, jobs.Object, audit.Object, records.Object, uploadStore);
+
+  private FederationRecordSender CreateSender() => new(links.Object, jobs.Object, client.Object, audit.Object, notifier.Object, records.Object, covers.Object, options);
+
+  private FederationRecordReceiver CreateReceiver() => new(
+    peers.Object, rules.Object, links.Object, audit.Object, auditRepository.Object, notifier.Object, records.Object, recordService.Object, covers.Object, uploadStore, audioInspector.Object, options);
 
   private Record AddRecord(string owner = TestEnvironment.Instance, string artist = "Artist A")
   {
@@ -240,7 +247,7 @@ public class FederationSyncServiceTests
       .Setup(c => c.Send(peer.Endpoint, peer.Instance, HttpMethod.Delete, $"records/{link.TransactionId}", null, null))
       .ReturnsAsync(new HttpResponseMessage(status));
 
-    var result = await CreateService().Execute(new FederationJob { Type = FederationJobType.RevokeRecord, RecordId = record.RecordId, PeerId = peer.PeerId }, peer);
+    var result = await CreateSender().Execute(new FederationJob { Type = FederationJobType.RevokeRecord, RecordId = record.RecordId, PeerId = peer.PeerId }, peer);
 
     Assert.Equal(removed, result == FederationJobResult.Success);
     links.Verify(l => l.Delete(peer.PeerId, record.RecordId), removed ? Times.Once : Times.Never);
@@ -250,7 +257,7 @@ public class FederationSyncServiceTests
   [Fact]
   public async Task Execute_RevokeOfRecordWithoutLinkIsDone()
   {
-    var result = await CreateService().Execute(new FederationJob { Type = FederationJobType.RevokeRecord, RecordId = Guid.NewGuid(), PeerId = peer.PeerId }, peer);
+    var result = await CreateSender().Execute(new FederationJob { Type = FederationJobType.RevokeRecord, RecordId = Guid.NewGuid(), PeerId = peer.PeerId }, peer);
 
     Assert.Equal(FederationJobResult.Success, result);
     client.VerifyNoOtherCalls();
@@ -259,7 +266,7 @@ public class FederationSyncServiceTests
   private static readonly string Sha256 = new('a', 64);
 
   private Task<ReceiveResult> Start(SyncedRecord record, Guid? transactionId = null, long size = 100, string? sha256 = null, byte[]? cover = null)
-    => CreateService().StartReceive(peer, transactionId ?? Guid.NewGuid(), record, size, sha256 ?? Sha256, cover);
+    => CreateReceiver().StartReceive(peer, transactionId ?? Guid.NewGuid(), record, size, sha256 ?? Sha256, cover);
 
   [Theory]
   [InlineData("../../etc/passwd")]
@@ -320,7 +327,7 @@ public class FederationSyncServiceTests
   {
     var transactionId = Guid.NewGuid();
     Assert.Equal(ReceiveResult.Pending(0), await Start(Metadata(new string('d', 40)), transactionId));
-    await CreateService().AppendChunk(peer, transactionId, 0, new MemoryStream(new byte[40]));
+    await CreateReceiver().AppendChunk(peer, transactionId, 0, new MemoryStream(new byte[40]));
 
     Assert.Equal(ReceiveResult.Pending(40), await Start(Metadata(new string('d', 40)), transactionId));
   }
@@ -355,9 +362,9 @@ public class FederationSyncServiceTests
   {
     var transactionId = Guid.NewGuid();
     await Start(Metadata(new string('f', 40)), transactionId);
-    await CreateService().AppendChunk(peer, transactionId, 0, new MemoryStream(new byte[30]));
+    await CreateReceiver().AppendChunk(peer, transactionId, 0, new MemoryStream(new byte[30]));
 
-    Assert.Equal(ReceiveResult.Pending(30), await CreateService().CompleteReceive(peer, transactionId));
+    Assert.Equal(ReceiveResult.Pending(30), await CreateReceiver().CompleteReceive(peer, transactionId));
   }
 
   [Fact]
@@ -365,9 +372,9 @@ public class FederationSyncServiceTests
   {
     var transactionId = Guid.NewGuid();
     await Start(Metadata(new string('f', 40)), transactionId);
-    await CreateService().AppendChunk(peer, transactionId, 0, new MemoryStream(new byte[100]));
+    await CreateReceiver().AppendChunk(peer, transactionId, 0, new MemoryStream(new byte[100]));
 
-    Assert.Equal(ReceiveResult.Pending(0), await CreateService().CompleteReceive(peer, transactionId));
+    Assert.Equal(ReceiveResult.Pending(0), await CreateReceiver().CompleteReceive(peer, transactionId));
     Assert.Equal(0, uploadStore.Get(peer.PeerId, transactionId)!.Offset);
   }
 
@@ -377,9 +384,9 @@ public class FederationSyncServiceTests
     var transactionId = Guid.NewGuid();
     var data = RandomNumberGenerator.GetBytes(100);
     await Start(Metadata(new string('f', 40)), transactionId, sha256: Convert.ToHexString(SHA256.HashData(data)));
-    await CreateService().AppendChunk(peer, transactionId, 0, new MemoryStream(data));
+    await CreateReceiver().AppendChunk(peer, transactionId, 0, new MemoryStream(data));
 
-    var exception = await Assert.ThrowsAsync<FederationException>(() => CreateService().CompleteReceive(peer, transactionId));
+    var exception = await Assert.ThrowsAsync<FederationException>(() => CreateReceiver().CompleteReceive(peer, transactionId));
 
     Assert.Equal(FederationErrors.InvalidRecord, exception.Code);
     Assert.Null(uploadStore.Get(peer.PeerId, transactionId));
@@ -395,7 +402,7 @@ public class FederationSyncServiceTests
     auditRepository.Setup(a => a.FindPending(AuditAction.RecordReceived, peer.Instance, transactionId)).Returns(entryId);
 
     await Start(Metadata(new string('d', 40)), transactionId);
-    await CreateService().AppendChunk(peer, transactionId, 0, new MemoryStream(new byte[40]));
+    await CreateReceiver().AppendChunk(peer, transactionId, 0, new MemoryStream(new byte[40]));
 
     audit.Verify(a => a.Log(AuditAction.RecordReceived, AuditStatus.Pending, peer.Instance, TestEnvironment.Instance, transactionId,
       null, It.IsAny<string?>(), null), Times.Once);
@@ -409,7 +416,7 @@ public class FederationSyncServiceTests
     await Start(Metadata(new string('d', 40)), transactionId);
     notifier.Invocations.Clear();
 
-    await CreateService().AppendChunk(peer, transactionId, 10, new MemoryStream(new byte[40]));
+    await CreateReceiver().AppendChunk(peer, transactionId, 10, new MemoryStream(new byte[40]));
 
     notifier.Verify(n => n.Progress(It.IsAny<TransferProgress>()), Times.Never);
   }
@@ -421,10 +428,10 @@ public class FederationSyncServiceTests
     var entryId = Guid.NewGuid();
     var data = RandomNumberGenerator.GetBytes(100);
     await Start(Metadata(new string('f', 40)), transactionId, sha256: Convert.ToHexString(SHA256.HashData(data)));
-    await CreateService().AppendChunk(peer, transactionId, 0, new MemoryStream(data));
+    await CreateReceiver().AppendChunk(peer, transactionId, 0, new MemoryStream(data));
     auditRepository.Setup(a => a.FindPending(AuditAction.RecordReceived, peer.Instance, transactionId)).Returns(entryId);
 
-    await Assert.ThrowsAsync<FederationException>(() => CreateService().CompleteReceive(peer, transactionId));
+    await Assert.ThrowsAsync<FederationException>(() => CreateReceiver().CompleteReceive(peer, transactionId));
 
     audit.Verify(a => a.Log(AuditAction.RecordReceived, AuditStatus.Failed, peer.Instance, TestEnvironment.Instance, transactionId,
       null, It.IsAny<string?>(), entryId), Times.Once);
@@ -435,7 +442,7 @@ public class FederationSyncServiceTests
   {
     var transactionId = Guid.NewGuid();
     await Start(Metadata(new string('d', 40)), transactionId);
-    await CreateService().AppendChunk(peer, transactionId, 0, new MemoryStream(new byte[40]));
+    await CreateReceiver().AppendChunk(peer, transactionId, 0, new MemoryStream(new byte[40]));
     peers.Setup(p => p.GetByInstance(peer.Instance)).Returns(peer);
     var sent = new AuditEntry { EntryId = Guid.NewGuid(), Direction = SyncDirection.Outgoing, Action = AuditAction.RecordPushed, Status = AuditStatus.Pending };
     var received = new AuditEntry
@@ -466,7 +473,7 @@ public class FederationSyncServiceTests
     peers.Setup(p => p.Get(peer.PeerId)).Returns(peer);
     auditRepository.Setup(a => a.FindPending(AuditAction.RecordReceived, peer.Instance, transactionId)).Returns(entryId);
 
-    await CreateService().DiscardStale(DateTime.UtcNow.AddMinutes(1));
+    await CreateReceiver().DiscardStale(DateTime.UtcNow.AddMinutes(1));
 
     Assert.Null(uploadStore.Get(peer.PeerId, transactionId));
     audit.Verify(a => a.Log(AuditAction.RecordReceived, AuditStatus.Failed, peer.Instance, TestEnvironment.Instance, transactionId,
@@ -526,7 +533,7 @@ public class FederationSyncServiceTests
   }
 
   private Task<FederationJobResult> Push(Record record, Guid transactionId)
-    => CreateService().Execute(new FederationJob { Type = FederationJobType.PushRecord, RecordId = record.RecordId, TransactionId = transactionId, PeerId = peer.PeerId }, peer);
+    => CreateSender().Execute(new FederationJob { Type = FederationJobType.PushRecord, RecordId = record.RecordId, TransactionId = transactionId, PeerId = peer.PeerId }, peer);
 
   [Fact]
   public async Task Execute_SendsRecordInChunks()
@@ -549,7 +556,7 @@ public class FederationSyncServiceTests
     SimulatePartner(data, 0);
     var job = new FederationJob { JobId = Guid.NewGuid(), Type = FederationJobType.PushRecord, RecordId = record.RecordId, TransactionId = Guid.NewGuid(), PeerId = peer.PeerId, AuditEntryId = Guid.NewGuid() };
 
-    await CreateService().Execute(job, peer);
+    await CreateSender().Execute(job, peer);
 
     foreach (var offset in new[] { 0L, 1_048_576L, 2_097_152L, 2_500_000L })
     {
@@ -608,7 +615,7 @@ public class FederationSyncServiceTests
     var outgoing = new RecordLink { TransactionId = Guid.NewGuid(), LocalRecordId = Guid.NewGuid(), Direction = SyncDirection.Outgoing };
     links.Setup(l => l.GetByTransaction(peer.PeerId, incoming.TransactionId)).Returns(incoming);
     links.Setup(l => l.GetByTransaction(peer.PeerId, outgoing.TransactionId)).Returns(outgoing);
-    var service = CreateService();
+    var service = CreateReceiver();
 
     Assert.True(await service.ReceiveDeletion(peer, incoming.TransactionId));
     Assert.False(await service.ReceiveDeletion(peer, outgoing.TransactionId));
@@ -624,7 +631,7 @@ public class FederationSyncServiceTests
     var link = new RecordLink { LinkId = Guid.NewGuid(), TransactionId = Guid.NewGuid(), LocalRecordId = Guid.NewGuid(), Direction = SyncDirection.Incoming };
     links.Setup(l => l.GetByTransaction(peer.PeerId, link.TransactionId)).Returns(link);
 
-    var updated = await CreateService().ReceiveUpdate(peer, link.TransactionId, new SyncedRecord { Title = "New title", Artist = "New artist" }, null);
+    var updated = await CreateReceiver().ReceiveUpdate(peer, link.TransactionId, new SyncedRecord { Title = "New title", Artist = "New artist" }, null);
 
     Assert.True(updated);
     recordService.Verify(r => r.UpdateFromOwner(It.Is<Record>(rec => rec.RecordId == link.LocalRecordId && rec.Title == "New title" && rec.Artist == "New artist"), It.IsAny<byte[]>()), Times.Once);
@@ -639,7 +646,7 @@ public class FederationSyncServiceTests
       .Setup(c => c.Send(peer.Endpoint, peer.Instance, HttpMethod.Delete, $"records/{job.TransactionId}", null, null))
       .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.NotFound));
 
-    var result = await CreateService().Execute(job, peer);
+    var result = await CreateSender().Execute(job, peer);
 
     Assert.Equal(FederationJobResult.Success, result);
   }
@@ -649,7 +656,7 @@ public class FederationSyncServiceTests
   {
     var notLinked = new Peer { PeerId = peer.PeerId, Instance = peer.Instance, State = PeerState.ResponsePending };
 
-    var result = await CreateService().Execute(new FederationJob { Type = FederationJobType.PushRecord }, notLinked);
+    var result = await CreateSender().Execute(new FederationJob { Type = FederationJobType.PushRecord }, notLinked);
 
     Assert.False(result.Done);
     client.VerifyNoOtherCalls();
@@ -661,7 +668,7 @@ public class FederationSyncServiceTests
     var record = AddRecord();
     links.Setup(l => l.GetByRecord(peer.PeerId, record.RecordId)).Returns(new RecordLink());
 
-    var result = await CreateService().Execute(new FederationJob { Type = FederationJobType.PushRecord, RecordId = record.RecordId }, peer);
+    var result = await CreateSender().Execute(new FederationJob { Type = FederationJobType.PushRecord, RecordId = record.RecordId }, peer);
 
     Assert.Equal(FederationJobResult.Success, result);
     client.VerifyNoOtherCalls();

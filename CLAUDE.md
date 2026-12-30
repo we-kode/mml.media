@@ -10,6 +10,27 @@
 - `Media.Application` contains application contracts, models, constants, extensions, and message consumers.
 - `Media.Infrastructure` owns filesystem I/O, repositories, and external services.
 - `Media.DBContext` owns EF Core models, extensions, and migrations.
+- Register services in `Media.API/Extensions/ContainerBuilderExtensions.cs` in the method of their module. Background services, which repeat their work, derive from `PeriodicWorker`.
+- `Media.Test` contains the tests; those in `Database` need PostgreSQL (`MEDIA_TEST_DATABASE`).
+
+Controllers, contracts, models, types, constants, repositories, services, and tests are grouped by module below their layer, e.g. `Media.Infrastructure/Services/Ai`, and the namespace follows the folder:
+
+| Module | Content |
+| --- | --- |
+| `Ai` | AI settings, jobs, suggestions, transcripts, semantic search |
+| `Backup` | Backup of records to a folder |
+| `ClientAccess` | Client settings, client data, favorites, groups, authorization |
+| `Evaluation` | Statistics and play reports |
+| `Federation` | Peers, rules, synchronization, audit |
+| `Library` | Genres, artists, albums, languages, covers |
+| `Livestreaming` | Livestreams, MediaMTX, Icecast, HLS |
+| `Messaging` | Announcements |
+| `Recordings` | Records, streaming, peaks, upload, index |
+| `Sharing` | Share links, rules, queries, download pages |
+
+Controllers only contain routing, permissions, the validation of the request, and the status codes. Everything else belongs to a service. Validate requests with an `IsValid()` method on the contract, if the client must receive a plain 400 as before. Admin endpoints need `[RequirePermission]`; endpoints shared by clients and admins need `[RequireAdminPermission]`, which does not affect clients.
+
+Code used by several modules, e.g. settings or permissions, stays directly in the folder of its layer. `Media.DBContext/Models` stays flat, because the EF snapshot contains the full class names. Do not name a module like a class, e.g. `Records`, since the namespace would hide it.
 
 Keep API contracts separate from infrastructure details. Media files are external state and must be handled with validation, bounded paths, authorization, and correct cleanup. Do not modify deployed migrations in place.
 

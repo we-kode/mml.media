@@ -1,10 +1,10 @@
 using Media.Application.Models.Ai;
-using Media.Application.Types;
+using Media.Application.Types.Ai;
 using Media.Infrastructure.Exceptions;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Ai;
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;

@@ -1,3 +1,5 @@
+using Media.Application.Models.Library;
+
 namespace Media.Application.Models.Ai;
 
 /// <summary>

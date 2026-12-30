@@ -1,3 +1,4 @@
+using Media.Application.Models.Library;
 using System.Collections.Generic;
 
 namespace Media.Application.Models.Ai;

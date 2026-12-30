@@ -1,6 +1,4 @@
-using Media.API.Middleware;
-using Media.Application.Contracts.Services;
-using Microsoft.Extensions.Hosting;
+using Media.Application.Contracts.Services.Backup;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Threading;
@@ -11,27 +9,9 @@ namespace Media.API.HostedServices;
 /// <summary>
 /// Writes new and changed records to the backup folder.
 /// </summary>
-internal class BackupWorker(IBackupProcessor processor, ILogger<BackupWorker> logger) : BackgroundService
+internal class BackupWorker(IBackupProcessor processor, ILogger<BackupWorker> logger) : PeriodicWorker(TimeSpan.FromSeconds(30), logger)
 {
-  private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
+  protected override bool RunsOnStartup => false;
 
-  protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-  {
-    using var timer = new PeriodicTimer(Interval);
-    while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
-    {
-      try
-      {
-        await processor.ProcessDue(DateTime.UtcNow, stoppingToken).ConfigureAwait(false);
-      }
-      catch (Exception e) when (TransientFailureHandler.IsTransient(e))
-      {
-        logger.LogWarning("Backup paused, because a service is temporarily unavailable: {Error}", e.GetBaseException().Message);
-      }
-      catch (Exception e) when (e is not OperationCanceledException)
-      {
-        logger.LogError(e, "Backup failed.");
-      }
-    }
-  }
+  protected override Task Work(DateTime nowUtc, CancellationToken stoppingToken) => processor.ProcessDue(nowUtc, stoppingToken);
 }

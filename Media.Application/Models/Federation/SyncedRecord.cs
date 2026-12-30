@@ -1,3 +1,4 @@
+using Media.Application.Models.Library;
 using System;
 
 namespace Media.Application.Models.Federation;

@@ -1,4 +1,4 @@
-using Media.Application.Types;
+using Media.Application.Types.Ai;
 using System;
 
 namespace Media.Application.Models.Ai;

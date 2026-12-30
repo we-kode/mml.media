@@ -1,11 +1,12 @@
 using Media.Application.Contracts.IO;
-using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Repositories.Ai;
+using Media.Application.Contracts.Services.Ai;
+using Media.Application.Contracts.Services.Recordings;
 using Media.Application.Extensions;
 using Media.Application.Models.Ai;
-using Media.Application.Types;
+using Media.Application.Types.Ai;
 using Media.Infrastructure.Exceptions;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Ai;
 using Moq;
 using System;
 using System.Collections.Generic;

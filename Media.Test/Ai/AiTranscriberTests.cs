@@ -1,8 +1,8 @@
 using Media.Application.Contracts.IO;
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Services.Ai;
 using Media.Application.Models.Ai;
 using Media.Infrastructure.Exceptions;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Ai;
 using Moq;
 using System.Collections.Generic;
 using System.Linq;

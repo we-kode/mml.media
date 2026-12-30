@@ -1,9 +1,8 @@
-using Media.Application.Contracts.Repositories;
-using Media.Application.Types;
+using Media.Application.Contracts.Repositories.Recordings;
+using Media.Application.Types.Recordings;
 using Media.DBContext;
-using Media.Infrastructure.Repositories;
+using Media.Infrastructure.Repositories.Recordings;
 using Microsoft.EntityFrameworkCore;
-using Moq;
 using Npgsql;
 using System;
 using System.Collections.Generic;
@@ -36,7 +35,7 @@ public sealed class SqlRecordOrderTests : IAsyncLifetime
     connection = new NpgsqlConnectionStringBuilder(Server) { Database = $"media_test_{Guid.NewGuid():N}" }.ConnectionString;
     using var context = Context();
     await context.Database.MigrateAsync();
-    repository = new SqlRecordsRepository(Context, new Mock<IGroupRepository>().Object);
+    repository = new SqlRecordsRepository(Context);
   }
 
   public async ValueTask DisposeAsync()

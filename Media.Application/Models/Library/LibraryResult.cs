@@ -1,4 +1,4 @@
-using Media.Application.Types;
+using Media.Application.Types.Library;
 using System.Collections.Generic;
 
 namespace Media.Application.Models.Library;

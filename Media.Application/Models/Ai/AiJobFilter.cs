@@ -1,4 +1,4 @@
-using Media.Application.Types;
+using Media.Application.Types.Ai;
 using System;
 using System.Collections.Generic;
 

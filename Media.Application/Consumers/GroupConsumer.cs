@@ -1,6 +1,8 @@
-﻿using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
-using Media.Application.Models;
+﻿using Media.Application.Contracts.Repositories.ClientAccess;
+using Media.Application.Contracts.Repositories.Messaging;
+using Media.Application.Contracts.Repositories.Sharing;
+using Media.Application.Contracts.Services.Sharing;
+using Media.Application.Models.ClientAccess;
 using Messages.Events;
 using Rebus.Handlers;
 using System.Threading.Tasks;

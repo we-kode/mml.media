@@ -1,12 +1,17 @@
 using Media.Application.Constants;
-using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
-using Media.Application.Models;
+using Media.Application.Contracts.Repositories.Recordings;
+using Media.Application.Contracts.Services.Ai;
 using Media.Application.Models.Ai;
+using Media.Application.Models.ClientAccess;
 using Media.Application.Models.Federation;
-using Media.Application.Types;
+using Media.Application.Models.Library;
+using Media.Application.Models.Recordings;
+using Media.Application.Types.Ai;
 using Media.DBContext;
-using Media.Infrastructure.Repositories;
+using Media.Infrastructure.Repositories.Ai;
+using Media.Infrastructure.Repositories.Federation;
+using Media.Infrastructure.Repositories.Library;
+using Media.Infrastructure.Repositories.Recordings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -56,7 +61,7 @@ public sealed class SqlAiTests : IAsyncLifetime
 
   private static void RequireDatabase() => Assert.SkipWhen(string.IsNullOrEmpty(Server), "MEDIA_TEST_DATABASE is not set.");
 
-  private SqlRecordsRepository Records() => new(Context, new Mock<IGroupRepository>().Object);
+  private SqlRecordsRepository Records() => new(Context);
 
   private async Task<Guid> AddRecord(string title, Guid? genreId = null, bool titleFromFileName = false, string? owner = null)
   {

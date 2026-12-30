@@ -1,8 +1,9 @@
-using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Repositories.Ai;
+using Media.Application.Contracts.Repositories.Recordings;
+using Media.Application.Contracts.Services.Ai;
 using Media.Application.Models.Ai;
 using Media.Infrastructure.Exceptions;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Ai;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
