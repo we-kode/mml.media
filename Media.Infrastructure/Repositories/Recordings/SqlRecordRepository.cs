@@ -1,5 +1,4 @@
 using Media.Application.Constants;
-using Media.Application.Contracts.Repositories.ClientAccess;
 using Media.Application.Contracts.Repositories.Recordings;
 using Media.Application.Extensions;
 using Media.Application.Models.ClientAccess;
@@ -10,6 +9,7 @@ using Media.Application.Types.Federation;
 using Media.Application.Types.Recordings;
 using Media.DBContext;
 using Media.Infrastructure.Repositories.Backup;
+using Media.Infrastructure.Repositories.ClientAccess;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
@@ -21,7 +21,7 @@ using System.Transactions;
 
 namespace Media.Infrastructure.Repositories.Recordings;
 
-public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGroupRepository groupRepository) : IRecordRepository
+public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory) : IRecordRepository
 {
 
   public bool IsIndexed(string checksum)
@@ -691,30 +691,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     recordToUpdated.Locked = record.Locked;
 
     // update groups
-    var addedGroups = record.Groups
-       .Where(g => groupRepository.GroupExists(g.Id).GetAwaiter().GetResult())
-       .Where(g => !recordToUpdated.Groups.Any(rg => rg.GroupId == g.Id))
-       .Select(g => new DBContext.Models.Group
-       {
-         GroupId = g.Id,
-         Name = g.Name,
-         IsDefault = g.IsDefault
-       })
-       .ToArray();
-
-    var deletedGroups = recordToUpdated.Groups
-      .Where(g => !record.Groups.Any(rg => rg.Id == g.GroupId))
-      .ToArray();
-
-    foreach (var addedGroup in addedGroups)
-    {
-      recordToUpdated.Groups.Add(addedGroup);
-    }
-
-    foreach (var deletedGroup in deletedGroups)
-    {
-      recordToUpdated.Groups.Remove(deletedGroup);
-    }
+    recordToUpdated.Groups.Replace(context, record.Groups.Select(g => g.Id));
 
     await context.SaveChangesAsync().ConfigureAwait(false);
   }

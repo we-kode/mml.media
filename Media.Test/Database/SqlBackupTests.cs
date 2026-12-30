@@ -1,5 +1,4 @@
 using Media.Application.Contracts.IO;
-using Media.Application.Contracts.Repositories.ClientAccess;
 using Media.Application.Contracts.Repositories.Recordings;
 using Media.Application.Contracts.Services.Backup;
 using Media.Application.Models;
@@ -152,7 +151,7 @@ public class SqlBackupTests : LibraryDatabase
     var counts = await Backups.Counts();
     Assert.Equal((2, 2), (counts.Waiting, counts.Problems));
     Assert.NotNull(counts.WaitingSince);
-    var records = new SqlRecordsRepository(Context, Mock.Of<IGroupRepository>());
+    var records = new SqlRecordsRepository(Context);
     foreach (var state in Enum.GetValues<RecordBackupState>())
     {
       var ids = all.Where((_, i) => expected[i] == state).Select(r => r.RecordId).ToList();
@@ -197,7 +196,7 @@ public class SqlBackupTests : LibraryDatabase
     target.Setup(t => t.Exists("cifs", "exists.mp3")).ReturnsAsync(true);
     target.Setup(t => t.List("cifs", "a")).ReturnsAsync([new("b", true), new("Used.mp3", false, 1), new("free.mp3", false, 1)]);
     var settings = Mock.Of<IBackupService>(s => s.ConnectedDrive == "cifs" && s.Settings() == new BackupSettings());
-    var service = new RecordBackupService(Backups, target.Object, settings, new SqlRecordsRepository(Context, Mock.Of<IGroupRepository>()));
+    var service = new RecordBackupService(Backups, target.Object, settings, new SqlRecordsRepository(Context));
 
     Assert.Null(await service.Get(Guid.NewGuid()));
     Assert.EndsWith("Title.mp3", (await service.Get(first.RecordId))!.RulePath);
@@ -255,7 +254,7 @@ public class SqlBackupTests : LibraryDatabase
   public async Task SaveMetaData_LinksTheRecordOnlyOnRequest(bool requested)
   {
     RequireDatabase();
-    var records = new SqlRecordsRepository(Context, Mock.Of<IGroupRepository>());
+    var records = new SqlRecordsRepository(Context);
     records.SaveMetaData(new RecordMetaData { Title = "Title", Checksum = "sum", OriginalFileName = "R_1", Date = DateTime.UtcNow, Backup = requested ? new UploadBackup(3, "Evening") : null }, []);
 
     var jobs = await Backups.Due(DateTime.UtcNow, 20);
@@ -278,7 +277,7 @@ public class SqlBackupTests : LibraryDatabase
     await System.IO.File.WriteAllTextAsync(mounts, $"2 1 0:5 / {folder.Replace("\\", "\\134")} rw - cifs //nas/backup rw", TestContext.Current.CancellationToken);
     byte[] audio = [.. Enumerable.Repeat((byte[])[0xFF, 0xFB, 0x90, 0x00, .. new byte[413]], 100).SelectMany(frame => frame)];
     await System.IO.File.WriteAllBytesAsync(Path.Combine(library, "sum"), audio, TestContext.Current.CancellationToken);
-    var records = new SqlRecordsRepository(Context, Mock.Of<IGroupRepository>());
+    var records = new SqlRecordsRepository(Context);
     records.SaveMetaData(new RecordMetaData { Title = "Title", Checksum = "sum", PhysicalFilePath = library, TrackNumber = 6, Date = new DateTime(2024, 5, 11, 12, 0, 0, DateTimeKind.Utc), Backup = new() }, []);
     var service = Mock.Of<IBackupService>(s => s.ConnectedDrive == "cifs" && s.Settings() == new BackupSettings());
     var processor = new BackupProcessor(Backups, new BackupFolder(new BackupOptions { Path = folder }, mounts), service, records, new SqlAiRepository(Context), Mock.Of<ICoverLoader>(), NullLogger<BackupProcessor>.Instance);
@@ -325,7 +324,7 @@ public class SqlBackupTests : LibraryDatabase
       await context.Records.Where(r => r.RecordId == record.RecordId).ExecuteUpdateAsync(s => s.SetProperty(r => r.Date, date).SetProperty(r => r.TrackNumber, track), TestContext.Current.CancellationToken);
     }
 
-    var records = new SqlRecordsRepository(Context, Mock.Of<IGroupRepository>());
+    var records = new SqlRecordsRepository(Context);
     var list = records.List(null, new TagFilter(), false, []).Items;
 
     Assert.Equal([1439, 1500, 12345], list.Select(r => r.TrackNumber));
@@ -362,7 +361,7 @@ public class SqlBackupTests : LibraryDatabase
     watch.Restart();
     await Backups.Counts();
     TestContext.Current.TestOutputHelper!.WriteLine($"counts {watch.ElapsedMilliseconds} ms");
-    var records = new SqlRecordsRepository(Context, Mock.Of<IGroupRepository>());
+    var records = new SqlRecordsRepository(Context);
     records.List(null, new TagFilter { BackupStates = [RecordBackupState.Waiting] }, false, [], 0, 20);
     watch.Restart();
     records.List(null, new TagFilter { BackupStates = [RecordBackupState.Waiting] }, false, [], 0, 20);

@@ -1,5 +1,4 @@
 using Media.Application.Constants;
-using Media.Application.Contracts.Repositories.ClientAccess;
 using Media.Application.Contracts.Repositories.Recordings;
 using Media.Application.Types.Recordings;
 using Media.DBContext;
@@ -8,7 +7,6 @@ using Media.Infrastructure.Repositories.Recordings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Moq;
 using Npgsql;
 using System;
 using System.Collections.Generic;
@@ -43,7 +41,7 @@ public sealed class SqlLanguageTests : IAsyncLifetime
     connection = new NpgsqlConnectionStringBuilder(Server) { Database = $"media_test_{Guid.NewGuid():N}" }.ConnectionString;
     using var context = Context();
     await context.Database.MigrateAsync();
-    records = new SqlRecordsRepository(Context, new Mock<IGroupRepository>().Object);
+    records = new SqlRecordsRepository(Context);
     languages = new SqlLanguageRepository(Context);
   }
 

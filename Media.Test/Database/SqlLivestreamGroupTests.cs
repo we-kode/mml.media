@@ -1,9 +1,7 @@
-using Media.Application.Contracts.Repositories.ClientAccess;
 using Media.DBContext;
 using Media.DBContext.Models;
 using Media.Infrastructure.Repositories.Livestreaming;
 using Microsoft.EntityFrameworkCore;
-using Moq;
 using Npgsql;
 using System;
 using System.Threading.Tasks;
@@ -39,7 +37,7 @@ public sealed class SqlLivestreamGroupTests : IAsyncLifetime
     var streamGroup = new Group { GroupId = group, Name = "Group" };
     context.Livestreams.Add(new Livestream { RecordId = stream, Title = "Radio", Groups = [streamGroup] });
     await context.SaveChangesAsync();
-    repository = new SqlLivestreamRepository(Context, new Mock<IGroupRepository>().Object);
+    repository = new SqlLivestreamRepository(Context);
   }
 
   public async ValueTask DisposeAsync()

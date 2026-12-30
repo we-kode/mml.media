@@ -98,12 +98,4 @@ public class SqlGroupRepository(Func<ApplicationDBContext> contextFactory) : IGr
     groups.IsDefault = group.IsDefault;
     await context.SaveChangesAsync().ConfigureAwait(false);
   }
-
-  public async Task<bool> GroupExists(Guid id)
-  {
-    using var context = _contextFactory();
-    return await context.Groups
-      .AnyAsync(group => group.GroupId == id)
-      .ConfigureAwait(false);
-  }
 }

@@ -277,7 +277,7 @@ public sealed class SqlLibraryTests : LibraryDatabase
       await context.Records.ExecuteUpdateAsync(s => s.SetProperty(r => r.Date, date), TestContext.Current.CancellationToken);
     }
 
-    var records = new SqlRecordsRepository(Context, Moq.Mock.Of<Application.Contracts.Repositories.ClientAccess.IGroupRepository>());
+    var records = new SqlRecordsRepository(Context);
     await records.Update(new Application.Models.Recordings.Record(record.RecordId, "Title", string.Empty) { TrackNumber = newTrack }, (null, null, null, null));
 
     var updated = records.GetRecord(record.RecordId);
