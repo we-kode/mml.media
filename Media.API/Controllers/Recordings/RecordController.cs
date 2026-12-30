@@ -318,6 +318,7 @@ public class RecordController(
   /// <param name="fileName">The name of file to be loaded.</param>
   /// <returns>The cover</returns>
   [HttpGet("cover/{fileName}")]
+  [RequireApproval]
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   public async Task<IActionResult> GetCover(string fileName)
   {

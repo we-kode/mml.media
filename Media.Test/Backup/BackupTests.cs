@@ -248,10 +248,10 @@ public sealed class BackupTests : IDisposable
     var repository = Mock.Of<IBackupRepository>(b => b.Counts() == Task.FromResult(new BackupCounts(2, 1, DateTime.UtcNow.AddDays(-2))));
     var controller = new BackupController(service, repository, Mock.Of<IRecordBackupService>(), new BackupStatusService(service, repository), authClient.Object) { ControllerContext = new ControllerContext { HttpContext = TestEnvironment.AdminContext() } };
 
-    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync(new AdminPermissions([Permissions.Records.View], true));
+    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>(), It.IsAny<string?>())).ReturnsAsync(new AdminPermissions([Permissions.Records.View], true));
     var limited = await controller.Status();
     controller.ControllerContext = new ControllerContext { HttpContext = TestEnvironment.AdminContext() };
-    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync(new AdminPermissions([Permissions.Settings.Backup], true));
+    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>(), It.IsAny<string?>())).ReturnsAsync(new AdminPermissions([Permissions.Settings.Backup], true));
     var full = await controller.Status();
 
     Assert.Equal((BackupTargetState.Connected, true, false), (limited.State, limited.IsSetUp, limited.UsesSession));

@@ -30,6 +30,7 @@ public class NotificationController(INotificationRepository repository, IAuthori
   /// </summary>
   /// <returns>The active notifications ordered by severity and start of the validity.</returns>
   [HttpGet("active")]
+  [RequireApproval]
   public async Task<IList<Notification>> Active()
   {
     var clientId = HttpContext.User.FindFirst("sub")?.Value ?? string.Empty;

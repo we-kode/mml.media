@@ -116,7 +116,7 @@ public class RecordControllerTests
     var cover = Guid.NewGuid();
     covers.Setup(c => c.Get(It.IsAny<IEnumerable<Guid>>())).Returns([]);
     covers.Setup(c => c.Get(It.Is<IEnumerable<Guid>>(ids => ids.Single() == cover))).Returns([new Cover { CoverId = cover, FileName = "chosen.jpg" }]);
-    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync(new AdminPermissions([Application.Constants.Permissions.FullAccess], true));
+    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>(), It.IsAny<string?>())).ReturnsAsync(new AdminPermissions([Application.Constants.Permissions.FullAccess], true));
     var request = new API.Contracts.Recordings.RecordChangeRequest(Guid.NewGuid(), "Title", null, []) { CoverId = cover };
 
     Assert.IsType<OkResult>(await Create("Admin").Post(request));
@@ -142,7 +142,7 @@ public class RecordControllerTests
     record.OwnerInstance = owner;
     record.Cover = "old.jpg";
     repository.Setup(r => r.GetRecord(record.RecordId)).Returns(record);
-    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync(new AdminPermissions([Application.Constants.Permissions.FullAccess], true));
+    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>(), It.IsAny<string?>())).ReturnsAsync(new AdminPermissions([Application.Constants.Permissions.FullAccess], true));
     validator.Setup(v => v.Validate(It.Is<RecordTags>(t => t.HasCover == !removeCover))).Returns(new Dictionary<string, string> { ["genre"] = "uploadInvalidGenre" });
 
     var result = await Create("Admin").Post(new API.Contracts.Recordings.RecordChangeRequest(record.RecordId, title, null, []) { RemoveCover = removeCover, Locked = true });

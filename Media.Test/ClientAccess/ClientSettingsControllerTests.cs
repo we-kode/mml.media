@@ -1,5 +1,6 @@
 using Media.API.Contracts.ClientAccess;
 using Media.API.Controllers.ClientAccess;
+using Media.API.Services.ClientAccess;
 using Media.Application.Constants;
 using Media.Application.Constants.ClientAccess;
 using Media.Application.Contracts.Repositories.ClientAccess;
@@ -193,7 +194,7 @@ public class ClientSettingsControllerTests
   [InlineData("same", "same")]
   public async Task Transfer_InvalidClientsAreRejected(string source, string target)
   {
-    var result = await Create().Transfer(new ClientTransferRequest { SourceClientId = source, TargetClientId = target });
+    var result = await Create().Transfer(new ClientTransferRequest { SourceClientId = source, TargetClientId = target }, Access(true));
 
     Assert.IsType<BadRequestResult>(result);
     repository.Verify(r => r.Transfer(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
@@ -202,7 +203,7 @@ public class ClientSettingsControllerTests
   [Fact]
   public async Task Transfer_CopiesSettings()
   {
-    Assert.IsType<NoContentResult>(await Create().Transfer(new ClientTransferRequest { SourceClientId = "old", TargetClientId = "new" }));
+    Assert.IsType<NoContentResult>(await Create().Transfer(new ClientTransferRequest { SourceClientId = "old", TargetClientId = "new" }, Access(true)));
     repository.Verify(r => r.Transfer("old", "new"), Times.Once);
   }
 
@@ -216,5 +217,20 @@ public class ClientSettingsControllerTests
     var policies = typeof(ClientSettingsController).GetMethod(action)!.GetCustomAttributes<AuthorizeAttribute>().Select(a => a.Policy).ToList();
 
     Assert.Equal([role], policies);
+  }
+
+  private static IAuthorizationClient Access(bool isConfirmed)
+  {
+    var client = new Mock<IAuthorizationClient>();
+    client.Setup(a => a.GetAccess("new", false)).ReturnsAsync(new ClientAccessState(false, isConfirmed, []));
+    return client.Object;
+  }
+
+  [Fact]
+  public async Task Transfer_ToADeviceWithoutConfirmedCode_IsRefused()
+  {
+    Assert.IsType<ConflictResult>(await Create().Transfer(new ClientTransferRequest { SourceClientId = "old", TargetClientId = "new" }, Access(false)));
+
+    repository.Verify(r => r.Transfer(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
   }
 }

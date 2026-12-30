@@ -27,7 +27,7 @@ public class LibraryControllerTests
 
   private LibraryController Create(params string[] permissions)
   {
-    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync(new AdminPermissions(permissions, false));
+    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>(), It.IsAny<string?>())).ReturnsAsync(new AdminPermissions(permissions, false));
     return new LibraryController(repository.Object, service.Object, authClient.Object)
     {
       ControllerContext = new ControllerContext

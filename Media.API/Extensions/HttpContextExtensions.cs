@@ -69,7 +69,7 @@ public static class HttpContextExtensions
     }
 
     var permissions = context.IsAdmin() && long.TryParse(context.User.GetClaim(Claims.Subject), out var userId)
-      ? await authorization.GetAdminPermissions(userId) ?? Authorization.AdminPermissions.None
+      ? await authorization.GetAdminPermissions(userId, context.User.GetAuthorizationId()) ?? Authorization.AdminPermissions.None
       : Authorization.AdminPermissions.None;
     context.Items[nameof(AdminPermissions)] = permissions;
     return permissions;

@@ -113,9 +113,9 @@ public class AiControllerTests
     Assert.Equal(("http://shared", true), (response.SharedEndpoint, response.HasSharedKey));
     Assert.Equal((string.Empty, "http://own", false), (response.ChatEndpoint, response.EmbeddingEndpoint, response.HasEmbeddingKey));
 
-    // older admin apps do not know the shared API and send own ones
+    // older admin apps do not know the shared API and send own ones, whose keys have to be entered again
     await controller.SaveSettings(Request());
-    Assert.Equal(new AiEndpoint("http://llm:8000", "model", "sk-chat"), service.Current().Chat);
+    Assert.Equal(new AiEndpoint("http://llm:8000", "model", null), service.Current().Chat);
     Assert.Equal(new AiEndpoint("http://shared", string.Empty, "sk-shared"), service.Current().Transcription);
   }
 
@@ -318,14 +318,35 @@ public class AiControllerTests
       .ReturnsAsync(("OK", false));
     var controller = Create();
     var request = Request();
-    request.ChatEndpoint = "https://other.example/api/v1";
+    request.ChatEndpoint = "http://llm:8000/v1";
     request.ChatModel = "unsaved";
 
     var result = (await controller.Test("chat", request)).Value!;
 
     Assert.True(result.Success);
-    Assert.Equal(new AiEndpoint("https://other.example/api/v1", "unsaved", "sk-stored"), used!.Chat);
+    Assert.Equal(new AiEndpoint("http://llm:8000/v1", "unsaved", "sk-stored"), used!.Chat);
     Assert.Equal("model", service.Current().Chat.Model);
+  }
+
+  [Fact]
+  public async Task StoredKey_IsNeverSentToAnotherServer()
+  {
+    var controller = Create();
+    await controller.SaveSettings(Request(chatKey: "sk-stored"));
+    var request = Request();
+
+    request.ChatEndpoint = "http://llm:8000/v1";
+    Assert.Equal("sk-stored", service.With(request).Chat.Key);
+
+    request.ChatEndpoint = "http://attacker:8000";
+    Assert.Null(service.With(request).Chat.Key);
+
+    // the detour without an own url does not help either
+    request.ChatEndpoint = string.Empty;
+    await controller.SaveSettings(request);
+    request.ChatEndpoint = "http://attacker:8000";
+    await controller.SaveSettings(request);
+    Assert.Null(service.Current().Chat.Key);
   }
 
   [Fact]

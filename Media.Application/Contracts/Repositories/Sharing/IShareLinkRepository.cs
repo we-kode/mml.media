@@ -79,6 +79,12 @@ public interface IShareLinkRepository
   Task DeleteOfClient(string clientId);
 
   /// <summary>
+  /// Deletes all links created by the admin.
+  /// </summary>
+  /// <param name="userId">Subject of the admin.</param>
+  Task DeleteOfAdmin(string userId);
+
+  /// <summary>
   /// Deletes links, so they can not be used anymore.
   /// </summary>
   /// <param name="ids">Ids of the links.</param>

@@ -5,6 +5,7 @@ using Media.Application.Contracts.Services.Sharing;
 using Media.Application.Models.Sharing;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -33,8 +34,13 @@ public class ShareLinkRevoker(
 
   public async Task<bool> KeepIfAllowed(ShareLink link, bool cached = false)
   {
-    if (link.CreatedByAdmin
-      || (cached && (await Unallowed(link.CreatedBy, [link], cached: true).ConfigureAwait(false)).Count == 0)
+    if (link.CreatedByAdmin)
+    {
+      // the check of the page, which precedes listening, is current
+      return cached || !long.TryParse(link.CreatedBy, out var userId) || !await RevokeIfDeleted(userId).ConfigureAwait(false);
+    }
+
+    if ((cached && (await Unallowed(link.CreatedBy, [link], cached: true).ConfigureAwait(false)).Count == 0)
       || (await Unallowed(link.CreatedBy, [link]).ConfigureAwait(false)).Count == 0)
     {
       return true;
@@ -42,6 +48,26 @@ public class ShareLinkRevoker(
 
     await linkRepository.Revoke([link.Id]).ConfigureAwait(false);
     return false;
+  }
+
+  public Task RevokeOfDeletedAdmin(long userId) => RevokeIfDeleted(userId);
+
+  private async Task<bool> RevokeIfDeleted(long userId)
+  {
+    try
+    {
+      if (await authClient.AdminExists(userId).ConfigureAwait(false) != false)
+      {
+        return false;
+      }
+    }
+    catch (HttpRequestException)
+    {
+      return false;
+    }
+
+    await linkRepository.DeleteOfAdmin(userId.ToString(CultureInfo.InvariantCulture)).ConfigureAwait(false);
+    return true;
   }
 
   // returns the links of the creator, which contain an existing record the creator may not share anymore.

@@ -1,4 +1,5 @@
 ﻿using Media.API.Authorization;
+using Media.Application.Models.ClientAccess;
 using Messages.Events;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
@@ -26,33 +27,50 @@ public class AuthorizationClient(HttpClient httpClient, IMemoryCache cache, ICon
   private const string TOKEN_CACHE_KEY = "MML_IDENTITY_ACCESS_TOKEN";
   private static readonly TimeSpan tokenExpiryMargin = TimeSpan.FromSeconds(30);
   private const string CACHE_KEY = "MML_CLIENT_GROUPS_";
+  private const string ADMIN_NOT_FOUND = "ADMIN_NOT_FOUND";
+  private const string CLIENT_NOT_FOUND = "CLIENT_NOT_FOUND";
 
-  public async Task<List<Guid>?> GetGroups(string clientId, bool cached = true)
+  public async Task<List<Guid>?> GetGroups(string clientId, bool cached = true) => (await GetAccess(clientId, cached))?.Groups;
+
+  public async Task<ClientAccessState?> GetAccess(string clientId, bool cached = true)
   {
-    if (cached && cache.TryGetValue($"{CACHE_KEY}{clientId}", out List<Guid>? cachedGroups))
+    if (cached && cache.TryGetValue($"{CACHE_KEY}{clientId}", out ClientAccessState? cachedAccess) && cachedAccess != null)
     {
-      return cachedGroups ?? [];
+      return cachedAccess;
     }
 
-    var result = await Get($"clientinfo/{clientId}/groups");
+    using var result = await Get($"clientinfo/{Uri.EscapeDataString(clientId)}");
     if (result.StatusCode == HttpStatusCode.NotFound)
     {
-      return [];
+      return (await result.Content.ReadAsStringAsync()).Contains(CLIENT_NOT_FOUND, StringComparison.Ordinal)
+        ? new ClientAccessState(false, false, [])
+        : await GetAccessOfOlderIdentity(clientId);
     }
 
-    if (!result.IsSuccessStatusCode)
+    return result.IsSuccessStatusCode ? Cache(clientId, await result.Content.ReadFromJsonAsync<ClientAccessState>(jsonOptions)) : null;
+  }
+
+  // Older identity services know no approval, so every client is approved.
+  private async Task<ClientAccessState?> GetAccessOfOlderIdentity(string clientId)
+  {
+    using var result = await Get($"clientinfo/{Uri.EscapeDataString(clientId)}/groups");
+    if (result.StatusCode == HttpStatusCode.NotFound)
     {
-      return null;
+      return new ClientAccessState(true, true, []);
     }
 
-    var groups = await result.Content.ReadFromJsonAsync<List<Guid>>();
-    if (groups != null)
+    return result.IsSuccessStatusCode ? Cache(clientId, new ClientAccessState(true, true, await result.Content.ReadFromJsonAsync<List<Guid>>() ?? [])) : null;
+  }
+
+  // A waiting client is not cached, so it gets its data at once after the approval.
+  private ClientAccessState? Cache(string clientId, ClientAccessState? access)
+  {
+    if (access is { IsApproved: true })
     {
-      var cacheEntryOptions = new MemoryCacheEntryOptions().SetSlidingExpiration(TimeSpan.FromMinutes(5));
-      cache.Set($"{CACHE_KEY}{clientId}", groups, cacheEntryOptions);
+      cache.Set($"{CACHE_KEY}{clientId}", access, new MemoryCacheEntryOptions().SetAbsoluteExpiration(TimeSpan.FromMinutes(5)));
     }
 
-    return groups ?? [];
+    return access;
   }
 
   public async Task<bool?> Exists(string clientId)
@@ -61,9 +79,10 @@ public class AuthorizationClient(HttpClient httpClient, IMemoryCache cache, ICon
     return result.StatusCode == HttpStatusCode.NotFound ? false : result.IsSuccessStatusCode ? true : null;
   }
 
-  public async Task<AdminPermissions?> GetAdminPermissions(long userId)
+  public async Task<AdminPermissions?> GetAdminPermissions(long userId, string? sessionId = null)
   {
-    if (cache.TryGetValue($"{PERMISSIONS_CACHE_KEY}{userId}", out AdminPermissions? cachedPermissions) && cachedPermissions != null)
+    var cacheKey = $"{PERMISSIONS_CACHE_KEY}{userId}_{sessionId}";
+    if (cache.TryGetValue(cacheKey, out AdminPermissions? cachedPermissions) && cachedPermissions != null)
     {
       return cachedPermissions;
     }
@@ -72,7 +91,7 @@ public class AuthorizationClient(HttpClient httpClient, IMemoryCache cache, ICon
     HttpResponseMessage result;
     try
     {
-      result = await Get($"admininfo/{userId}/permissions");
+      result = await Get($"admininfo/{userId}/permissions{(string.IsNullOrEmpty(sessionId) ? string.Empty : $"?sessionId={Uri.EscapeDataString(sessionId)}")}");
     }
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
     {
@@ -89,12 +108,24 @@ public class AuthorizationClient(HttpClient httpClient, IMemoryCache cache, ICon
     var permissions = await result.Content.ReadFromJsonAsync<AdminPermissions>(jsonOptions);
     if (permissions != null)
     {
-      cache.Set($"{PERMISSIONS_CACHE_KEY}{userId}", permissions, new MemoryCacheEntryOptions()
+      cache.Set(cacheKey, permissions, new MemoryCacheEntryOptions()
         .SetAbsoluteExpiration(permissionsCacheDuration)
         .AddExpirationToken(new CancellationChangeToken(reset)));
     }
 
     return permissions;
+  }
+
+  public async Task<bool?> AdminExists(long userId)
+  {
+    using var result = await Get($"admininfo/{userId}/permissions");
+    if (result.StatusCode == HttpStatusCode.NotFound)
+    {
+      // without the code the endpoint is missing, e.g. in an older identity service
+      return (await result.Content.ReadAsStringAsync()).Contains(ADMIN_NOT_FOUND, StringComparison.Ordinal) ? false : null;
+    }
+
+    return result.IsSuccessStatusCode ? true : null;
   }
 
   private async Task<HttpResponseMessage> Get(string path)

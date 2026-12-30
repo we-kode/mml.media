@@ -76,6 +76,21 @@ public sealed class SqlClientDataCleanupTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task DeleteOfAdmin_DeletesOnlyTheLinksOfTheAdmin()
+  {
+    RequireDatabase();
+    var repository = new SqlShareLinkRepository(Context);
+    var expires = DateTime.UtcNow.AddDays(1);
+    await repository.Create("deleted-admin", expires, false, false, "7", true, [Guid.NewGuid()]);
+    await repository.Create("other-admin", expires, false, false, "8", true, [Guid.NewGuid()]);
+
+    await repository.DeleteOfAdmin("7");
+
+    Assert.Null(repository.Find("deleted-admin", DateTime.UtcNow));
+    Assert.NotNull(repository.Find("other-admin", DateTime.UtcNow));
+  }
+
+  [Fact]
   public async Task DeleteOfClient_DeletesOnlyTheLinksOfTheClient()
   {
     RequireDatabase();

@@ -26,7 +26,7 @@ internal static class TestEnvironment
 
   public static Mock<IAuthorizationClient> GrantAll(this Mock<IAuthorizationClient> authClient)
   {
-    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync(new AdminPermissions([Application.Constants.Permissions.FullAccess], true));
+    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>(), It.IsAny<string?>())).ReturnsAsync(new AdminPermissions([Application.Constants.Permissions.FullAccess], true));
     return authClient;
   }
 
