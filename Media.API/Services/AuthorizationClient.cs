@@ -23,8 +23,8 @@ public class AuthorizationClient(HttpClient httpClient, IMemoryCache cache, ICon
   private static readonly TimeSpan permissionsCacheDuration = TimeSpan.FromMinutes(1);
   private static readonly JsonSerializerOptions jsonOptions = new(JsonSerializerDefaults.Web);
   private static CancellationTokenSource permissionsReset = new();
-  private string? accessToken;
-  private DateTime expiresAt = DateTime.UtcNow;
+  private const string TOKEN_CACHE_KEY = "MML_IDENTITY_ACCESS_TOKEN";
+  private static readonly TimeSpan tokenExpiryMargin = TimeSpan.FromSeconds(30);
   private const string CACHE_KEY = "MML_CLIENT_GROUPS_";
 
   public async Task<List<Guid>?> GetGroups(string clientId, bool cached = true)
@@ -34,10 +34,7 @@ public class AuthorizationClient(HttpClient httpClient, IMemoryCache cache, ICon
       return cachedGroups ?? [];
     }
 
-    var token = await GetAccessTokenAsync();
-    httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-    var result = await httpClient.GetAsync($"api/v1.0/identity/internal/clientinfo/{clientId}/groups");
+    var result = await Get($"clientinfo/{clientId}/groups");
     if (result.StatusCode == HttpStatusCode.NotFound)
     {
       return [];
@@ -60,10 +57,7 @@ public class AuthorizationClient(HttpClient httpClient, IMemoryCache cache, ICon
 
   public async Task<bool?> Exists(string clientId)
   {
-    var token = await GetAccessTokenAsync();
-    httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-    var result = await httpClient.GetAsync($"api/v1.0/identity/internal/clientinfo/{Uri.EscapeDataString(clientId)}/groups");
+    var result = await Get($"clientinfo/{Uri.EscapeDataString(clientId)}/groups");
     return result.StatusCode == HttpStatusCode.NotFound ? false : result.IsSuccessStatusCode ? true : null;
   }
 
@@ -78,8 +72,7 @@ public class AuthorizationClient(HttpClient httpClient, IMemoryCache cache, ICon
     HttpResponseMessage result;
     try
     {
-      httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await GetAccessTokenAsync());
-      result = await httpClient.GetAsync($"api/v1.0/identity/internal/admininfo/{userId}/permissions");
+      result = await Get($"admininfo/{userId}/permissions");
     }
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
     {
@@ -104,11 +97,32 @@ public class AuthorizationClient(HttpClient httpClient, IMemoryCache cache, ICon
     return permissions;
   }
 
+  private async Task<HttpResponseMessage> Get(string path)
+  {
+    var result = await Send(path);
+    if (result.StatusCode != HttpStatusCode.Unauthorized)
+    {
+      return result;
+    }
+
+    // the identity service does not accept the cached token anymore, e.g. because its keys changed
+    result.Dispose();
+    cache.Remove(TOKEN_CACHE_KEY);
+    return await Send(path);
+  }
+
+  private async Task<HttpResponseMessage> Send(string path)
+  {
+    using var request = new HttpRequestMessage(HttpMethod.Get, $"api/v1.0/identity/internal/{path}");
+    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await GetAccessTokenAsync());
+    return await httpClient.SendAsync(request);
+  }
+
   private async Task<string> GetAccessTokenAsync()
   {
-    if (accessToken != null && expiresAt > DateTime.UtcNow.AddSeconds(30))
+    if (cache.TryGetValue(TOKEN_CACHE_KEY, out string? cachedToken) && cachedToken != null)
     {
-      return accessToken;
+      return cachedToken;
     }
 
     var clientId = configuration["ApiClient:ClientId"] ?? throw new ArgumentNullException("ApiClient:ClientId", "An api client id must be provided.");
@@ -131,9 +145,13 @@ public class AuthorizationClient(HttpClient httpClient, IMemoryCache cache, ICon
 
     var content = await response.Content.ReadAsStringAsync();
     using var json = JsonDocument.Parse(content);
-    accessToken = json.RootElement.GetProperty("access_token").GetString();
-    int expiresInSeconds = json.RootElement.GetProperty("expires_in").GetInt32();
-    expiresAt = DateTime.UtcNow.AddSeconds(expiresInSeconds);
+    var accessToken = json.RootElement.GetProperty("access_token").GetString();
+    var lifetime = TimeSpan.FromSeconds(json.RootElement.GetProperty("expires_in").GetInt32()) - tokenExpiryMargin;
+    if (accessToken != null && lifetime > TimeSpan.Zero)
+    {
+      cache.Set(TOKEN_CACHE_KEY, accessToken, lifetime);
+    }
+
     return accessToken ?? string.Empty;
   }
 

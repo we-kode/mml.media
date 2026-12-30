@@ -385,7 +385,7 @@ public class Startup(IConfiguration configuration)
     cBuilder.RegisterType<RecordChangeService>().AsImplementedInterfaces();
     cBuilder.RegisterType<IndexService>().AsImplementedInterfaces();
     cBuilder.RegisterType<UploadService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<CoverLoader>().AsImplementedInterfaces();
+    cBuilder.RegisterType<CoverLoader>().AsImplementedInterfaces().SingleInstance();
     cBuilder.RegisterType<Mp3Inspector>().AsImplementedInterfaces().SingleInstance();
 
     // ai

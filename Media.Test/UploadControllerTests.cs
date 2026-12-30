@@ -9,6 +9,7 @@ using Media.Infrastructure.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Primitives;
 using Moq;
@@ -30,12 +31,13 @@ public class UploadControllerTests
   private readonly Mock<IAudioConverter> converter = new();
   private readonly Mock<IRecordValidator> validator = new();
   private readonly Mock<IBackupService> backup = new();
+  private readonly Mock<ILogger<UploadController>> logger = new();
   private string? indexed;
   private bool existed;
 
   private UploadController Create(HttpContext context) => new(
     new UploadService(index.Object, inspector.Object, converter.Object, validator.Object, backup.Object, NullLogger<UploadService>.Instance),
-    validator.Object, Mock.Of<IGroupRepository>(), new Mock<IAuthorizationClient>().GrantAll().Object, new ConfigurationBuilder().Build())
+    validator.Object, Mock.Of<IGroupRepository>(), new Mock<IAuthorizationClient>().GrantAll().Object, new ConfigurationBuilder().Build(), logger.Object)
   {
     ControllerContext = new ControllerContext { HttpContext = context },
   };
@@ -164,6 +166,18 @@ public class UploadControllerTests
 
     Assert.Equal(error, Assert.IsType<BadRequestObjectResult>(await Upload("a.wav", tags, [1, 2, 3, 4])).Value);
     Assert.Null(indexed);
+  }
+
+  [Fact]
+  public async Task Upload_LogsUnexpectedErrors()
+  {
+    Readable();
+    var error = new IOException("No space left on device");
+    index.Setup(i => i.IsIndexed(It.IsAny<string>())).Throws(error);
+
+    Assert.Equal(StatusCodes.Status500InternalServerError, Assert.IsType<StatusCodeResult>(await Upload("a.wav", Tags)).StatusCode);
+
+    logger.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), error, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
   }
 
   [Fact]

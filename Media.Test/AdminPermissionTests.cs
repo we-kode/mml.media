@@ -127,7 +127,7 @@ public class AdminPermissionTests
     {
       var context = Context(true);
       context.Request.Form = new FormCollection(new() { ["Groups"] = id.ToString(), ["LastModifiedDate"] = "2024-01-01" }, new FormFileCollection { new FormFile(System.IO.Stream.Null, 0, 0, "file", "a.mp3") });
-      return await new UploadController(Mock.Of<IUploadService>(u => u.Upload(It.IsAny<UploadFile>(), It.IsAny<List<Guid>>(), null, It.IsAny<CancellationToken>()) == Task.FromResult<string?>(RecordErrors.EmptyFile)), Mock.Of<IRecordValidator>(), groups.Object, authClient.Object, new ConfigurationBuilder().Build())
+      return await new UploadController(Mock.Of<IUploadService>(u => u.Upload(It.IsAny<UploadFile>(), It.IsAny<List<Guid>>(), null, It.IsAny<CancellationToken>()) == Task.FromResult<string?>(RecordErrors.EmptyFile)), Mock.Of<IRecordValidator>(), groups.Object, authClient.Object, new ConfigurationBuilder().Build(), NullLogger<UploadController>.Instance)
       {
         ControllerContext = new ControllerContext { HttpContext = context },
       }.Post();
@@ -248,6 +248,33 @@ public class AdminPermissionTests
   }
 
   [Fact]
+  public async Task AuthorizationClient_InstancesShareTheAccessToken()
+  {
+    var handler = new CountingHandler();
+    var cache = new MemoryCache(new MemoryCacheOptions());
+    AuthorizationClient Create() => new(new HttpClient(handler, false) { BaseAddress = new Uri("http://identity/") }, cache, Configuration(), NullLogger<AuthorizationClient>.Instance);
+
+    await Create().GetAdminPermissions(1);
+    await Create().GetAdminPermissions(2);
+
+    Assert.Equal(2, handler.PermissionRequests);
+    Assert.Equal(1, handler.TokenRequests);
+  }
+
+  [Fact]
+  public async Task AuthorizationClient_RejectedToken_IsRequestedAgain()
+  {
+    var handler = new CountingHandler();
+    var client = new AuthorizationClient(new HttpClient(handler) { BaseAddress = new Uri("http://identity/") }, new MemoryCache(new MemoryCacheOptions()), Configuration(), NullLogger<AuthorizationClient>.Instance);
+    await client.GetAdminPermissions(1);
+
+    handler.RejectNext = true;
+
+    Assert.NotNull(await client.GetAdminPermissions(2));
+    Assert.Equal(2, handler.TokenRequests);
+  }
+
+  [Fact]
   public void EveryAdminEndpoint_RequiresPermission()
   {
     // Endpoints every admin may use, because they only read lookup data, global settings or the instance name.
@@ -298,13 +325,24 @@ public class AdminPermissionTests
   {
     public int PermissionRequests { get; private set; }
 
+    public int TokenRequests { get; private set; }
+
+    public bool RejectNext { get; set; }
+
     public HttpStatusCode PermissionStatus { get; init; } = HttpStatusCode.OK;
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
       if (request.RequestUri!.AbsolutePath.EndsWith("/token"))
       {
+        TokenRequests++;
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"access_token\":\"t\",\"expires_in\":3600}") });
+      }
+
+      if (RejectNext)
+      {
+        RejectNext = false;
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
       }
 
       PermissionRequests++;

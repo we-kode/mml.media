@@ -331,7 +331,7 @@ public class SqlRecordsRepository(Func<ApplicationDBContext> contextFactory, IGr
     // If shuffle, then the result is randomized take one random value from list
     if (shuffle)
     {
-      var randomIndex = new Random().Next(count - 1);
+      var randomIndex = Random.Shared.Next(count);
       return MapModel(query.Skip(randomIndex).FirstOrDefault());
     }
 

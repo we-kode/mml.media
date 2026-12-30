@@ -224,6 +224,7 @@ public class SqlAiRepository(Func<ApplicationDBContext> contextFactory, IAiJobNo
       .ThenBy(j => j.NextAttemptAt)
       .ThenBy(j => j.CreatedAt)
       .Select(j => new { Job = j, j.Record.Title })
+      .Take(1)
       .AsEnumerable()
       .Select(j => Map(j.Job, j.Title))
       .FirstOrDefault();

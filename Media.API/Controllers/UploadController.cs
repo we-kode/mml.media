@@ -10,6 +10,7 @@ using Media.Application.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using OpenIddict.Validation.AspNetCore;
 using System;
 using System.Collections.Generic;
@@ -23,7 +24,7 @@ namespace Media.API.Controllers;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Application.Constants.Roles.Admin)]
-public class UploadController(IUploadService uploadService, IRecordValidator recordValidator, IGroupRepository groupRepository, IAuthorizationClient authClient, IConfiguration configuration) : ControllerBase
+public class UploadController(IUploadService uploadService, IRecordValidator recordValidator, IGroupRepository groupRepository, IAuthorizationClient authClient, IConfiguration configuration, ILogger<UploadController> logger) : ControllerBase
 {
   /// <summary>
   /// Returns the file extensions, which can be uploaded, without dot.
@@ -75,8 +76,9 @@ public class UploadController(IUploadService uploadService, IRecordValidator rec
         _ => BadRequest(error),
       };
     }
-    catch (Exception)
+    catch (Exception e)
     {
+      logger.LogError(e, "Uploading a file failed.");
       return StatusCode(500);
     }
   }

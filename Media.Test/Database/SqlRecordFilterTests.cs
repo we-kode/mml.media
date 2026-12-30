@@ -122,6 +122,20 @@ public sealed class SqlRecordFilterTests : IAsyncLifetime
   }
 
   [Fact]
+  public void Shuffle_ReachesEveryRecord()
+  {
+    RequireDatabase();
+    var visible = repository.List(null, new TagFilter(), true, [first, second], 0, 100).Items.Select(r => r.RecordId).ToHashSet();
+
+    var played = Enumerable.Range(0, 100)
+      .Select(_ => repository.Next(Guid.NewGuid(), null, new TagFilter(), true, [first, second], false, true)!.RecordId)
+      .ToHashSet();
+
+    Assert.Equal(3, visible.Count);
+    Assert.Equal(visible, played);
+  }
+
+  [Fact]
   public void ExcludedGroups_AreIgnoredWithoutGroupFilter()
   {
     RequireDatabase();

@@ -9,9 +9,13 @@ using System.Threading.Tasks;
 
 namespace Media.Infrastructure.IO;
 
-public class CoverLoader(IMemoryCache cache) : ICoverLoader
+public sealed class CoverLoader(string coverPath = "/records/covers") : ICoverLoader, IDisposable
 {
-  private readonly string coverPath = "/records/covers";
+  private const long MaxCacheSize = 64 * 1024 * 1024;
+  private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(60);
+
+  // an own cache, because the shared one has no size limit and covers can take up several megabytes
+  private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = MaxCacheSize });
 
   public async Task<byte[]?> Load(string fileName)
   {
@@ -26,11 +30,7 @@ public class CoverLoader(IMemoryCache cache) : ICoverLoader
     }
 
     var file = await File.ReadAllBytesAsync(Path.Combine(coverPath, fileName));
-
-    var cacheEntryOptions = new MemoryCacheEntryOptions().SetSlidingExpiration(TimeSpan.FromMinutes(60));
-    cache.CreateEntry(fileName).SetOptions(cacheEntryOptions).SetValue(file);
-
-    return file;
+    return cache.Set(fileName, file, new MemoryCacheEntryOptions { Size = file.Length, SlidingExpiration = CacheDuration });
   }
 
   public async Task Save(byte[] data, string fileName)
@@ -61,4 +61,6 @@ public class CoverLoader(IMemoryCache cache) : ICoverLoader
       .Where(file => file.LastWriteTimeUtc < writtenBefore.ToUniversalTime() && file.Name.IsCoverFileName())
       .Select(file => file.Name);
   }
+
+  public void Dispose() => cache.Dispose();
 }
