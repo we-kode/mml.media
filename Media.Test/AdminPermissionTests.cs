@@ -1,14 +1,27 @@
 using Media.API.Authorization;
 using Media.API.Contracts;
+using Media.API.Contracts.Messaging;
+using Media.API.Contracts.Recordings;
 using Media.API.Controllers;
-using Media.API.Services;
+using Media.API.Controllers.Messaging;
+using Media.API.Controllers.Recordings;
+using Media.API.Services.ClientAccess;
 using Media.Application.Constants;
 using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Repositories.Ai;
+using Media.Application.Contracts.Repositories.ClientAccess;
+using Media.Application.Contracts.Repositories.Library;
+using Media.Application.Contracts.Repositories.Messaging;
+using Media.Application.Contracts.Repositories.Recordings;
+using Media.Application.Contracts.Services.Ai;
+using Media.Application.Contracts.Services.Recordings;
 using Media.Application.Models;
-using Media.Infrastructure.Services;
-using Media.Application.Types;
+using Media.Application.Models.ClientAccess;
+using Media.Application.Models.Livestreaming;
+using Media.Application.Models.Messaging;
+using Media.Application.Models.Recordings;
+using Media.Infrastructure.Services.Recordings;
 using Messages.Events;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -28,7 +41,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
-using Record = Media.Application.Models.Record;
+using Record = Media.Application.Models.Recordings.Record;
 
 namespace Media.Test;
 
@@ -44,7 +57,7 @@ public class AdminPermissionTests
     records.Setup(r => r.Exists(It.IsAny<Guid>())).Returns(true);
     records.Setup(r => r.GetRecord(It.IsAny<Guid>())).Returns(() => new Record(Guid.Empty, "Title", 1, "Artist", DateTime.UtcNow, TimeSpan.Zero, 0, [new Group(group, "Group", false)]));
     records
-      .Setup(r => r.List(It.IsAny<string?>(), It.IsAny<Media.Application.Contracts.Repositories.TagFilter>(), It.IsAny<bool>(), It.IsAny<IList<Guid>>(), It.IsAny<int>(), It.IsAny<int>()))
+      .Setup(r => r.List(It.IsAny<string?>(), It.IsAny<Media.Application.Contracts.Repositories.Recordings.TagFilter>(), It.IsAny<bool>(), It.IsAny<IList<Guid>>(), It.IsAny<int>(), It.IsAny<int>()))
       .Returns(() => new Records());
   }
 
@@ -70,7 +83,7 @@ public class AdminPermissionTests
     new ConfigurationBuilder().Build(),
     Mock.Of<ISemanticSearch>(),
     Mock.Of<ITranscriptRepository>(),
-    Mock.Of<Application.Contracts.Repositories.IAiRepository>(),
+    Mock.Of<Application.Contracts.Repositories.Ai.IAiRepository>(),
     new RecordChangeService(Mock.Of<ICoverRepository>(), Mock.Of<IRecordValidator>(v => v.Validate(It.IsAny<RecordTags>()) == new Dictionary<string, string>()), recordService.Object))
   {
     ControllerContext = new ControllerContext { HttpContext = Context(admin) },
@@ -82,10 +95,10 @@ public class AdminPermissionTests
   public async Task SharedEndpoint_AdminWithoutPermission_IsForbidden()
   {
     Grant(Permissions.Livestreams.View);
-    Assert.IsType<ForbidResult>((await RecordController().List(new API.Contracts.TagFilter(), null)).Result);
+    Assert.IsType<ForbidResult>((await RecordController().List(new API.Contracts.Recordings.TagFilter(), null)).Result);
 
     Grant(Permissions.Records.View);
-    Assert.NotNull((await RecordController().List(new API.Contracts.TagFilter(), null)).Value);
+    Assert.NotNull((await RecordController().List(new API.Contracts.Recordings.TagFilter(), null)).Value);
   }
 
   [Fact]
@@ -93,7 +106,7 @@ public class AdminPermissionTests
   {
     authClient.Setup(a => a.GetGroups("client", It.IsAny<bool>())).ReturnsAsync([group]);
 
-    Assert.NotNull((await RecordController(admin: false).List(new API.Contracts.TagFilter(), null)).Value);
+    Assert.NotNull((await RecordController(admin: false).List(new API.Contracts.Recordings.TagFilter(), null)).Value);
     authClient.Verify(a => a.GetAdminPermissions(It.IsAny<long>()), Times.Never);
   }
 
@@ -102,7 +115,7 @@ public class AdminPermissionTests
   {
     authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync((AdminPermissions?)null);
 
-    Assert.IsType<ForbidResult>((await RecordController().List(new API.Contracts.TagFilter(), null)).Result);
+    Assert.IsType<ForbidResult>((await RecordController().List(new API.Contracts.Recordings.TagFilter(), null)).Result);
   }
 
   [Fact]

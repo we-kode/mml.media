@@ -1,4 +1,4 @@
-using Media.Application.Models;
+using Media.Application.Models.Livestreaming;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;

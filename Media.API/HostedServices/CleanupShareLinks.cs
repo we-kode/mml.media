@@ -1,6 +1,6 @@
 using Media.API.Extensions;
 using Media.Application.Contracts.Repositories;
-using Media.Application.Models.Options;
+using Media.Application.Contracts.Repositories.Sharing;
 using Microsoft.Extensions.Hosting;
 using System;
 using System.Threading;

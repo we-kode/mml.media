@@ -1,5 +1,5 @@
 using Autofac.Extensions.DependencyInjection;
-using Media.Application.Models.Options;
+using Media.Application.Models.Livestreaming;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;

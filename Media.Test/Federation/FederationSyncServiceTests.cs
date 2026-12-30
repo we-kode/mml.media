@@ -1,11 +1,15 @@
 using Media.Application.Contracts.IO;
-using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
-using Media.Application.Models;
+using Media.Application.Contracts.Repositories.Federation;
+using Media.Application.Contracts.Repositories.Recordings;
+using Media.Application.Contracts.Services.Federation;
+using Media.Application.Contracts.Services.Recordings;
+using Media.Application.Models.ClientAccess;
 using Media.Application.Models.Federation;
-using Media.Application.Types;
+using Media.Application.Models.Library;
+using Media.Application.Models.Recordings;
+using Media.Application.Types.Federation;
 using Media.Infrastructure.IO;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Federation;
 using Moq;
 using System;
 using System.Collections.Generic;
@@ -17,7 +21,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Xunit;
-using Record = Media.Application.Models.Record;
+using Record = Media.Application.Models.Recordings.Record;
 
 namespace Media.Test.Federation;
 

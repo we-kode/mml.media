@@ -1,6 +1,6 @@
-using Media.API.Services;
+using Media.API.Services.Ai;
 using Media.Application.Models.Ai;
-using Media.Application.Types;
+using Media.Application.Types.Ai;
 using System.Threading;
 using Xunit;
 

@@ -1,5 +1,5 @@
 using Media.Application.Models.Library;
-using Media.Application.Types;
+using Media.Application.Types.Library;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Media.API.Extensions;

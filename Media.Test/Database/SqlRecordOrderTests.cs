@@ -1,7 +1,8 @@
-using Media.Application.Contracts.Repositories;
-using Media.Application.Types;
+using Media.Application.Contracts.Repositories.ClientAccess;
+using Media.Application.Contracts.Repositories.Recordings;
+using Media.Application.Types.Recordings;
 using Media.DBContext;
-using Media.Infrastructure.Repositories;
+using Media.Infrastructure.Repositories.Recordings;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Npgsql;

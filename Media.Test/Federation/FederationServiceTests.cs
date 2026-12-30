@@ -1,10 +1,13 @@
 using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Repositories.Federation;
+using Media.Application.Contracts.Repositories.Recordings;
+using Media.Application.Contracts.Services.Federation;
+using Media.Application.Contracts.Services.Recordings;
 using Media.Application.Models.Federation;
-using Media.Application.Types;
+using Media.Application.Types.Federation;
 using Media.Infrastructure.IO;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Federation;
 using Microsoft.Extensions.Caching.Memory;
 using Moq;
 using System;

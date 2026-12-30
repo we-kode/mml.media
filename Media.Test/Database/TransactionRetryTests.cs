@@ -1,9 +1,12 @@
 using Media.Application.Contracts.IO;
-using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
-using Media.Application.Models;
+using Media.Application.Contracts.Repositories.Federation;
+using Media.Application.Contracts.Repositories.Library;
+using Media.Application.Contracts.Repositories.Recordings;
+using Media.Application.Contracts.Services.Ai;
+using Media.Application.Contracts.Services.Federation;
+using Media.Application.Models.Recordings;
 using Media.DBContext;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Recordings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Moq;

@@ -1,5 +1,5 @@
-using Media.Application.Contracts.Services;
-using Media.Application.Types;
+using Media.Application.Contracts.Services.Federation;
+using Media.Application.Types.Federation;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;

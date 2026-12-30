@@ -1,16 +1,19 @@
 using Media.Application.Contracts.IO;
 using Media.Application.Extensions;
 using Media.Application.Models.Library;
-using Media.Application.Types;
+using Media.Application.Types.Library;
 using Media.DBContext.Models;
-using Media.Infrastructure.Repositories;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Repositories.Federation;
+using Media.Infrastructure.Services.Library;
 using Moq;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
+using Album = Media.DBContext.Models.Album;
+using Artist = Media.DBContext.Models.Artist;
 using Cover = Media.DBContext.Models.Cover;
+using Genre = Media.DBContext.Models.Genre;
 
 namespace Media.Test.Database;
 

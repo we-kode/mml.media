@@ -1,9 +1,10 @@
 using Media.API.Middleware;
 using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Repositories.Federation;
+using Media.Application.Contracts.Services.Federation;
 using Media.Application.Models.Federation;
-using Media.Application.Types;
+using Media.Application.Types.Federation;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System;

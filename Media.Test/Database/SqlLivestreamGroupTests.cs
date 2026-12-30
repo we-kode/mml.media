@@ -1,7 +1,7 @@
-using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Repositories.ClientAccess;
 using Media.DBContext;
 using Media.DBContext.Models;
-using Media.Infrastructure.Repositories;
+using Media.Infrastructure.Repositories.Livestreaming;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Npgsql;

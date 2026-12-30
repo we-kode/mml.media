@@ -1,4 +1,4 @@
-using Media.Application.Types;
+using Media.Application.Types.Federation;
 using System;
 using System.Collections.Generic;
 using System.Linq;

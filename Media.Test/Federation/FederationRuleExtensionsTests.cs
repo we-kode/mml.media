@@ -1,7 +1,8 @@
 using Media.Application.Extensions;
-using Media.Application.Models;
+using Media.Application.Models.ClientAccess;
 using Media.Application.Models.Federation;
-using Media.Application.Types;
+using Media.Application.Models.Library;
+using Media.Application.Types.Federation;
 using System;
 using System.Linq;
 using Xunit;

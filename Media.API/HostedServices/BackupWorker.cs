@@ -1,5 +1,5 @@
 using Media.API.Middleware;
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Services.Backup;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System;

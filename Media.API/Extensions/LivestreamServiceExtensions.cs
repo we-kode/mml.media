@@ -1,11 +1,12 @@
 using Media.API.HostedServices;
-using Media.API.Services;
+using Media.API.Services.ClientAccess;
+using Media.API.Services.Livestreaming;
 using Media.Application.Contracts.IO;
-using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
-using Media.Application.Models.Options;
+using Media.Application.Contracts.Repositories.Livestreaming;
+using Media.Application.Contracts.Services.Livestreaming;
+using Media.Application.Models.Livestreaming;
 using Media.Infrastructure.IO;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Livestreaming;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;

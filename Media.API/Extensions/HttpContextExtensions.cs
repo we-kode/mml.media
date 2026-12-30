@@ -1,5 +1,5 @@
 ﻿using Media.API.Authorization;
-using Media.API.Services;
+using Media.API.Services.ClientAccess;
 using Microsoft.AspNetCore.Http;
 using OpenIddict.Abstractions;
 using System;

@@ -1,4 +1,4 @@
-using Media.Application.Types;
+using Media.Application.Types.Federation;
 using System;
 
 namespace Media.Application.Models.Federation;

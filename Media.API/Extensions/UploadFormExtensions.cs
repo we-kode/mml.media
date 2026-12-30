@@ -1,6 +1,7 @@
 using Media.Application.Constants;
 using Media.Application.Extensions;
-using Media.Application.Models;
+using Media.Application.Models.Backup;
+using Media.Application.Models.Recordings;
 using Microsoft.AspNetCore.Http;
 using System;
 using System.Collections.Generic;
@@ -45,7 +46,7 @@ public static class UploadFormExtensions
   /// <param name="form">The form.</param>
   public static (UploadBackup? Backup, bool IsValid) UploadBackup(this IFormCollection form)
   {
-    var backup = form.TryGetValue(BackupField, out var json) ? Application.Models.UploadBackup.Parse(json.ToString()) : null;
+    var backup = form.TryGetValue(BackupField, out var json) ? Application.Models.Backup.UploadBackup.Parse(json.ToString()) : null;
     return (backup, backup != null || !form.ContainsKey(BackupField));
   }
 
@@ -62,7 +63,7 @@ public static class UploadFormExtensions
       return (null, null);
     }
 
-    if (Application.Models.UploadTags.Parse(json.ToString()) is not { } tags)
+    if (Application.Models.Recordings.UploadTags.Parse(json.ToString()) is not { } tags)
     {
       return (null, RecordErrors.InvalidTags);
     }

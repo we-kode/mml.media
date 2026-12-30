@@ -1,10 +1,11 @@
 using Media.Application.Constants;
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Services.Federation;
 using Media.Application.Models.Federation;
 using Media.DBContext;
 using Media.DBContext.Models;
-using Media.Infrastructure.Repositories;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Repositories.Federation;
+using Media.Infrastructure.Repositories.Library;
+using Media.Infrastructure.Services.Library;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Npgsql;
@@ -87,14 +88,14 @@ public abstract class LibraryDatabase : IAsyncLifetime
     OwnerInstance = owner ?? Env.INSTANCE,
   });
 
-  protected Task<FederationPeer> AddPeer() => Add(new FederationPeer { Instance = "beta", BaseUrl = "https://beta", Endpoint = "https://beta", JwksUri = "https://beta", State = (int)Application.Types.PeerState.Linked, CreatedAt = DateTime.UtcNow });
+  protected Task<FederationPeer> AddPeer() => Add(new FederationPeer { Instance = "beta", BaseUrl = "https://beta", Endpoint = "https://beta", JwksUri = "https://beta", State = (int)Application.Types.Federation.PeerState.Linked, CreatedAt = DateTime.UtcNow });
 
   protected Task<FederationRecordLink> AddLink(FederationPeer peer, Record record) => Add(new FederationRecordLink
   {
     PeerId = peer.PeerId,
     LocalRecordId = record.RecordId,
     RemoteRecordId = Guid.NewGuid(),
-    Direction = (int)Application.Types.SyncDirection.Outgoing,
+    Direction = (int)Application.Types.Federation.SyncDirection.Outgoing,
     TransactionId = Guid.NewGuid(),
     SyncedAt = DateTime.UtcNow,
   });

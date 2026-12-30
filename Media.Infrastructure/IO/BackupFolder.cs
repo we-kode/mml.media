@@ -1,8 +1,7 @@
 using Media.Application.Contracts.IO;
 using Media.Application.Extensions;
-using Media.Application.Models;
-using Media.Application.Models.Options;
-using Media.Application.Types;
+using Media.Application.Models.Backup;
+using Media.Application.Types.Backup;
 using System;
 using System.Collections.Generic;
 using System.IO;

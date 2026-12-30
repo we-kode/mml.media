@@ -1,4 +1,4 @@
-using Media.Application.Types;
+using Media.Application.Types.Federation;
 
 namespace Media.Application.Extensions;
 

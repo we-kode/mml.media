@@ -1,7 +1,9 @@
-﻿using Media.Application.Contracts.Repositories;
-using Media.Application.Models;
+﻿using Media.Application.Contracts.Repositories.Recordings;
+using Media.Application.Models.ClientAccess;
 using Media.Application.Models.Federation;
-using Media.Application.Types;
+using Media.Application.Models.Library;
+using Media.Application.Models.Recordings;
+using Media.Application.Types.Federation;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -10,7 +12,7 @@ namespace Media.API.Extensions
 {
   public static class ContractMappingExtension
   {
-    public static TagFilter Map(this Contracts.TagFilter tagFilter)
+    public static TagFilter Map(this Contracts.Recordings.TagFilter tagFilter)
     {
       return new TagFilter
       {
@@ -35,7 +37,7 @@ namespace Media.API.Extensions
       };
     }
 
-    public static RecordFolder Map(this Contracts.RecordFolder recordFolder)
+    public static RecordFolder Map(this Contracts.Recordings.RecordFolder recordFolder)
     {
       return new RecordFolder
       {
@@ -45,7 +47,7 @@ namespace Media.API.Extensions
       };
     }
 
-    public static RecordChange Map(this Contracts.RecordChangeRequest request, Record existing)
+    public static RecordChange Map(this Contracts.Recordings.RecordChangeRequest request, Record existing)
     {
       var record = new Record(request.RecordId, request.Title, string.Empty)
       {
@@ -60,7 +62,7 @@ namespace Media.API.Extensions
       return new RecordChange(existing, record, request.Cover ?? [], request.CoverId, request.RemoveCover);
     }
 
-    public static AuditQuery Map(this Contracts.AuditFilter filter)
+    public static AuditQuery Map(this Contracts.Federation.AuditFilter filter)
     {
       return new AuditQuery
       {

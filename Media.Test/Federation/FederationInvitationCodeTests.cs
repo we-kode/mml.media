@@ -1,4 +1,4 @@
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Federation;
 using System.Linq;
 using Xunit;
 

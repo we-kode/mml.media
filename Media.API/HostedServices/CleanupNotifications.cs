@@ -1,4 +1,4 @@
-﻿using Media.Application.Contracts.Repositories;
+﻿using Media.Application.Contracts.Repositories.Messaging;
 using Microsoft.Extensions.Hosting;
 using System;
 using System.Threading;

@@ -1,5 +1,5 @@
 using Media.Application.Contracts.IO;
-using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Repositories.Library;
 using Microsoft.Extensions.Hosting;
 using System;
 using System.Linq;

@@ -1,8 +1,9 @@
 using Media.Application.Constants;
-using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Repositories.ClientAccess;
+using Media.Application.Contracts.Repositories.Recordings;
 using Media.DBContext;
 using Media.DBContext.Models;
-using Media.Infrastructure.Repositories;
+using Media.Infrastructure.Repositories.Recordings;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Npgsql;
@@ -12,7 +13,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Record = Media.DBContext.Models.Record;
-using TagFilter = Media.Application.Contracts.Repositories.TagFilter;
+using TagFilter = Media.Application.Contracts.Repositories.Recordings.TagFilter;
 
 namespace Media.Test.Database;
 

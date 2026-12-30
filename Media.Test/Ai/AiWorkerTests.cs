@@ -1,9 +1,9 @@
 using Media.API.HostedServices;
-using Media.API.Services;
-using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
+using Media.API.Services.Ai;
+using Media.Application.Contracts.Repositories.Ai;
+using Media.Application.Contracts.Services.Ai;
 using Media.Application.Models.Ai;
-using Media.Application.Types;
+using Media.Application.Types.Ai;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System;

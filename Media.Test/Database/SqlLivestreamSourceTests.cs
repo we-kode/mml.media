@@ -1,9 +1,8 @@
-using Media.Application.Contracts.Repositories;
-using Media.Application.Models;
-using Media.Application.Models.Options;
-using Media.Application.Types;
+using Media.Application.Contracts.Repositories.ClientAccess;
+using Media.Application.Models.Livestreaming;
+using Media.Application.Types.Livestreaming;
 using Media.DBContext;
-using Media.Infrastructure.Repositories;
+using Media.Infrastructure.Repositories.Livestreaming;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;

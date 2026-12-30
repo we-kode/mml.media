@@ -1,6 +1,7 @@
 ﻿using FFmpeg.NET;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories;
+using Media.Application.Contracts.Repositories.Library;
 using Microsoft.Extensions.Hosting;
 using System;
 using System.IO;

@@ -1,18 +1,20 @@
-using Media.API.Contracts;
-using System.Security.Claims;
-using Microsoft.AspNetCore.Http;
-using Media.API.Controllers;
-using Media.API.Services;
+using Media.API.Contracts.Ai;
+using Media.API.Controllers.Ai;
+using Media.API.Services.Ai;
+using Media.API.Services.ClientAccess;
 using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Repositories.Ai;
+using Media.Application.Contracts.Services.Ai;
 using Media.Application.Models.Ai;
-using Media.Application.Types;
+using Media.Application.Types.Ai;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using Xunit;
 

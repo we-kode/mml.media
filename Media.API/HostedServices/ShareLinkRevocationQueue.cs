@@ -1,5 +1,5 @@
-using Media.API.Services;
-using Media.Application.Contracts.Services;
+using Media.API.Services.Sharing;
+using Media.Application.Contracts.Services.Sharing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System;
