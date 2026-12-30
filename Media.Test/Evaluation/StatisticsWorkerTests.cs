@@ -9,6 +9,7 @@ using Media.Application.Models.ClientAccess;
 using Media.Application.Models.Evaluation;
 using Media.Application.Models.Livestreaming;
 using Media.Application.Types.Livestreaming;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System;
 using System.Collections.Generic;
@@ -55,7 +56,7 @@ public class StatisticsWorkerTests
   [Fact]
   public async Task Run_SamplesTheLivestreamsOncePerMinuteAndCountsDifferentClients()
   {
-    var worker = new StatisticsWorker(buffer, listeners, livestreams, reconciler.Object, sessions, repository.Object, settings.Object);
+    var worker = new StatisticsWorker(buffer, listeners, livestreams, reconciler.Object, sessions, repository.Object, settings.Object, NullLogger<StatisticsWorker>.Instance);
     var hours = new List<LivestreamHourCounts>();
     var days = new List<LivestreamDayClients>();
     repository.Setup(r => r.AddLivestreamUsage(It.IsAny<IList<LivestreamHourCounts>>(), It.IsAny<IList<LivestreamDayClients>>()))
@@ -84,7 +85,7 @@ public class StatisticsWorkerTests
   [Fact]
   public async Task Run_CountsTheListeningClientsAsActiveAndLivestreamListeners()
   {
-    var worker = new StatisticsWorker(buffer, listeners, livestreams, reconciler.Object, sessions, repository.Object, settings.Object);
+    var worker = new StatisticsWorker(buffer, listeners, livestreams, reconciler.Object, sessions, repository.Object, settings.Object, NullLogger<StatisticsWorker>.Instance);
     var counts = new List<ListenerCount>();
     var livestreamCounts = new List<ListenerCount>();
     repository.Setup(r => r.SetListeners(It.IsAny<IList<ListenerCount>>()))
@@ -123,7 +124,7 @@ public class StatisticsWorkerTests
   public async Task Run_WithDisabledStatistics_StoresNoLivestreamCounters()
   {
     settings.Setup(s => s.Get(StatisticsSettings.EnabledKey, It.IsAny<string>())).Returns("false");
-    var worker = new StatisticsWorker(buffer, listeners, livestreams, reconciler.Object, sessions, repository.Object, settings.Object);
+    var worker = new StatisticsWorker(buffer, listeners, livestreams, reconciler.Object, sessions, repository.Object, settings.Object, NullLogger<StatisticsWorker>.Instance);
     Listen("a", "1", new DateTimeOffset(Now));
 
     await worker.Run(Now);
@@ -136,7 +137,7 @@ public class StatisticsWorkerTests
   [Fact]
   public async Task Run_WritesTheBufferedPlaysAndListenersOnce()
   {
-    var worker = new StatisticsWorker(buffer, listeners, livestreams, reconciler.Object, sessions, repository.Object, settings.Object);
+    var worker = new StatisticsWorker(buffer, listeners, livestreams, reconciler.Object, sessions, repository.Object, settings.Object, NullLogger<StatisticsWorker>.Instance);
     buffer.Add([new PlayReport { RecordId = Guid.NewGuid(), StartedAt = Now, ListenedSeconds = 30 }]);
     listeners.Add("client", Now);
 
@@ -150,7 +151,7 @@ public class StatisticsWorkerTests
   [Fact]
   public async Task Run_KeepsPlaysAndListenersWhichCouldNotBeWritten()
   {
-    var worker = new StatisticsWorker(buffer, listeners, livestreams, reconciler.Object, sessions, repository.Object, settings.Object);
+    var worker = new StatisticsWorker(buffer, listeners, livestreams, reconciler.Object, sessions, repository.Object, settings.Object, NullLogger<StatisticsWorker>.Instance);
     var play = new PlayReport { RecordId = Guid.NewGuid(), StartedAt = Now, ListenedSeconds = 30 };
     buffer.Add([play]);
     listeners.Add("client", Now);

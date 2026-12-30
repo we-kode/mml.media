@@ -1,3 +1,4 @@
+using Media.Application.Extensions;
 using Media.Application.Models.Evaluation;
 using Media.DBContext;
 using Media.DBContext.Models;
@@ -104,7 +105,7 @@ internal static class StatisticsQueries
         rows.Sum(s => s.ListenerMinutes),
         rows.Sum(s => s.FallbackMinutes),
         rows.Count > 0 ? rows.Max(s => s.PeakListeners) : 0,
-        rows.Where(s => s.EnabledMinutes > 0).Select(s => LocalDay(DateTime.SpecifyKind(s.HourUtc, DateTimeKind.Utc))).Distinct().Count(),
+        rows.Where(s => s.EnabledMinutes > 0).Select(s => LocalTime.Day(DateTime.SpecifyKind(s.HourUtc, DateTimeKind.Utc))).Distinct().Count(),
         clients.GetValueOrDefault(id));
     })];
   }
@@ -212,7 +213,7 @@ internal static class StatisticsQueries
       context.StatsRecordDaily.Min(s => (DateOnly?)s.Day),
       context.StatsLivestreamDaily.Min(s => (DateOnly?)s.Day),
       context.StatsDaily.Min(s => (DateOnly?)s.Day),
-      context.StatsLivestreamHourly.Min(s => (DateTime?)s.HourUtc) is DateTime hour ? LocalDay(DateTime.SpecifyKind(hour, DateTimeKind.Utc)) : null,
+      context.StatsLivestreamHourly.Min(s => (DateTime?)s.HourUtc) is DateTime hour ? LocalTime.Day(DateTime.SpecifyKind(hour, DateTimeKind.Utc)) : null,
     }.Min();
 
   /// <summary>
@@ -220,11 +221,6 @@ internal static class StatisticsQueries
   /// </summary>
   internal static int RolledUpYear(ApplicationDBContext context) =>
     int.TryParse(context.Settings.Where(s => s.Key == StatisticsSettings.RolledUpYearKey).Select(s => s.Value).FirstOrDefault(), out var year) ? year : 0;
-
-  /// <summary>
-  /// Returns the day in the time zone of the server.
-  /// </summary>
-  internal static DateOnly LocalDay(DateTime utc) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, TimeZoneInfo.Local));
 
   /// <summary>
   /// Returns the start of the day in the time zone of the server in UTC.

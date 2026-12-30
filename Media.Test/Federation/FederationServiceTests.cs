@@ -36,21 +36,14 @@ public class FederationServiceTests
   private readonly Mock<IFederationUploadStore> uploadStore = new();
   private readonly Mock<ISettingRepository> settings = new();
 
+  private static readonly FederationOptions Options = new() { PublicUrl = "https://alpha.example" };
+
   private FederationService CreateService(IFederationAssertionService? assertionService = null) => new(
-    new FederationOptions { PublicUrl = "https://alpha.example" },
-    peers.Object,
-    jobs.Object,
-    invitations.Object,
-    client.Object,
-    assertionService ?? assertions.Object,
-    keyStore.Object,
-    audit.Object,
-    notifier.Object,
-    records.Object,
-    recordService.Object,
-    uploadStore.Object,
-    settings.Object,
-    new MemoryCache(new MemoryCacheOptions()));
+    peers.Object, jobs.Object, client.Object, audit.Object, notifier.Object, records.Object, recordService.Object, uploadStore.Object, Options, invitations.Object,
+    assertionService ?? assertions.Object, CreateTrustService(assertionService));
+
+  private FederationTrustService CreateTrustService(IFederationAssertionService? assertionService = null) => new(
+    peers.Object, jobs.Object, client.Object, audit.Object, notifier.Object, Options, assertionService ?? assertions.Object, keyStore.Object, settings.Object, new MemoryCache(new MemoryCacheOptions()));
 
   private Peer AddPeer(PeerState state)
   {
@@ -347,7 +340,7 @@ public class FederationServiceTests
     assertions.Setup(a => a.Validate("assertion", peer.Instance, "new-keys")).ReturnsAsync(new AssertionResult(true, false, new Dictionary<string, object>()));
     client.Setup(c => c.GetJwks(peer.JwksUri)).ReturnsAsync("new-keys");
 
-    var service = CreateService();
+    var service = CreateTrustService();
     var result = await service.Authenticate("assertion", PeerState.Linked);
 
     Assert.NotNull(result);
@@ -366,7 +359,7 @@ public class FederationServiceTests
     var peer = AddPeer(PeerState.Requested);
     AssertionIsValid(peer, new Dictionary<string, object>());
 
-    Assert.Null(await CreateService().Authenticate("assertion", PeerState.Linked));
+    Assert.Null(await CreateTrustService().Authenticate("assertion", PeerState.Linked));
   }
 
   [Fact]
@@ -376,7 +369,7 @@ public class FederationServiceTests
     keyStore.Setup(k => k.Rotate(It.IsAny<DateTime>())).Returns(true);
     peers.Setup(p => p.ListByState(PeerState.Linked, PeerState.ResponsePending)).Returns([linked]);
 
-    await CreateService().RotateKeys();
+    await CreateTrustService().RotateKeys();
 
     jobs.Verify(j => j.Enqueue(linked.PeerId, FederationJobType.KeysChanged, null, null), Times.Once);
   }
@@ -391,7 +384,7 @@ public class FederationServiceTests
     settings.Setup(s => s.Get("FederationPublishedUrl", string.Empty)).Returns(published);
     peers.Setup(p => p.ListByState(PeerState.Requested, PeerState.ResponsePending, PeerState.Linked)).Returns([linked]);
 
-    await CreateService().AnnounceAddress();
+    await CreateTrustService().AnnounceAddress();
 
     jobs.Verify(j => j.Enqueue(linked.PeerId, FederationJobType.AddressChanged, null, null), informed ? Times.Once : Times.Never);
     settings.Verify(s => s.Save("FederationPublishedUrl", "https://alpha.example"), published == "https://ALPHA.example" ? Times.Never : Times.Once);
@@ -430,7 +423,7 @@ public class FederationServiceTests
     return peer;
   }
 
-  private FederationService CreateValidatingService() => CreateService(CreateAssertions("alpha", out _));
+  private FederationTrustService CreateValidatingService() => CreateTrustService(CreateAssertions("alpha", out _));
 
   [Fact]
   public async Task ChangeAddress_UpdatesPartnerWhichProvesItsKeyAndRetriesOperations()
@@ -498,9 +491,9 @@ public class FederationServiceTests
     var peer = AddPeer(PeerState.Linked);
     assertions.Setup(a => a.Create("beta", It.Is<IDictionary<string, object>>(c => (string)c["nonce"] == "abc"))).Returns("proof");
 
-    Assert.Equal("proof", CreateService().CreateProof(peer, "abc"));
-    Assert.Throws<FederationException>(() => CreateService().CreateProof(peer, ""));
-    Assert.Throws<FederationException>(() => CreateService().CreateProof(peer, new string('a', 129)));
+    Assert.Equal("proof", CreateTrustService().CreateProof(peer, "abc"));
+    Assert.Throws<FederationException>(() => CreateTrustService().CreateProof(peer, ""));
+    Assert.Throws<FederationException>(() => CreateTrustService().CreateProof(peer, new string('a', 129)));
   }
 
   [Theory]
@@ -508,7 +501,7 @@ public class FederationServiceTests
   [InlineData("https://user@beta.new.example")]
   public async Task ChangeAddress_RejectsInvalidUrl(string baseUrl)
   {
-    var exception = await Assert.ThrowsAsync<FederationException>(() => CreateService().ChangeAddress(AddPeer(PeerState.Linked), baseUrl));
+    var exception = await Assert.ThrowsAsync<FederationException>(() => CreateTrustService().ChangeAddress(AddPeer(PeerState.Linked), baseUrl));
 
     Assert.Equal(FederationErrors.InvalidUrl, exception.Code);
     client.Verify(c => c.GetDiscovery(It.IsAny<string>()), Times.Never);
@@ -519,7 +512,7 @@ public class FederationServiceTests
   {
     var peer = AddPeer(PeerState.Linked);
 
-    await CreateService().ChangeAddress(peer, "https://beta.example");
+    await CreateTrustService().ChangeAddress(peer, "https://beta.example");
 
     client.Verify(c => c.GetDiscovery(It.IsAny<string>()), Times.Never);
     peers.Verify(p => p.Update(It.IsAny<Peer>()), Times.Never);
@@ -530,7 +523,7 @@ public class FederationServiceTests
   {
     var peer = AddPeer(PeerState.ResponsePending);
 
-    var result = await CreateService().SendAddress(peer);
+    var result = await CreateTrustService().SendAddress(peer);
 
     Assert.False(result.Done);
     client.VerifyNoOtherCalls();
@@ -558,7 +551,7 @@ public class FederationServiceTests
       .Callback((string _, string _, HttpMethod _, string _, HttpContent? content, IDictionary<string, object>? _) => body = content!.ReadAsStringAsync().Result)
       .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK));
 
-    var result = await CreateService().SendAddress(peer);
+    var result = await CreateTrustService().SendAddress(peer);
 
     Assert.Equal(FederationJobResult.Success, result);
     Assert.Equal("{\"baseUrl\":\"https://alpha.example\"}", body);

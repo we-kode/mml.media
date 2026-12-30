@@ -84,4 +84,15 @@ public static class HttpContextExtensions
   /// <returns>True, if the request is from an admin with one of the permissions.</returns>
   public static async Task<bool> HasPermission(this HttpContext context, IAuthorizationClient authorization, params string[] anyOf)
     => (await context.AdminPermissions(authorization)).HasAny(anyOf);
+
+  /// <summary>
+  /// Returns the token of the authorization header.
+  /// </summary>
+  /// <param name="request">The request.</param>
+  /// <returns>The token or null, if the header contains no bearer token.</returns>
+  public static string? BearerToken(this HttpRequest request)
+  {
+    var header = request.Headers.Authorization.ToString();
+    return header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header["Bearer ".Length..].Trim() : null;
+  }
 }

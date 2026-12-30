@@ -1,6 +1,5 @@
 using Media.Application.Constants;
 using Media.DBContext.Models;
-using Media.Infrastructure.Repositories.ClientAccess;
 using Media.Infrastructure.Repositories.Livestreaming;
 using Media.Infrastructure.Repositories.Recordings;
 using Microsoft.EntityFrameworkCore;
@@ -66,5 +65,37 @@ public sealed class SqlGroupAssignmentTests : LibraryDatabase
 
     using var context = Context();
     await AssertGroups([.. context.Livestreams.Include(r => r.Groups).Single().Groups]);
+  }
+
+  [Fact]
+  public async Task Folders_AssignAndLockOnlyTheirRecords()
+  {
+    RequireDatabase();
+    Record New(string title, DateTime date, params Group[] groups) => new() { RecordId = Guid.NewGuid(), Title = title, Checksum = title, FilePath = "/records/", Date = date, OwnerInstance = Env.INSTANCE, Groups = groups };
+    var inside = New("inside", new DateTime(2024, 5, 11, 12, 0, 0, DateTimeKind.Utc), kept, removed);
+    var outside = New("outside", new DateTime(2023, 5, 11, 12, 0, 0, DateTimeKind.Utc), kept, removed);
+    using (var context = Context())
+    {
+      context.AddRange(inside, outside, added);
+      await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    var repository = new SqlRecordsRepository(Context);
+    var folder = new Application.Models.Recordings.RecordFolder(2024, 5, null);
+    Assert.Equal([inside.RecordId], repository.GetRecords(folder));
+    Assert.Equal(["Kept", "Removed"], repository.GetAssignedFolderGroups([folder]).Items.Select(g => g.Name).Order());
+
+    repository.AssignFolder([folder], [kept.GroupId], [kept.GroupId, added.GroupId]);
+    repository.LockFolder([folder]);
+
+    using var changed = Context();
+    var records = await changed.Records.Include(r => r.Groups).ToDictionaryAsync(r => r.Title, TestContext.Current.CancellationToken);
+    Assert.Equal(["Added", "Kept"], records["inside"].Groups.Select(g => g.Name).Order());
+    Assert.Equal(["Kept", "Removed"], records["outside"].Groups.Select(g => g.Name).Order());
+    Assert.True(records["inside"].Locked);
+    Assert.False(records["outside"].Locked);
+
+    repository.Assign([outside.RecordId], [removed.GroupId], []);
+    Assert.Equal(["Removed"], repository.GetAssignedGroups([outside.RecordId]).Items.Select(g => g.Name));
   }
 }

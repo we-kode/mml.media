@@ -1,4 +1,5 @@
 using Media.Application.Constants;
+using Media.Application.Extensions;
 using Media.Application.Models.Evaluation;
 using System;
 using System.Collections.Generic;
@@ -28,7 +29,7 @@ public class ListenerCounter
   public void Add(string clientId, DateTime startedAtUtc)
   {
     var hour = new DateTime(startedAtUtc.Year, startedAtUtc.Month, startedAtUtc.Day, startedAtUtc.Hour, 0, 0, DateTimeKind.Utc);
-    var day = LocalDay(startedAtUtc);
+    var day = LocalTime.Day(startedAtUtc);
     lock (sync)
     {
       if (!days.TryGetValue(day, out var listeners))
@@ -74,7 +75,7 @@ public class ListenerCounter
         hours.Remove(hour);
       }
 
-      var oldestDay = LocalDay(oldest);
+      var oldestDay = LocalTime.Day(oldest);
       foreach (var day in days.Keys.Where(d => d < oldestDay).ToList())
       {
         days.Remove(day);
@@ -98,6 +99,4 @@ public class ListenerCounter
       }
     }
   }
-
-  private static DateOnly LocalDay(DateTime utc) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, TimeZoneInfo.Local));
 }

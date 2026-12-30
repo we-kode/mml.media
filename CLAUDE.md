@@ -10,6 +10,7 @@
 - `Media.Application` contains application contracts, models, constants, extensions, and message consumers.
 - `Media.Infrastructure` owns filesystem I/O, repositories, and external services.
 - `Media.DBContext` owns EF Core models, extensions, and migrations.
+- Register services in `Media.API/Extensions/ContainerBuilderExtensions.cs` in the method of their module. Background services, which repeat their work, derive from `PeriodicWorker`.
 - `Media.Test` contains the tests; those in `Database` need PostgreSQL (`MEDIA_TEST_DATABASE`).
 
 Controllers, contracts, models, types, repositories, services, and tests are grouped by module below their layer, e.g. `Media.Infrastructure/Services/Ai`, and the namespace follows the folder:

@@ -5,6 +5,7 @@ using Media.Application.Extensions;
 using Media.Application.Models.Ai;
 using Media.Application.Types.Ai;
 using Media.Infrastructure.Exceptions;
+using Media.Infrastructure.IO;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -151,18 +152,10 @@ public class AiSuggester(
       return null;
     }
 
-    var folder = Path.Combine(Path.GetTempPath(), "mml-ai", Guid.NewGuid().ToString("N"));
-    Directory.CreateDirectory(folder);
-    try
-    {
-      var path = await segmenter.Cut(plan.FilePath, folder, start(plan.Duration.TotalSeconds), seconds, cancellationToken).ConfigureAwait(false);
-      var heard = await new AiTranscriber(client, segmenter).Transcribe(configuration.Transcription, language(plan), path, folder, null, cancellationToken, isEnough).ConfigureAwait(false);
-      return heard.Text.WordCount() == 0 ? null : heard;
-    }
-    finally
-    {
-      Directory.Delete(folder, recursive: true);
-    }
+    using var folder = new TemporaryFolder("mml-ai");
+    var path = await segmenter.Cut(plan.FilePath, folder.Path, start(plan.Duration.TotalSeconds), seconds, cancellationToken).ConfigureAwait(false);
+    var heard = await new AiTranscriber(client, segmenter).Transcribe(configuration.Transcription, language(plan), path, folder.Path, null, cancellationToken, isEnough).ConfigureAwait(false);
+    return heard.Text.WordCount() == 0 ? null : heard;
   }
 
   private async Task<string?> Detect(string text, AiConfiguration configuration, CancellationToken cancellationToken)

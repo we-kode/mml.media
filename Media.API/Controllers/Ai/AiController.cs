@@ -32,6 +32,7 @@ namespace Media.API.Controllers.Ai;
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
 public class AiController(
   AiSettingsService settingsService,
+  AiConnectionTester tester,
   IAiRepository aiRepository,
   AiSuggestionService suggestions,
   AiJobService jobs,
@@ -90,7 +91,7 @@ public class AiController(
       return BadRequest();
     }
 
-    var result = await settingsService.Test(api, request).ConfigureAwait(false);
+    var result = await tester.Test(api, request).ConfigureAwait(false);
     return result == null ? NotFound() : result;
   }
 
@@ -112,7 +113,7 @@ public class AiController(
       return BadRequest();
     }
 
-    var result = await settingsService.Models(api, request).ConfigureAwait(false);
+    var result = await tester.Models(api, request).ConfigureAwait(false);
     return result == null ? NotFound() : result;
   }
 

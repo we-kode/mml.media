@@ -1,5 +1,6 @@
 using Media.Application.Extensions;
 using System;
+using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -34,7 +35,7 @@ public class MediaMtxCredentials
   /// <param name="path">Name of the path.</param>
   /// <returns>The password of the path.</returns>
   public string PathPassword(string path) =>
-    Convert.ToBase64String(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(path))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    Base64Url.EncodeToString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(path)));
 
   /// <summary>
   /// Returns the internal RTSP address of a path with the credentials of the path.

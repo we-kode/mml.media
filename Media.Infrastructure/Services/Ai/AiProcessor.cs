@@ -6,6 +6,7 @@ using Media.Application.Extensions;
 using Media.Application.Models.Ai;
 using Media.Application.Types.Ai;
 using Media.Infrastructure.Exceptions;
+using Media.Infrastructure.IO;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -180,17 +181,9 @@ public class AiProcessor(
 
   private async Task<Transcription> Transcribe(AiRecordPlan plan, AiConfiguration configuration, Action<double>? report, CancellationToken cancellationToken)
   {
-    var folder = Path.Combine(Path.GetTempPath(), "mml-ai", Guid.NewGuid().ToString("N"));
-    Directory.CreateDirectory(folder);
-    try
-    {
-      return await new AiTranscriber(client, segmenter).Transcribe(
-        configuration.Transcription, plan.Language.ToTranscriptionLanguage() ?? configuration.TranscriptionLanguage, plan.FilePath, folder, report, cancellationToken).ConfigureAwait(false);
-    }
-    finally
-    {
-      Directory.Delete(folder, recursive: true);
-    }
+    using var folder = new TemporaryFolder("mml-ai");
+    return await new AiTranscriber(client, segmenter).Transcribe(
+      configuration.Transcription, plan.Language.ToTranscriptionLanguage() ?? configuration.TranscriptionLanguage, plan.FilePath, folder.Path, report, cancellationToken).ConfigureAwait(false);
   }
 
   private async Task<string> Prepare(string text, string? languages, AiPrompt prompt, AiJob job, AiConfiguration configuration, Action<double>? report, CancellationToken cancellationToken)

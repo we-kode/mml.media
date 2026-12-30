@@ -69,9 +69,9 @@ public class AiSuggestionService(AiSettingsService settings, IAiSuggester sugges
     {
       return (await request(settings.Current(), timeout.Token).ConfigureAwait(false), null);
     }
-    catch (Exception e) when (AiSettingsService.IsRequestError(e) && !cancellationToken.IsCancellationRequested)
+    catch (Exception e) when (AiRequestErrors.IsRequestError(e) && !cancellationToken.IsCancellationRequested)
     {
-      return (default, AiSettingsService.ErrorMessage(e));
+      return (default, AiRequestErrors.ErrorMessage(e));
     }
   }
 }

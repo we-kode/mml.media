@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -16,7 +17,7 @@ public static class ShareTokens
   /// <returns>URL safe token.</returns>
   public static string Create(int bytes = 32)
   {
-    return Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    return Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(bytes));
   }
 
   /// <summary>

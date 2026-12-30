@@ -133,7 +133,7 @@ public class IndexService(ISettingRepository settingsRepository,
       Language = tags.Language,
       TrackNumber = tags.TrackNumber,
       Date = isDateParsed ? parsedDate.ToUniversalTime().AddTrack(tags.TrackNumber) : modifiedAt.ToUniversalTime(),
-      Cover = await SaveCover(file.Tag.Pictures.FirstOrDefault()?.Data.Data).ConfigureAwait(false),
+      Cover = await coverLoader.Save(file.Tag.Pictures.FirstOrDefault()?.Data.Data).ConfigureAwait(false),
     };
   }
 
@@ -146,20 +146,8 @@ public class IndexService(ISettingRepository settingsRepository,
     Language = tags.Language,
     TrackNumber = tags.TrackNumber,
     Date = tags.Date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local).ToUniversalTime().AddTrack(tags.TrackNumber),
-    Cover = await SaveCover(tags.Cover).ConfigureAwait(false) ?? (tags.CoverId is { } id ? coverRepository.Get([id]).FirstOrDefault()?.FileName : null),
+    Cover = await coverLoader.Save(tags.Cover).ConfigureAwait(false) ?? (tags.CoverId is { } id ? coverRepository.Get([id]).FirstOrDefault()?.FileName : null),
   };
-
-  private async Task<string?> SaveCover(byte[]? cover)
-  {
-    if (cover == null)
-    {
-      return null;
-    }
-
-    var fileName = cover.ToFileName();
-    await coverLoader.Save(cover, fileName).ConfigureAwait(false);
-    return fileName;
-  }
 
   private int Bitrate(string? genre) =>
     genresRepository.Bitrate(genre)

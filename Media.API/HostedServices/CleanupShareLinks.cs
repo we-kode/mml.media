@@ -1,7 +1,7 @@
 using Media.API.Extensions;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Repositories.Sharing;
-using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,25 +12,11 @@ namespace Media.API.HostedServices;
 /// Deletes share links, which are expired or used without a listen grant, and tokens of shared searches, which were not opened for the configured number of days. Runs on startup and
 /// then once an hour.
 /// </summary>
-public class CleanupShareLinks(IShareLinkRepository repository, IShareQueryRepository queryRepository, ISettingRepository settingRepository) : BackgroundService
+public class CleanupShareLinks(IShareLinkRepository repository, IShareQueryRepository queryRepository, ISettingRepository settingRepository, ILogger<CleanupShareLinks> logger) : PeriodicWorker(TimeSpan.FromHours(1), logger)
 {
-  private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
-
-  protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+  protected override async Task Work(DateTime nowUtc, CancellationToken stoppingToken)
   {
-    using var timer = new PeriodicTimer(Interval);
-    do
-    {
-      try
-      {
-        await repository.RemoveExpired(DateTime.UtcNow).ConfigureAwait(false);
-        await queryRepository.RemoveUnused(DateTime.UtcNow.AddDays(-settingRepository.LoadShareSettings().SearchLinkRetentionDays)).ConfigureAwait(false);
-      }
-      catch (Exception e)
-      {
-        Console.WriteLine($"Cleanup of share links failed: {e.Message}");
-      }
-    }
-    while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+    await repository.RemoveExpired(nowUtc).ConfigureAwait(false);
+    await queryRepository.RemoveUnused(nowUtc.AddDays(-settingRepository.LoadShareSettings().SearchLinkRetentionDays)).ConfigureAwait(false);
   }
 }

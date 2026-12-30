@@ -1,5 +1,7 @@
-﻿using System;
+﻿using Media.Application.Contracts.IO;
+using System;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace Media.Application.Extensions;
 
@@ -57,4 +59,22 @@ public static partial class CoverExtensions
 
   [GeneratedRegex(@"^[A-Za-z0-9_-]{16}\.jpg$")]
   private static partial Regex CoverFileName();
+
+  /// <summary>
+  /// Saves the cover in an own file.
+  /// </summary>
+  /// <param name="loader">Storage of the covers.</param>
+  /// <param name="cover">The cover or null.</param>
+  /// <returns>The name of the file or null without cover.</returns>
+  public static async Task<string?> Save(this ICoverLoader loader, byte[]? cover)
+  {
+    if (cover == null)
+    {
+      return null;
+    }
+
+    var fileName = cover.ToFileName();
+    await loader.Save(cover, fileName).ConfigureAwait(false);
+    return fileName;
+  }
 }

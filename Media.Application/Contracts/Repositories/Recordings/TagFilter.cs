@@ -65,6 +65,11 @@ public class TagFilter
   public DateTime? EndDate { get; set; }
 
   /// <summary>
+  /// Whether the records are filtered by a valid period.
+  /// </summary>
+  public bool HasPeriod => StartDate.HasValue && EndDate.HasValue && EndDate >= StartDate;
+
+  /// <summary>
   /// Only records without any group are returned if set.
   /// </summary>
   public bool Unassigned { get; set; }

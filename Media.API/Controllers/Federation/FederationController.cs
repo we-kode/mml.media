@@ -35,6 +35,7 @@ namespace Media.API.Controllers.Federation;
 [TypeFilter(typeof(FederationExceptionFilter))]
 public class FederationController(
   IFederationService federationService,
+  IFederationTrustService trustService,
   IFederationPeerRepository peerRepository,
   IFederationAuditRepository auditRepository,
   IFederationInvitationRepository invitationRepository,
@@ -158,7 +159,7 @@ public class FederationController(
   public async Task<ActionResult<Peer>> ChangeAddress(Guid id, [FromBody] PeerAddressRequest request)
   {
     var peer = peerRepository.Get(id) ?? throw new FederationException(FederationErrors.NotFound);
-    return await federationService.ChangeAddress(peer, request.BaseUrl).ConfigureAwait(false);
+    return await trustService.ChangeAddress(peer, request.BaseUrl).ConfigureAwait(false);
   }
 
   /// <summary>

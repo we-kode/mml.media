@@ -1,5 +1,6 @@
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories.Evaluation;
+using Media.Application.Extensions;
 using Media.Application.Models.Evaluation;
 using Media.DBContext;
 using Media.DBContext.Models;
@@ -37,7 +38,7 @@ public class SqlStatisticsRepository(Func<ApplicationDBContext> contextFactory) 
       }
 
       var startedAt = DateTime.SpecifyKind(play.StartedAt, DateTimeKind.Utc);
-      var day = LocalDay(startedAt);
+      var day = LocalTime.Day(startedAt);
       var seconds = Math.Clamp(play.ListenedSeconds, 0, duration);
       var row = Get(records, (day, play.RecordId), () => new StatsRecordDaily { Day = day, RecordId = play.RecordId });
       row.Plays++;

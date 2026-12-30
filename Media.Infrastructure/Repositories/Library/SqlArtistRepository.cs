@@ -24,23 +24,8 @@ public class SqlArtistRepository(Func<ApplicationDBContext> contextFactory) : IA
       query = query.Where(artist => artist.Records.Any(rec => rec.Groups.Any(g => clientGroups.Contains(g.GroupId))));
     }
 
-    var count = query.Count();
-    var artists = query
-      .OrderBy(artist => artist.Name)
-      .Skip(skip)
-      .Take(take)
-      .Select(artist => new Artist
-      {
-        ArtistId = artist.ArtistId,
-        Name = artist.Name
-      })
-      .ToList();
-
-    return new Artists
-    {
-      TotalCount = count,
-      Items = artists
-    };
+    var (count, artists) = query.OrderBy(artist => artist.Name).Page(skip, take, artist => new Artist { ArtistId = artist.ArtistId, Name = artist.Name });
+    return new Artists { TotalCount = count, Items = artists };
   }
 
   public Artists ListNewest(IEnumerable<Guid> clientGroups)
@@ -51,22 +36,8 @@ public class SqlArtistRepository(Func<ApplicationDBContext> contextFactory) : IA
       .Where(artist => artist.Records.Any(rec => rec.Groups.Any(g => clientGroups.Contains(g.GroupId))))
       .OrderByDescending(ar => ar.CreatedAt);
 
-    var count = query.Count();
-    var artists = query
-      .Skip(0)
-      .Take(15)
-      .Select(artist => new Artist
-      {
-        ArtistId = artist.ArtistId,
-        Name = artist.Name
-      })
-      .ToList();
-
-    return new Artists
-    {
-      TotalCount = count,
-      Items = artists
-    };
+    var (count, artists) = query.Page(0, 15, artist => new Artist { ArtistId = artist.ArtistId, Name = artist.Name });
+    return new Artists { TotalCount = count, Items = artists };
   }
 
   public Artists ListCommon(IEnumerable<Guid> clientGroups)
@@ -77,18 +48,8 @@ public class SqlArtistRepository(Func<ApplicationDBContext> contextFactory) : IA
       .Where(artist => artist.Records.Any(rec => rec.Groups.Any(g => clientGroups.Contains(g.GroupId))))
       .OrderByDescending(artist => artist.Records.LongCount());
 
-    var count = query.Count();
-    var artists = query
-      .Skip(0)
-      .Take(15)
-      .Select(artist => new Artist { ArtistId = artist.ArtistId, Name = artist.Name })
-      .ToList();
-
-    return new Artists
-    {
-      TotalCount = count,
-      Items = artists
-    };
+    var (count, artists) = query.Page(0, 15, artist => new Artist { ArtistId = artist.ArtistId, Name = artist.Name });
+    return new Artists { TotalCount = count, Items = artists };
   }
 
   public async Task<Artist?> TryGetOrCreate(string? artistName)
@@ -105,21 +66,13 @@ public class SqlArtistRepository(Func<ApplicationDBContext> contextFactory) : IA
       .Where(x => x.Name.Trim().ToLower() == key)
       .OrderByDescending(x => x.Name == artistName)
       .FirstOrDefault();
-    artist ??= new DBContext.Models.Artist
+    if (artist == null)
     {
-      Name = artistName
-    };
-
-    if (artist.ArtistId == Guid.Empty)
-    {
+      artist = new DBContext.Models.Artist { Name = artistName };
       context.Artists.Add(artist);
       await context.SaveChangesAsync().ConfigureAwait(false);
     }
 
-    return artist != null ? new Artist
-    {
-      ArtistId = artist.ArtistId,
-      Name = artist.Name
-    } : null;
+    return new Artist { ArtistId = artist.ArtistId, Name = artist.Name };
   }
 }

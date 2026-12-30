@@ -4,6 +4,7 @@ using Media.Infrastructure.Services.Livestreaming;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Buffers.Text;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
@@ -116,7 +117,7 @@ public partial class LivestreamHlsProxy(int port)
 
   private string ProxyUrl(string session, Uri target)
   {
-    var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(target.AbsoluteUri)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    var encoded = Base64Url.EncodeToString(Encoding.UTF8.GetBytes(target.AbsoluteUri));
     var name = Path.GetFileName(target.AbsolutePath);
     return $"http://127.0.0.1:{port}/hls/{session}/{encoded}/{(name.Length > 0 ? Uri.EscapeDataString(name) : "index")}";
   }

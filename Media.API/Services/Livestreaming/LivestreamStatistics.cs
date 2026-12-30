@@ -1,5 +1,6 @@
 using Media.API.Services.Evaluation;
 using Media.Application.Constants;
+using Media.Application.Extensions;
 using Media.Application.Models.Evaluation;
 using Media.Application.Models.Livestreaming;
 using Media.Application.Types.Livestreaming;
@@ -41,7 +42,7 @@ public class LivestreamStatistics
   {
     var minute = new DateTime(nowUtc.Year, nowUtc.Month, nowUtc.Day, nowUtc.Hour, nowUtc.Minute, 0, DateTimeKind.Utc);
     var hour = minute.AddMinutes(-minute.Minute);
-    var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(minute, TimeZoneInfo.Local));
+    var day = LocalTime.Day(minute);
     lock (sync)
     {
       if (minute <= sampled)
@@ -132,7 +133,7 @@ public class LivestreamStatistics
       hourClients.Remove(key);
     }
 
-    var oldestDay = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(oldest, TimeZoneInfo.Local));
+    var oldestDay = LocalTime.Day(oldest);
     foreach (var day in days.Keys.Where(d => d < oldestDay).ToList())
     {
       days.Remove(day);

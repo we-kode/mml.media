@@ -15,12 +15,12 @@ public class FederationJobProcessorTests
 {
   private readonly Mock<IFederationJobRepository> jobs = new();
   private readonly Mock<IFederationPeerRepository> peers = new();
-  private readonly Mock<IFederationSyncService> sync = new();
+  private readonly Mock<IFederationRecordSender> sender = new();
   private readonly Mock<IFederationAuditLogger> audit = new();
   private readonly Peer peer = new() { PeerId = Guid.NewGuid(), Instance = "beta", State = PeerState.Linked };
 
   private FederationJobProcessor CreateProcessor() => new(
-    jobs.Object, peers.Object, new Mock<IFederationClient>().Object, new Mock<IFederationService>().Object, sync.Object, audit.Object);
+    jobs.Object, peers.Object, new Mock<IFederationClient>().Object, Mock.Of<IFederationService>(), Mock.Of<IFederationTrustService>(), sender.Object, audit.Object);
 
   private FederationJob Due(FederationJobType type, int attempts = 0)
   {
@@ -34,7 +34,7 @@ public class FederationJobProcessorTests
   public async Task ProcessDue_RemovesSuccessfulOperation()
   {
     var job = Due(FederationJobType.PushRecord);
-    sync.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Success);
+    sender.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Success);
 
     await CreateProcessor().ProcessDue(DateTime.UtcNow);
 
@@ -46,7 +46,7 @@ public class FederationJobProcessorTests
   public async Task ProcessDue_KeepsFailedOperationOfRecord()
   {
     var job = Due(FederationJobType.PushRecord);
-    sync.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Failed("too large"));
+    sender.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Failed("too large"));
 
     await CreateProcessor().ProcessDue(DateTime.UtcNow);
 
@@ -59,7 +59,7 @@ public class FederationJobProcessorTests
   public async Task ProcessDue_KeepsOperationAfterLastAttempt()
   {
     var job = Due(FederationJobType.UpdateRecord, attempts: 29);
-    sync.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Retry("unreachable"));
+    sender.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Retry("unreachable"));
 
     await CreateProcessor().ProcessDue(DateTime.UtcNow);
 
@@ -71,7 +71,7 @@ public class FederationJobProcessorTests
   public async Task ProcessDue_RemovesFailedDeletion()
   {
     var job = Due(FederationJobType.DeleteRecord);
-    sync.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Failed("gone"));
+    sender.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Failed("gone"));
 
     await CreateProcessor().ProcessDue(DateTime.UtcNow);
 
@@ -83,7 +83,7 @@ public class FederationJobProcessorTests
   public async Task ProcessDue_RetriesTemporaryError()
   {
     var job = Due(FederationJobType.PushRecord, attempts: 2);
-    sync.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Retry("unreachable"));
+    sender.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Retry("unreachable"));
 
     await CreateProcessor().ProcessDue(DateTime.UtcNow);
 
@@ -96,7 +96,7 @@ public class FederationJobProcessorTests
   public async Task ProcessDue_LogsFirstFailedAttempt()
   {
     var job = Due(FederationJobType.PushRecord);
-    sync.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Retry("unreachable"));
+    sender.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Retry("unreachable"));
 
     await CreateProcessor().ProcessDue(DateTime.UtcNow);
 
@@ -109,7 +109,7 @@ public class FederationJobProcessorTests
   {
     var job = Due(FederationJobType.UpdateRecord, attempts: 3);
     job.AuditEntryId = Guid.NewGuid();
-    sync.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Retry("unreachable"));
+    sender.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Retry("unreachable"));
 
     await CreateProcessor().ProcessDue(DateTime.UtcNow);
 
@@ -121,7 +121,7 @@ public class FederationJobProcessorTests
   {
     var job = Due(FederationJobType.PushRecord);
     job.AuditEntryId = Guid.NewGuid();
-    sync.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Success);
+    sender.Setup(s => s.Execute(job, peer)).ReturnsAsync(FederationJobResult.Success);
 
     await CreateProcessor().ProcessDue(DateTime.UtcNow);
 

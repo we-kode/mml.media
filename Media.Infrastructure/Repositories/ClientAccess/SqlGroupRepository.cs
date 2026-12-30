@@ -11,15 +11,13 @@ namespace Media.Infrastructure.Repositories.ClientAccess;
 
 public class SqlGroupRepository(Func<ApplicationDBContext> contextFactory) : IGroupRepository
 {
-  private readonly Func<ApplicationDBContext> _contextFactory = contextFactory;
-
   public Groups List(
     string? filter,
     int skip = Application.Constants.List.Skip,
     int take = Application.Constants.List.Take
   )
   {
-    using var context = _contextFactory();
+    using var context = contextFactory();
     var query = context.Groups
       .Where(group => string.IsNullOrEmpty(filter) ||
         EF.Functions.ILike(group.Name ?? "", $"%{filter}%")
@@ -40,7 +38,7 @@ public class SqlGroupRepository(Func<ApplicationDBContext> contextFactory) : IGr
 
   public IList<Group> Get(IList<Guid> ids)
   {
-    using var context = _contextFactory();
+    using var context = contextFactory();
     return [.. context.Groups
       .Where(group => ids.Contains(group.GroupId))
       .OrderBy(group => group.Name)
@@ -49,7 +47,7 @@ public class SqlGroupRepository(Func<ApplicationDBContext> contextFactory) : IGr
 
   public async Task Create(Group group)
   {
-    var context = _contextFactory();
+    using var context = contextFactory();
     var groups = context.Groups.FirstOrDefault(g => g.GroupId == group.Id);
     if (groups != null)
     {
@@ -68,7 +66,7 @@ public class SqlGroupRepository(Func<ApplicationDBContext> contextFactory) : IGr
 
   public async Task Delete(Guid id)
   {
-    var context = _contextFactory();
+    using var context = contextFactory();
     var group = context.Groups.FirstOrDefault(g => g.GroupId == id);
     if (group == null)
     {
@@ -80,17 +78,16 @@ public class SqlGroupRepository(Func<ApplicationDBContext> contextFactory) : IGr
 
   public IList<Guid>? GetDefaultGroups()
   {
-    var context = _contextFactory();
+    using var context = contextFactory();
     return [.. context.Groups.Where(g => g.IsDefault).Select(g => g.GroupId)];
   }
 
   public async Task Update(Group group)
   {
-    var context = _contextFactory();
+    using var context = contextFactory();
     var groups = context.Groups.FirstOrDefault(g => g.GroupId == group.Id);
     if (groups == null)
     {
-      context.Dispose();
       await Create(group);
       return;
     }

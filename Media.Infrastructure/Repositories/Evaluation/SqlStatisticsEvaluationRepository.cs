@@ -51,14 +51,14 @@ public class SqlStatisticsEvaluationRepository(Func<ApplicationDBContext> contex
         .AsEnumerable()
         .GroupBy(s => s.LivestreamId)
         .ToDictionary(g => g.Key, g => g
-          .GroupBy(s => hourly ? DateTime.SpecifyKind(s.HourUtc, DateTimeKind.Utc) : UtcStart(LocalDay(DateTime.SpecifyKind(s.HourUtc, DateTimeKind.Utc))))
+          .GroupBy(s => hourly ? DateTime.SpecifyKind(s.HourUtc, DateTimeKind.Utc) : UtcStart(LocalTime.Day(DateTime.SpecifyKind(s.HourUtc, DateTimeKind.Utc))))
           .OrderBy(p => p.Key)
           .Select(p => new StatisticsLivestreamPoint
           {
             StartUtc = p.Key,
             PeakListeners = p.Max(s => s.PeakListeners),
             AverageListeners = Ratio(p.Sum(s => s.ListenerMinutes), p.Sum(s => (long)s.OnlineMinutes)),
-            Clients = hourly ? p.Max(s => s.Clients) : dailyClients.GetValueOrDefault((g.Key, LocalDay(p.Key))),
+            Clients = hourly ? p.Max(s => s.Clients) : dailyClients.GetValueOrDefault((g.Key, LocalTime.Day(p.Key))),
           })
           .ToList());
     }

@@ -23,14 +23,13 @@ public class SqlLivestreamRepository(Func<ApplicationDBContext> contextFactory) 
   {
     using var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
     using var context = contextFactory();
-    var rAssing = context.Livestreams
+    var livestreams = context.Livestreams
       .Include(app => app.Groups)
       .Where(rec => items.Contains(rec.RecordId)).ToList();
-    var gAssign = context.Groups
-     .Where(g => groups.Contains(g.GroupId));
-    foreach (var record in rAssing)
+    var assigned = context.Groups.Where(g => groups.Contains(g.GroupId)).ToList();
+    foreach (var record in livestreams)
     {
-      record.Groups = [.. record.Groups.Where(rg => initGroups.Contains(rg.GroupId) && !groups.Contains(rg.GroupId)).Union(gAssign)];
+      record.Groups = record.Groups.Merge(initGroups, assigned);
     }
     context.SaveChanges();
     scope.Complete();
@@ -60,16 +59,7 @@ public class SqlLivestreamRepository(Func<ApplicationDBContext> contextFactory) 
   public Groups GetAssignedGroups(List<Guid> items)
   {
     using var context = contextFactory();
-    var groups = context.Groups
-      .Where(g => g.Livestreams.Any(c => items.Contains(c.RecordId)));
-
-    var count = groups.Count();
-
-    return new Groups
-    {
-      TotalCount = count,
-      Items = [.. groups.Select(g => new Group(g.GroupId, g.Name, g.IsDefault))],
-    };
+    return context.Groups.Where(g => g.Livestreams.Any(c => items.Contains(c.RecordId))).ToModel();
   }
 
   public bool IsInGroup(Guid id, IList<Guid> clientGroups)

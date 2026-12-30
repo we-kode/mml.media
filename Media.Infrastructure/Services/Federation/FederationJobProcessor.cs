@@ -15,7 +15,8 @@ public class FederationJobProcessor(
   IFederationPeerRepository peerRepository,
   IFederationClient client,
   IFederationService federationService,
-  IFederationSyncService syncService,
+  IFederationTrustService trustService,
+  IFederationRecordSender sender,
   IFederationAuditLogger audit) : IFederationJobProcessor
 {
   private const int BATCH_SIZE = 20;
@@ -85,8 +86,8 @@ public class FederationJobProcessor(
         ? FederationJobResult.Success
         : FederationJobResult.Retry("Partner could not be informed about the approval."),
       FederationJobType.KeysChanged => await SendKeysChanged(peer).ConfigureAwait(false),
-      FederationJobType.AddressChanged => await federationService.SendAddress(peer).ConfigureAwait(false),
-      _ => await syncService.Execute(job, peer).ConfigureAwait(false),
+      FederationJobType.AddressChanged => await trustService.SendAddress(peer).ConfigureAwait(false),
+      _ => await sender.Execute(job, peer).ConfigureAwait(false),
     };
   }
 

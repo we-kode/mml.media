@@ -113,23 +113,8 @@ public class SqlGenreRepository(Func<ApplicationDBContext> contextFactory) : IGe
       query = query.Where(genre => genre.Records.Any(rec => rec.Groups.Any(g => clientGroups.Contains(g.GroupId))));
     }
 
-    var count = query.Count();
-    var genres = query
-      .OrderBy(g => g.Name)
-      .Skip(skip)
-      .Take(take)
-      .Select(g => new Genre
-      {
-        Name = g.Name,
-        GenreId = g.GenreId
-      })
-      .ToList();
-
-    return new Genres
-    {
-      TotalCount = count,
-      Items = genres
-    };
+    var (count, genres) = query.OrderBy(g => g.Name).Page(skip, take, genre => new Genre { GenreId = genre.GenreId, Name = genre.Name });
+    return new Genres { TotalCount = count, Items = genres };
   }
 
   public Genres ListCommon(IEnumerable<Guid> clientGroups)
@@ -139,22 +124,8 @@ public class SqlGenreRepository(Func<ApplicationDBContext> contextFactory) : IGe
       .Where(genre => genre.Records.Any(rec => rec.Groups.Any(g => clientGroups.Contains(g.GroupId))))
       .OrderByDescending(genre => genre.Records.LongCount());
 
-    var count = query.Count();
-    var genres = query
-      .Skip(0)
-      .Take(15)
-      .Select(g => new Genre
-      {
-        GenreId = g.GenreId,
-        Name = g.Name
-      })
-      .ToList();
-
-    return new Genres
-    {
-      TotalCount = count,
-      Items = genres
-    };
+    var (count, genres) = query.Page(0, 15, genre => new Genre { GenreId = genre.GenreId, Name = genre.Name });
+    return new Genres { TotalCount = count, Items = genres };
   }
 
   public async Task<Genre?> TryGetOrCreate(string? genreName)
@@ -171,21 +142,13 @@ public class SqlGenreRepository(Func<ApplicationDBContext> contextFactory) : IGe
       .Where(x => x.Name.Trim().ToLower() == key)
       .OrderByDescending(x => x.Name == genreName)
       .FirstOrDefault();
-    genre ??= new DBContext.Models.Genre
+    if (genre == null)
     {
-      Name = genreName
-    };
-
-    if (genre.GenreId == Guid.Empty)
-    {
+      genre = new DBContext.Models.Genre { Name = genreName };
       context.Genres.Add(genre);
       await context.SaveChangesAsync().ConfigureAwait(false);
     }
 
-    return genre != null ? new Genre
-    {
-      GenreId = genre.GenreId,
-      Name = genre.Name,
-    } : null;
+    return new Genre { GenreId = genre.GenreId, Name = genre.Name };
   }
 }

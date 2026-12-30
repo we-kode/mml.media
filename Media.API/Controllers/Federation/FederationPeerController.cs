@@ -1,6 +1,7 @@
 using Asp.Versioning;
 using Media.API.Authentication;
 using Media.API.Contracts.Federation;
+using Media.API.Extensions;
 using Media.API.Filters;
 using Media.Application.Contracts.IO;
 using Media.Application.Contracts.Repositories.Federation;
@@ -28,7 +29,8 @@ public class FederationPeerController(
   IFederationService federationService,
   IFederationKeyStore keyStore,
   IFederationPeerRepository peerRepository,
-  IFederationSyncService syncService) : ControllerBase
+  IFederationTrustService trustService,
+  IFederationRecordReceiver receiver) : ControllerBase
 {
   /// <summary>
   /// Returns the public information of this instance.
@@ -86,7 +88,7 @@ public class FederationPeerController(
   [Authorize(AuthenticationSchemes = FederationPeerAuthenticationHandler.SchemeName)]
   public async Task<IActionResult> KeysChanged()
   {
-    await federationService.RefreshKeys(CurrentPeer()).ConfigureAwait(false);
+    await trustService.RefreshKeys(CurrentPeer()).ConfigureAwait(false);
     return Ok();
   }
 
@@ -99,7 +101,7 @@ public class FederationPeerController(
   [Authorize(AuthenticationSchemes = FederationPeerAuthenticationHandler.SchemeName)]
   public async Task<IActionResult> AddressChanged([FromBody] PeerAddressRequest request)
   {
-    await federationService.ChangeAddress(CurrentPeer(), request.BaseUrl).ConfigureAwait(false);
+    await trustService.ChangeAddress(CurrentPeer(), request.BaseUrl).ConfigureAwait(false);
     return Ok();
   }
 
@@ -111,7 +113,7 @@ public class FederationPeerController(
   [Authorize(AuthenticationSchemes = FederationPeerAuthenticationHandler.SchemeName)]
   public ActionResult<ProofResponse> Proof([FromBody] ProofRequest request)
   {
-    return new ProofResponse(federationService.CreateProof(CurrentPeer(), request.Nonce));
+    return new ProofResponse(trustService.CreateProof(CurrentPeer(), request.Nonce));
   }
 
   /// <summary>
@@ -145,7 +147,7 @@ public class FederationPeerController(
       throw new FederationException(FederationErrors.InvalidRecord);
     }
 
-    return await syncService.StartReceive(peer, transactionId, ReadMetadata(form), size, form["sha256"].ToString(), await ReadCover(form).ConfigureAwait(false)).ConfigureAwait(false);
+    return await receiver.StartReceive(peer, transactionId, ReadMetadata(form), size, form["sha256"].ToString(), await ReadCover(form).ConfigureAwait(false)).ConfigureAwait(false);
   }
 
   /// <summary>
@@ -160,7 +162,7 @@ public class FederationPeerController(
   [DisableRequestSizeLimit]
   public async Task<ActionResult<ReceiveResult>> AppendRecordContent(Guid transactionId, [FromQuery] long offset)
   {
-    var (accepted, received) = await syncService.AppendChunk(CurrentLinkedPeer(), transactionId, offset, Request.Body).ConfigureAwait(false);
+    var (accepted, received) = await receiver.AppendChunk(CurrentLinkedPeer(), transactionId, offset, Request.Body).ConfigureAwait(false);
     var result = ReceiveResult.Pending(received);
     return accepted ? Ok(result) : Conflict(result);
   }
@@ -176,7 +178,7 @@ public class FederationPeerController(
   [Authorize(AuthenticationSchemes = FederationPeerAuthenticationHandler.SchemeName)]
   public async Task<ActionResult<ReceiveResult>> CompleteRecord(Guid transactionId)
   {
-    var result = await syncService.CompleteReceive(CurrentLinkedPeer(), transactionId).ConfigureAwait(false);
+    var result = await receiver.CompleteReceive(CurrentLinkedPeer(), transactionId).ConfigureAwait(false);
     return result.Status == ReceiveStatus.Pending ? Conflict(result) : Ok(result);
   }
 
@@ -193,7 +195,7 @@ public class FederationPeerController(
   {
     var peer = CurrentLinkedPeer();
     var form = await Request.ReadFormAsync().ConfigureAwait(false);
-    var updated = await syncService.ReceiveUpdate(peer, transactionId, ReadMetadata(form), await ReadCover(form).ConfigureAwait(false)).ConfigureAwait(false);
+    var updated = await receiver.ReceiveUpdate(peer, transactionId, ReadMetadata(form), await ReadCover(form).ConfigureAwait(false)).ConfigureAwait(false);
     return updated ? Ok() : NotFound();
   }
 
@@ -206,7 +208,7 @@ public class FederationPeerController(
   [Authorize(AuthenticationSchemes = FederationPeerAuthenticationHandler.SchemeName)]
   public async Task<IActionResult> DeleteRecord(Guid transactionId)
   {
-    var deleted = await syncService.ReceiveDeletion(CurrentLinkedPeer(), transactionId).ConfigureAwait(false);
+    var deleted = await receiver.ReceiveDeletion(CurrentLinkedPeer(), transactionId).ConfigureAwait(false);
     return deleted ? Ok() : NotFound();
   }
 
@@ -247,16 +249,7 @@ public class FederationPeerController(
     return peer;
   }
 
-  private string BearerAssertion()
-  {
-    var header = HttpContext.Request.Headers.Authorization.ToString();
-    if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-    {
-      throw new FederationException(FederationErrors.InvalidAssertion);
-    }
-
-    return header["Bearer ".Length..].Trim();
-  }
+  private string BearerAssertion() => Request.BearerToken() ?? throw new FederationException(FederationErrors.InvalidAssertion);
 
   private Peer CurrentPeer()
   {

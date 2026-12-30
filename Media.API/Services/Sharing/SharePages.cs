@@ -2,6 +2,7 @@ using Media.Application.Models.Sharing;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text.Json;
@@ -35,110 +36,7 @@ public class SharePages(ShareStyling styling)
     ["open"] = ["Open app", "App öffnen", "Открыть приложение", "Відкрити застосунок"],
   };
 
-  private const string Page = """
-    <!doctype html>
-    <html lang="en">
-    <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-    <meta name="referrer" content="no-referrer">
-    <meta name="robots" content="noindex,nofollow">
-    <meta name="color-scheme" content="light dark">
-    <title>@@APP@@</title>
-    <style>
-    @@COLORS@@
-    :root{--wkd-space-1:.25rem;--wkd-space-2:.5rem;--wkd-space-3:.75rem;--wkd-space-4:1rem;--wkd-space-6:1.5rem;--wkd-space-8:2rem;
-    --wkd-sys-shape-corner-extra-small:.25rem;--wkd-sys-shape-corner-medium:.75rem;--wkd-sys-shape-corner-extra-large:1.75rem;--wkd-sys-shape-corner-full:999rem;
-    --wkd-sys-state-hover-state-layer-opacity:.08;--wkd-sys-state-focus-state-layer-opacity:.1;--wkd-sys-state-pressed-state-layer-opacity:.1;
-    --wkd-sys-elevation-level1:0 .0625rem .125rem 0 rgba(0,0,0,.3),0 .0625rem .1875rem .0625rem rgba(0,0,0,.15);
-    --wkd-motion-short:300ms cubic-bezier(.65,0,.35,1)}
-    *{box-sizing:border-box}
-    [hidden]{display:none!important}
-    body{margin:0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:max(var(--wkd-space-6),env(safe-area-inset-top)) max(var(--wkd-space-4),env(safe-area-inset-right)) max(var(--wkd-space-6),env(safe-area-inset-bottom)) max(var(--wkd-space-4),env(safe-area-inset-left));font:400 1rem/1.5 Roboto,"Roboto Flex",system-ui,-apple-system,sans-serif;letter-spacing:.0312em;color:var(--wkd-sys-color-on-surface);background:var(--wkd-sys-color-surface)}
-    main{width:100%;max-width:35rem;padding:var(--wkd-space-8) var(--wkd-space-6) var(--wkd-space-6);text-align:center;background:var(--wkd-sys-color-surface-container-high);border-radius:var(--wkd-sys-shape-corner-extra-large)}
-    @media (prefers-color-scheme:light){main{box-shadow:var(--wkd-sys-elevation-level1)}}
-    .logo{display:flex;align-items:flex-end;justify-content:center;gap:.25rem;height:3.5rem;margin:0 auto var(--wkd-space-6)}
-    .logo i{width:.75rem;border-radius:.375rem;background:var(--wkd-sys-color-primary)}
-    .logo i:nth-child(1),.logo i:nth-child(5){height:3.5rem}.logo i:nth-child(2),.logo i:nth-child(4){height:2.59rem}.logo i:nth-child(3){height:1.75rem}
-    h1{margin:0 0 var(--wkd-space-3);font-size:1.5rem;font-weight:400;line-height:1.3333;letter-spacing:0}
-    p{margin:0 0 var(--wkd-space-3);color:var(--wkd-sys-color-on-surface-variant)}
-    p.validity{font-size:.875rem;line-height:1.4286;letter-spacing:.0179em}
-    .count{display:inline-block;margin:var(--wkd-space-1) 0 var(--wkd-space-4);padding:var(--wkd-space-1) var(--wkd-space-2);border-radius:var(--wkd-sys-shape-corner-extra-small);font-size:.75rem;font-weight:500;line-height:1.3333;letter-spacing:.0417em;color:var(--wkd-sys-color-on-secondary-container);background:var(--wkd-sys-color-secondary-container)}
-    a.button,button{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:2.5rem;margin:var(--wkd-space-2) 0 var(--wkd-space-4);padding:var(--wkd-space-2) var(--wkd-space-6);border:0;border-radius:var(--wkd-sys-shape-corner-full);overflow:hidden;font:inherit;font-size:.875rem;font-weight:500;line-height:1.4286;letter-spacing:.0071em;color:var(--wkd-sys-color-on-secondary-container);text-decoration:none;cursor:pointer;background:var(--wkd-sys-color-secondary-container);transition:border-radius var(--wkd-motion-short)}
-    a.button::after,button::after{content:"";position:absolute;inset:0;background:currentColor;opacity:0;transition:opacity var(--wkd-motion-short);pointer-events:none}
-    a.button:hover::after,button:hover::after{opacity:var(--wkd-sys-state-hover-state-layer-opacity)}
-    a.button:focus-visible::after,button:focus-visible::after{opacity:var(--wkd-sys-state-focus-state-layer-opacity)}
-    a.button:active::after,button:active::after{opacity:var(--wkd-sys-state-pressed-state-layer-opacity)}
-    a.button:active,.actions button:active{border-radius:var(--wkd-sys-shape-corner-medium)}
-    a.button:focus-visible,button:focus-visible{outline:.125rem solid var(--wkd-sys-color-primary);outline-offset:.125rem}
-    button.text{color:var(--wkd-sys-color-primary);background:transparent}
-    button:disabled{cursor:default;opacity:.38}
-    .actions{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--wkd-space-2);margin:var(--wkd-space-2) 0 var(--wkd-space-4)}
-    .actions form,.actions button{margin:0}
-    #player{margin:0 0 var(--wkd-space-4);text-align:left}
-    body.listening{height:100vh;height:100dvh}
-    body.listening main{display:flex;flex-direction:column;max-height:100%;overflow-y:auto}
-    body.listening main>*{flex-shrink:0}
-    body.listening main>.logo{display:none}
-    body.listening .count{align-self:center}
-    body.listening #player{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
-    body.listening ol.tracks{flex:1 1 auto;min-height:10rem;overflow-y:auto;overscroll-behavior:contain}
-    #player .bar{padding:var(--wkd-space-3) 0}
-    audio{display:block;width:100%}
-    ol.tracks{display:flex;flex-direction:column;gap:.125rem;margin:0;padding:0;list-style:none;border-radius:var(--wkd-sys-shape-corner-medium)}
-    ol.tracks li{flex-shrink:0}
-    ol.tracks button{display:flex;align-items:center;justify-content:flex-start;gap:var(--wkd-space-3);width:100%;min-height:3.5rem;margin:0;padding:var(--wkd-space-2) var(--wkd-space-4);border-radius:var(--wkd-sys-shape-corner-extra-small);text-align:left;font-size:1rem;font-weight:400;line-height:1.5;letter-spacing:.0312em;color:var(--wkd-sys-color-on-surface);background:var(--wkd-sys-color-surface-container)}
-    ol.tracks li:first-child button{border-top-left-radius:var(--wkd-sys-shape-corner-medium);border-top-right-radius:var(--wkd-sys-shape-corner-medium)}
-    ol.tracks li:last-child button{border-bottom-left-radius:var(--wkd-sys-shape-corner-medium);border-bottom-right-radius:var(--wkd-sys-shape-corner-medium)}
-    ol.tracks button[aria-current]{color:var(--wkd-sys-color-on-secondary-container);background:var(--wkd-sys-color-secondary-container)}
-    ol.tracks .text{flex:1;min-width:0;overflow-wrap:break-word}
-    ol.tracks .title,ol.tracks .artist{display:block}
-    ol.tracks .artist{font-size:.875rem;line-height:1.4286;letter-spacing:.0179em;color:var(--wkd-sys-color-on-surface-variant)}
-    ol.tracks button[aria-current] .artist{color:inherit}
-    .eq{display:none;flex-shrink:0;align-items:center;justify-content:space-between;width:1rem;height:1rem}
-    .eq i{width:calc(1rem / 9);border-radius:calc(1rem / 18);background:currentColor;animation:wa 1.4s ease-in-out infinite}
-    .eq i:nth-child(1){height:.45rem;animation-name:wc}.eq i:nth-child(2){height:.8rem;animation-delay:-.28s}.eq i:nth-child(3){height:1rem;animation-delay:-.56s}
-    .eq i:nth-child(4){height:.65rem;animation-name:wb;animation-delay:-.84s}.eq i:nth-child(5){height:.4rem;animation-name:wc;animation-delay:-1.12s}
-    @keyframes wa{0%,50%,100%{transform:scaleY(.6)}25%{transform:scaleY(1)}75%{transform:scaleY(.2)}}
-    @keyframes wb{0%,50%,100%{transform:scaleY(.6)}25%{transform:scaleY(1)}75%{transform:scaleY(.31)}}
-    @keyframes wc{0%,50%,100%{transform:scaleY(.6)}25%{transform:scaleY(1)}75%{transform:scaleY(.47)}}
-    ol.tracks button[aria-current] .eq{display:flex}
-    #player:not(.playing) .eq i{animation:none}
-    footer{margin-top:var(--wkd-space-4);font-size:.75rem;font-weight:500;line-height:1.3333;letter-spacing:.0417em;color:var(--wkd-sys-color-on-surface-variant)}
-    @media (prefers-reduced-motion:reduce){.eq i{animation:none!important}a.button,button,a.button::after,button::after{transition:none}}
-    </style>
-    </head>
-    <body>
-    <main>
-    <div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    @@BODY@@
-    <footer id="app">@@APP@@</footer>
-    </main>
-    <script>
-    var T=@@TEXTS@@;
-    var A=@@TITLES@@;
-    var lang=((navigator.language||"en").slice(0,2));
-    if(!T[lang]){lang="en";}
-    var app=A[lang]||A.Default;
-    document.documentElement.lang=lang;
-    document.title=app;
-    document.getElementById("app").textContent=app;
-    function expiry(t,iso,l){
-      var d=new Date(iso),ms=d-new Date(),m=Math.round(ms/60000),u="minute",v=m;
-      if(Math.abs(m)>=1440){u="day";v=Math.round(m/1440);}else if(Math.abs(m)>=60){u="hour";v=Math.round(m/60);}
-      var left=new Intl.RelativeTimeFormat(l,{numeric:"auto"}).format(v,u);
-      return t.replace("{date}",d.toLocaleString(l,{dateStyle:"medium",timeStyle:"short"})).replace("{left}",left);
-    }
-    document.querySelectorAll("[data-i]").forEach(function(e){
-      var t=T[lang][e.dataset.i]||T.en[e.dataset.i];
-      if(e.dataset.exp){t=expiry(t,e.dataset.exp,lang);}
-      e.textContent=t.replace("{n}",e.dataset.n||"").replace("{app}",app);
-    });
-    @@SCRIPT@@
-    </script>
-    </body>
-    </html>
-    """;
+  private static readonly string Page = Load("SharePage.html");
 
   /// <summary>
   /// Creates the page, which starts the download of the records of a link. If listening is allowed, the page also offers a player with a
@@ -197,33 +95,14 @@ public class SharePages(ShareStyling styling)
       """);
   }
 
-  private const string PlayerScript = """
-    var P=document.getElementById("player"),L=document.getElementById("listen"),au=P.querySelector("audio"),items=P.querySelectorAll("ol button"),cur=-1;
-    function play(i){
-      if(i<0||i>=items.length){return;}
-      if(cur>=0){items[cur].removeAttribute("aria-current");}
-      cur=i;items[i].setAttribute("aria-current","true");items[i].scrollIntoView({block:"nearest"});
-      au.src=P.dataset.src+i;au.play().catch(function(){});
-    }
-    items.forEach(function(b,i){b.onclick=function(){play(i);};});
-    au.onended=function(){play(cur+1);};
-    au.onplaying=function(){P.classList.add("playing");};
-    au.onpause=function(){P.classList.remove("playing");};
-    L.onclick=function(){
-      L.disabled=true;
-      fetch(P.dataset.src+"titles",{credentials:"same-origin"})
-        .then(function(r){return r.status===410?null:r.ok?r.json():[];},function(){return [];})
-        .then(function(t){
-          L.hidden=true;
-          if(t===null){document.getElementById("gone").hidden=false;return;}
-          t.forEach(function(x,i){
-            if(x&&items[i]){items[i].querySelector(".title").textContent=x.title;items[i].querySelector(".artist").textContent=x.artist||"";}
-          });
-          if(P.dataset.single){document.querySelector(".actions").hidden=true;}
-          document.body.classList.add("listening");P.hidden=false;play(0);
-        });
-    };
-    """;
+  private static readonly string PlayerScript = Load("SharePlayer.js");
+
+  private static string Load(string fileName)
+  {
+    using var stream = typeof(SharePages).Assembly.GetManifestResourceStream($"Media.API.Resources.{fileName}")!;
+    using var reader = new StreamReader(stream);
+    return reader.ReadToEnd().TrimEnd();
+  }
 
   private static string Player(int count, bool singleUse, string? token)
   {

@@ -1,3 +1,4 @@
+using Media.API.Extensions;
 using Media.API.Middleware;
 using Media.API.Services.Ai;
 using Media.Application.Contracts.Repositories.Ai;
@@ -39,7 +40,7 @@ internal class AiWorker(
 
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
-    await Startup.RetryTransient("Vector store", vectorStore.Ensure, TimeSpan.FromMinutes(5)).ConfigureAwait(false);
+    await InfrastructureStartup.Retry("Vector store", vectorStore.Ensure, TimeSpan.FromMinutes(5)).ConfigureAwait(false);
     await Task.WhenAll(Run(preparation: false, stoppingToken), Run(preparation: true, stoppingToken)).ConfigureAwait(false);
   }
 

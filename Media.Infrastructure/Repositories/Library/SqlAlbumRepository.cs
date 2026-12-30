@@ -24,23 +24,8 @@ public class SqlAlbumRepository(Func<ApplicationDBContext> contextFactory) : IAl
       query = query.Where(album => album.Records.Any(rec => rec.Groups.Any(g => clientGroups.Contains(g.GroupId))));
     }
 
-    var count = query.Count();
-    var albums = query
-      .OrderBy(album => album.AlbumName)
-      .Skip(skip)
-      .Take(take)
-      .Select(album => new Album
-      {
-        AlbumId = album.AlbumId,
-        AlbumName = album.AlbumName
-      })
-      .ToList();
-
-    return new Albums
-    {
-      TotalCount = count,
-      Items = albums
-    };
+    var (count, albums) = query.OrderBy(album => album.AlbumName).Page(skip, take, album => new Album { AlbumId = album.AlbumId, AlbumName = album.AlbumName });
+    return new Albums { TotalCount = count, Items = albums };
   }
 
   public async Task<Album?> TryGetOrCreate(string? albumName)
@@ -57,17 +42,13 @@ public class SqlAlbumRepository(Func<ApplicationDBContext> contextFactory) : IAl
       .Where(x => x.AlbumName.Trim().ToLower() == key)
       .OrderByDescending(x => x.AlbumName == albumName)
       .FirstOrDefault();
-    album ??= new DBContext.Models.Album
+    if (album == null)
     {
-      AlbumName = albumName
-    };
-
-    if (album.AlbumId == Guid.Empty)
-    {
+      album = new DBContext.Models.Album { AlbumName = albumName };
       context.Albums.Add(album);
       await context.SaveChangesAsync().ConfigureAwait(false);
     }
 
-    return album != null ? new Album { AlbumId = album.AlbumId, AlbumName = album.AlbumName } : null;
+    return new Album { AlbumId = album.AlbumId, AlbumName = album.AlbumName };
   }
 }

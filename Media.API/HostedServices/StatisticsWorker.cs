@@ -3,8 +3,9 @@ using Media.API.Services.Livestreaming;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Repositories.Evaluation;
 using Media.Application.Contracts.Services.Livestreaming;
+using Media.Application.Extensions;
 using Media.Application.Models.Evaluation;
-using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Linq;
 using System.Threading;
@@ -23,117 +24,80 @@ public class StatisticsWorker(
   ILivestreamReconciler reconciler,
   LivestreamSessions sessions,
   IStatisticsRepository repository,
-  ISettingRepository settings) : BackgroundService
+  ISettingRepository settings,
+  ILogger<StatisticsWorker> logger) : PeriodicWorker(TimeSpan.FromMinutes(1), logger)
 {
-  private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
   private DateOnly maintained;
-
-  protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-  {
-    using var timer = new PeriodicTimer(Interval);
-    do
-    {
-      await Run(DateTime.UtcNow).ConfigureAwait(false);
-    }
-    while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
-  }
 
   public override async Task StopAsync(CancellationToken cancellationToken)
   {
     await base.StopAsync(cancellationToken).ConfigureAwait(false);
-    await Run(DateTime.UtcNow).ConfigureAwait(false);
+    await Run(DateTime.UtcNow, CancellationToken.None).ConfigureAwait(false);
   }
 
   /// <summary>
   /// Stores the buffered plays, the sampled livestreams and the counted listeners, which include the clients listening to livestreams, and runs the daily maintenance if it did not run on the current day.
   /// </summary>
   /// <param name="nowUtc">The current time in UTC.</param>
-  public async Task Run(DateTime nowUtc)
+  /// <param name="stoppingToken">Cancels when the service stops.</param>
+  protected override async Task Work(DateTime nowUtc, CancellationToken stoppingToken)
   {
+    var plays = buffer.Take();
+    await Store(plays.Count > 0, () => repository.Add(plays), () => buffer.Return(plays)).ConfigureAwait(false);
+
+    var enabled = StatisticsSettings.Enabled(settings.Get(StatisticsSettings.EnabledKey, string.Empty));
+    if (enabled)
+    {
+      var clients = sessions.ListeningClients();
+      livestreams.Sample(nowUtc, reconciler.Statuses, clients);
+      foreach (var client in clients.Values.SelectMany(c => c).Distinct())
+      {
+        counter.Add(client, nowUtc);
+      }
+    }
+
+    var counts = counter.Counts(nowUtc);
+    await Store(counts.Count > 0, () => repository.SetListeners(counts), () => counter.Retry(counts)).ConfigureAwait(false);
+
+    var usage = livestreams.Take();
+    await Store(enabled && (usage.Hours.Count > 0 || usage.Days.Count > 0), () => repository.AddLivestreamUsage(usage.Hours, usage.Days), () => livestreams.Return(usage)).ConfigureAwait(false);
+
+    var livestreamListeners = livestreams.Listeners.Counts(nowUtc);
+    await Store(livestreamListeners.Count > 0, () => repository.SetLivestreamListeners(livestreamListeners), () => livestreams.Listeners.Retry(livestreamListeners)).ConfigureAwait(false);
+
+    await Maintain(LocalTime.Day(nowUtc)).ConfigureAwait(false);
+  }
+
+  private async Task Maintain(DateOnly today)
+  {
+    if (today == maintained)
+    {
+      return;
+    }
+
+    await repository.Rollup(today.Year - 1).ConfigureAwait(false);
+    var retentionDays = StatisticsSettings.RetentionDays(settings.Get(StatisticsSettings.RetentionDaysKey, string.Empty));
+    var years = StatisticsSettings.Years(settings.Get(StatisticsSettings.YearsKey, string.Empty));
+    await repository.Cleanup(today.AddDays(-retentionDays), today.Year - years + 1).ConfigureAwait(false);
+    maintained = today;
+  }
+
+  // values, which could not be stored, are kept for the next run
+  private static async Task Store(bool hasValues, Func<Task> store, Action keep)
+  {
+    if (!hasValues)
+    {
+      return;
+    }
+
     try
     {
-      var plays = buffer.Take();
-      try
-      {
-        if (plays.Count > 0)
-        {
-          await repository.Add(plays).ConfigureAwait(false);
-        }
-      }
-      catch
-      {
-        buffer.Return(plays);
-        throw;
-      }
-
-      var enabled = StatisticsSettings.Enabled(settings.Get(StatisticsSettings.EnabledKey, string.Empty));
-      if (enabled)
-      {
-        var clients = sessions.ListeningClients();
-        livestreams.Sample(nowUtc, reconciler.Statuses, clients);
-        foreach (var client in clients.Values.SelectMany(c => c).Distinct())
-        {
-          counter.Add(client, nowUtc);
-        }
-      }
-
-      var counts = counter.Counts(nowUtc);
-      try
-      {
-        if (counts.Count > 0)
-        {
-          await repository.SetListeners(counts).ConfigureAwait(false);
-        }
-      }
-      catch
-      {
-        counter.Retry(counts);
-        throw;
-      }
-
-      var usage = livestreams.Take();
-      try
-      {
-        if (enabled && (usage.Hours.Count > 0 || usage.Days.Count > 0))
-        {
-          await repository.AddLivestreamUsage(usage.Hours, usage.Days).ConfigureAwait(false);
-        }
-      }
-      catch
-      {
-        livestreams.Return(usage);
-        throw;
-      }
-
-      var livestreamListeners = livestreams.Listeners.Counts(nowUtc);
-      try
-      {
-        if (livestreamListeners.Count > 0)
-        {
-          await repository.SetLivestreamListeners(livestreamListeners).ConfigureAwait(false);
-        }
-      }
-      catch
-      {
-        livestreams.Listeners.Retry(livestreamListeners);
-        throw;
-      }
-
-      var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(nowUtc, TimeZoneInfo.Local));
-      if (today == maintained)
-      {
-        return;
-      }
-
-      await repository.Rollup(today.Year - 1).ConfigureAwait(false);
-      var retentionDays = StatisticsSettings.RetentionDays(settings.Get(StatisticsSettings.RetentionDaysKey, string.Empty));
-      var years = StatisticsSettings.Years(settings.Get(StatisticsSettings.YearsKey, string.Empty));
-      await repository.Cleanup(today.AddDays(-retentionDays), today.Year - years + 1).ConfigureAwait(false);
-      maintained = today;
+      await store().ConfigureAwait(false);
     }
-    catch (Exception e)
+    catch
     {
-      Console.WriteLine($"Maintenance of the statistics failed: {e.Message}");
+      keep();
+      throw;
     }
   }
 }

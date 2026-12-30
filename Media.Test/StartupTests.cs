@@ -1,4 +1,4 @@
-using Media.API;
+using Media.API.Extensions;
 using Media.Application.Constants;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
@@ -37,7 +37,7 @@ public class StartupTests
     }).Build();
     var services = new ServiceCollection();
     services.AddLogging();
-    new Startup(configuration).ConfigureAuth(services);
+    services.AddAuth(configuration);
     using var provider = services.BuildServiceProvider();
 
     using var client = new HttpClient();
@@ -55,7 +55,7 @@ public class StartupTests
   {
     var attempts = 0;
 
-    await Startup.RetryTransient("Database", () => ++attempts < 2 ? throw new RetryLimitExceededException("unavailable") : Task.CompletedTask, TimeSpan.FromSeconds(30));
+    await InfrastructureStartup.Retry("Database", () => ++attempts < 2 ? throw new RetryLimitExceededException("unavailable") : Task.CompletedTask, TimeSpan.FromSeconds(30));
 
     Assert.Equal(2, attempts);
   }
@@ -65,7 +65,7 @@ public class StartupTests
   {
     var attempts = 0;
 
-    await Assert.ThrowsAsync<InvalidOperationException>(() => Startup.RetryTransient("Database", () =>
+    await Assert.ThrowsAsync<InvalidOperationException>(() => InfrastructureStartup.Retry("Database", () =>
     {
       attempts++;
       throw new InvalidOperationException("instance mismatch");
@@ -77,6 +77,6 @@ public class StartupTests
   [Fact]
   public async Task RetryTransient_RethrowsAfterTimeout()
   {
-    await Assert.ThrowsAsync<RetryLimitExceededException>(() => Startup.RetryTransient("Database", () => throw new RetryLimitExceededException("unavailable"), TimeSpan.Zero));
+    await Assert.ThrowsAsync<RetryLimitExceededException>(() => InfrastructureStartup.Retry("Database", () => throw new RetryLimitExceededException("unavailable"), TimeSpan.Zero));
   }
 }
