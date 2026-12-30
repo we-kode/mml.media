@@ -1,4 +1,5 @@
 using Asp.Versioning;
+using Media.API.Authorization;
 using Media.API.Contracts.Sharing;
 using Media.API.Services.Sharing;
 using Media.Application.Contracts.Repositories.Sharing;
@@ -16,6 +17,7 @@ namespace Media.API.Controllers.Sharing;
 [ApiVersion(2.0)]
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
+[RequireApproval]
 public class ShareQueryController(IShareQueryRepository repository) : ControllerBase
 {
   /// <summary>

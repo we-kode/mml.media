@@ -137,7 +137,13 @@ public class LivestreamSourceChanges(ILivestreamRepository repository, ILivestre
 
   private static string? Coalesce(string? value, string? fallback) => string.IsNullOrEmpty(value) ? fallback : value;
 
-  private static bool SameHost(string? first, string? second) =>
+  /// <summary>
+  /// Determines if two urls lead to the same server, so credentials of the first one may be sent to the second one.
+  /// </summary>
+  /// <param name="first">The url the credentials were entered for.</param>
+  /// <param name="second">The url they are to be sent to.</param>
+  /// <returns>True, if scheme, host and port are equal.</returns>
+  public static bool SameHost(string? first, string? second) =>
     Uri.TryCreate(first, UriKind.Absolute, out var a) && Uri.TryCreate(second, UriKind.Absolute, out var b)
     && Uri.Compare(a, b, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
 }

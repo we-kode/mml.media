@@ -104,7 +104,7 @@ public class LivestreamHub(LivestreamSessions sessions, IAuthorizationClient aut
 
   // checks the current permissions, since the connection outlives changes of them.
   private async Task<bool> MayWatch(string? userId)
-    => long.TryParse(userId, out var id) && (await authClient.GetAdminPermissions(id).ConfigureAwait(false))?.HasAny(Permissions.Livestreams.View) == true;
+    => long.TryParse(userId, out var id) && (await authClient.GetAdminPermissions(id, Context.User?.GetAuthorizationId()).ConfigureAwait(false))?.HasAny(Permissions.Livestreams.View) == true;
 
   private async Task<bool> MayRead(Guid id)
   {

@@ -2,6 +2,7 @@ using Asp.Versioning;
 using Media.API.Authorization;
 using Media.API.Contracts.ClientAccess;
 using Media.API.Extensions;
+using Media.API.Services.ClientAccess;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories.ClientAccess;
 using Media.Application.Models.ClientAccess;
@@ -22,6 +23,7 @@ namespace Media.API.Controllers.ClientAccess;
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
 [EnableRateLimiting(RateLimits.Favorites)]
+[RequireApproval]
 public class FavoriteController(IFavoriteRepository repository) : ControllerBase
 {
   /// <summary>
@@ -110,11 +112,17 @@ public class FavoriteController(IFavoriteRepository repository) : ControllerBase
   [HttpPost("transfer")]
   [RequirePermission(Permissions.Clients.Register)]
   [DisableRateLimiting]
-  public async Task<IActionResult> Transfer([FromBody] ClientTransferRequest request)
+  public async Task<IActionResult> Transfer([FromBody] ClientTransferRequest request, [FromServices] IAuthorizationClient authClient)
   {
     if (!request.IsValid())
     {
       return BadRequest();
+    }
+
+    // the data must not reach a device, whose code was not confirmed
+    if (await authClient.GetAccess(request.TargetClientId, false).ConfigureAwait(false) is not { IsConfirmed: true })
+    {
+      return Conflict();
     }
 
     await repository.Transfer(request.SourceClientId, request.TargetClientId).ConfigureAwait(false);

@@ -1,4 +1,5 @@
 using Media.API.Contracts.Ai;
+using Media.API.Services.Livestreaming;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Repositories.Ai;
 using Media.Application.Contracts.Services.Ai;
@@ -129,11 +130,22 @@ public class AiSettingsService(
       settingRepository.Save(key, value?.Trim() ?? string.Empty);
     }
 
-    foreach (var (key, apiKey) in new[] { (AiSettings.SharedKeyKey, request.SharedKey), (AiSettings.TranscriptionKeyKey, request.TranscriptionKey), (AiSettings.ChatKeyKey, request.ChatKey), (AiSettings.EmbeddingKeyKey, request.EmbeddingKey), (AiSettings.ImageKeyKey, request.ImageKey) })
+    foreach (var (key, apiKey, endpoint, url) in new[]
+    {
+      (AiSettings.SharedKeyKey, request.SharedKey, stored.Shared, request.SharedEndpoint ?? stored.Shared.Url),
+      (AiSettings.TranscriptionKeyKey, request.TranscriptionKey, stored.Transcription, request.TranscriptionEndpoint),
+      (AiSettings.ChatKeyKey, request.ChatKey, stored.Chat, request.ChatEndpoint),
+      (AiSettings.EmbeddingKeyKey, request.EmbeddingKey, stored.Embedding, request.EmbeddingEndpoint),
+      (AiSettings.ImageKeyKey, request.ImageKey, stored.Image, request.ImageEndpoint ?? stored.Image.Url),
+    })
     {
       if (apiKey != null)
       {
         SaveKey(key, apiKey.Trim());
+      }
+      else if (!KeepsKey(endpoint, url))
+      {
+        SaveKey(key, string.Empty);
       }
     }
 
@@ -146,6 +158,10 @@ public class AiSettingsService(
     await scheduler.ScheduleMissingEmbeddings().ConfigureAwait(false);
     notifier.JobsChanged();
   }
+
+  // A stored key is only sent to the server it was entered for, so nobody can read it by changing the url.
+  private static bool KeepsKey(AiEndpoint stored, string? url) =>
+    string.IsNullOrWhiteSpace(url) || LivestreamSourceChanges.SameHost(stored.Url, url.Trim());
 
   private void SaveKey(string key, string apiKey) =>
     settingRepository.Save(key, apiKey.Length == 0 ? string.Empty : protector.Protect(apiKey));
@@ -165,7 +181,7 @@ public class AiSettingsService(
   private static AiConfiguration WithRequest(AiConfiguration configuration, AiSettingsRequest request)
   {
     static AiEndpoint Endpoint(AiEndpoint stored, string? url, string? model, string? key) =>
-      new(url?.Trim() ?? string.Empty, model?.Trim() ?? string.Empty, key == null ? stored.Key : key.Trim().Length == 0 ? null : key.Trim());
+      new(url?.Trim() ?? string.Empty, model?.Trim() ?? string.Empty, key == null ? KeepsKey(stored, url) ? stored.Key : null : key.Trim().Length == 0 ? null : key.Trim());
 
     configuration.Shared = Endpoint(configuration.Shared, request.SharedEndpoint ?? configuration.Shared.Url, null, request.SharedKey);
     configuration.Transcription = Endpoint(configuration.Transcription, request.TranscriptionEndpoint, request.TranscriptionModel, request.TranscriptionKey);

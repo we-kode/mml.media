@@ -67,7 +67,7 @@ public class AdminPermissionTests
   }
 
   private void Grant(params string[] permissions)
-    => authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync(new AdminPermissions(permissions, false));
+    => authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>(), It.IsAny<string?>())).ReturnsAsync(new AdminPermissions(permissions, false));
 
   private static HttpContext Context(bool admin) => new DefaultHttpContext
   {
@@ -109,13 +109,13 @@ public class AdminPermissionTests
 
     Assert.Null(await Refusal(admin: false));
     Assert.NotNull((await RecordController(admin: false).List(new API.Contracts.Recordings.TagFilter(), null)).Value);
-    authClient.Verify(a => a.GetAdminPermissions(It.IsAny<long>()), Times.Never);
+    authClient.Verify(a => a.GetAdminPermissions(It.IsAny<long>(), It.IsAny<string?>()), Times.Never);
   }
 
   [Fact]
   public async Task SharedEndpoint_PermissionsCannotBeLoaded_IsForbidden()
   {
-    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>())).ReturnsAsync((AdminPermissions?)null);
+    authClient.Setup(a => a.GetAdminPermissions(It.IsAny<long>(), It.IsAny<string?>())).ReturnsAsync((AdminPermissions?)null);
 
     Assert.IsType<ForbidResult>(await Refusal(admin: true));
   }
@@ -302,6 +302,49 @@ public class AdminPermissionTests
     await client.GetAdminPermissions(1);
     await client.GetAdminPermissions(2);
     Assert.Equal(5, handler.PermissionRequests);
+  }
+
+  [Fact]
+  public async Task AuthorizationClient_ChecksEachSession()
+  {
+    var handler = new CountingHandler();
+    var client = new AuthorizationClient(new HttpClient(handler) { BaseAddress = new Uri("http://identity/") }, new MemoryCache(new MemoryCacheOptions()), Configuration(), NullLogger<AuthorizationClient>.Instance);
+
+    await client.GetAdminPermissions(1, "a");
+    await client.GetAdminPermissions(1, "b");
+    await client.GetAdminPermissions(1, "a");
+
+    Assert.Equal(2, handler.PermissionRequests);
+  }
+
+  [Theory]
+  [InlineData(HttpStatusCode.OK, "{}", true)]
+  [InlineData(HttpStatusCode.NotFound, "ADMIN_NOT_FOUND", false)]
+  [InlineData(HttpStatusCode.NotFound, "", null)]
+  [InlineData(HttpStatusCode.InternalServerError, "", null)]
+  public async Task AuthorizationClient_KnowsDeletedAdmins(HttpStatusCode status, string body, bool? exists)
+  {
+    var client = new AuthorizationClient(new HttpClient(new IdentityHandler(() => (status, body))) { BaseAddress = new Uri("http://identity/") }, new MemoryCache(new MemoryCacheOptions()), Configuration(), NullLogger<AuthorizationClient>.Instance);
+
+    Assert.Equal(exists, await client.AdminExists(1));
+  }
+
+  [Fact]
+  public async Task AuthorizationClient_WithdrawnGroups_ExpireWhileTheClientKeepsAsking()
+  {
+    var groups = $"{{\"isApproved\":true,\"isConfirmed\":true,\"groups\":[\"{Guid.NewGuid()}\"]}}";
+    var clock = new CacheClock();
+    var client = new AuthorizationClient(new HttpClient(new IdentityHandler(() => (HttpStatusCode.OK, groups))) { BaseAddress = new Uri("http://identity/") }, new MemoryCache(new MemoryCacheOptions { Clock = clock }), Configuration(), NullLogger<AuthorizationClient>.Instance);
+    Assert.Single((await client.GetGroups("client"))!);
+
+    groups = "{\"isApproved\":true,\"isConfirmed\":true,\"groups\":[]}";
+    for (var minute = 0; minute < 5; minute++)
+    {
+      clock.UtcNow += TimeSpan.FromMinutes(1);
+      await client.GetGroups("client");
+    }
+
+    Assert.Empty((await client.GetGroups("client"))!);
   }
 
   [Fact]

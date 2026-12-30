@@ -1,4 +1,5 @@
 using Asp.Versioning;
+using Media.API.Authorization;
 using Media.API.Contracts.ClientAccess;
 using Media.Application.Constants;
 using Media.Application.Contracts.Repositories.ClientAccess;
@@ -20,6 +21,7 @@ namespace Media.API.Controllers.ClientAccess;
 [Route("api/v{version:apiVersion}/media/[controller]")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Client)]
 [EnableRateLimiting(RateLimits.ClientData)]
+[RequireApproval]
 public class ClientDataController(
   IFavoriteRepository favorites,
   IClientSettingsRepository settings,

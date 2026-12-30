@@ -22,8 +22,8 @@
     "Issuer": "https://<url>:<port>/"
   },
   "ApiClient": {
-    "ClientId": "e505b488-7bc9-43aa-937a-b0367bab9b4d",
-    "ClientSecret": "54c78a16-7710-49ef-8bff-8cc4a0c6c0ce"
+    "ClientId": "<ClientId>",
+    "ClientSecret": "<ClientSecret>"
   },
   "Records": {
     "MaxCoverSizeMb": 8

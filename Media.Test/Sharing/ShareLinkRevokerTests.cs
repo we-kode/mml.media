@@ -3,6 +3,7 @@ using Media.API.Services.Sharing;
 using Media.Application.Contracts.Repositories.Recordings;
 using Media.Application.Contracts.Repositories.Sharing;
 using Media.Application.Models.Sharing;
+using Messages.Events;
 using Moq;
 using System;
 using System.Collections.Generic;
@@ -39,6 +40,34 @@ public class ShareLinkRevokerTests
   private ShareLinkRevoker Create() => new(links.Object, rules.Object, records.Object, auth.Object);
 
   private static ShareLink Link(params Guid[] ids) => new() { Id = Guid.NewGuid(), CreatedBy = "client", RecordIds = ids };
+
+  [Theory]
+  [InlineData(true, true)]
+  [InlineData(null, true)]
+  [InlineData(false, false)]
+  public async Task KeepIfAllowed_RevokesLinksOfDeletedAdmins(bool? exists, bool kept)
+  {
+    auth.Setup(a => a.AdminExists(7)).ReturnsAsync(exists);
+
+    Assert.Equal(kept, await Create().KeepIfAllowed(new ShareLink { Id = Guid.NewGuid(), CreatedBy = "7", CreatedByAdmin = true, RecordIds = [allowed] }));
+
+    links.Verify(l => l.DeleteOfAdmin("7"), kept ? Times.Never : Times.Once);
+  }
+
+  [Fact]
+  public async Task PermissionsChanged_RevokesOnlyLinksOfDeletedAdmins()
+  {
+    auth.Setup(a => a.AdminExists(7)).ReturnsAsync(false);
+    auth.Setup(a => a.AdminExists(8)).ReturnsAsync(true);
+    var handler = new ShareLinkRevocationHandler(Create());
+
+    await handler.Handle(new AdminPermissionsChanged(7));
+    await handler.Handle(new AdminPermissionsChanged(8));
+    await handler.Handle(new AdminPermissionsChanged(null));
+
+    links.Verify(l => l.DeleteOfAdmin(It.IsAny<string>()), Times.Once);
+    links.Verify(l => l.DeleteOfAdmin("7"), Times.Once);
+  }
 
   [Fact]
   public async Task RevokeUnallowed_RevokesOnlyLinksWithRecordsTheCreatorMayNotShare()
