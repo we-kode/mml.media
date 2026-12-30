@@ -64,7 +64,7 @@ public class AuditQuery
   /// <summary>
   /// Whether the filter with the name returns the entries matching none of its values.
   /// </summary>
-  /// <param name="name">Name of the filter, see <see cref="Constants.FilterNames"/>.</param>
+  /// <param name="name">Name of the filter, see <see cref="Constants.Recordings.FilterNames"/>.</param>
   /// <returns>True, if the filter is inverted.</returns>
   public bool IsInverted(string name) => Inverted.Contains(name, StringComparer.OrdinalIgnoreCase);
 }

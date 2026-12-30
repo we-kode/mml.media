@@ -1,4 +1,3 @@
-using Media.Application.Constants;
 using Media.Application.Contracts.Repositories.Evaluation;
 using Media.Application.Extensions;
 using Media.Application.Models.Evaluation;

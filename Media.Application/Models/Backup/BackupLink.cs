@@ -24,7 +24,7 @@ public class BackupLink
   public BackupFileState FileState { get; init; }
 
   /// <summary>
-  /// Code of the last error, see <see cref="Constants.BackupErrors"/>, or null.
+  /// Code of the last error, see <see cref="Constants.Backup.BackupErrors"/>, or null.
   /// </summary>
   public string? Error { get; init; }
 

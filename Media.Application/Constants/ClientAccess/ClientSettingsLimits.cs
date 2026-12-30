@@ -1,4 +1,4 @@
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.ClientAccess;
 
 /// <summary>
 /// Limits of the personal settings of a client.

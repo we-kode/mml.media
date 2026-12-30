@@ -16,7 +16,7 @@ public interface ILivestreamSourceValidator
   /// <param name="type">The source type.</param>
   /// <param name="source">The source settings without credentials.</param>
   /// <param name="cancellationToken">Cancels the name resolution.</param>
-  /// <returns>An error code of <see cref="Constants.LivestreamErrors"/> or null, if the source is valid.</returns>
+  /// <returns>An error code of <see cref="Constants.Livestreaming.LivestreamErrors"/> or null, if the source is valid.</returns>
   Task<string?> Validate(LivestreamSourceType type, LivestreamSource source, CancellationToken cancellationToken = default);
 
   /// <summary>

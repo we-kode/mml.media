@@ -1,5 +1,5 @@
 using Media.API.Services.Evaluation;
-using Media.Application.Constants;
+using Media.Application.Constants.Evaluation;
 using System;
 using Xunit;
 

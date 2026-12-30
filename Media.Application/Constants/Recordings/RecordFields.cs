@@ -1,4 +1,4 @@
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.Recordings;
 
 /// <summary>
 /// Names of the validated fields of records, as the admin app knows them.

@@ -1,4 +1,4 @@
-using Media.Application.Constants;
+using Media.Application.Constants.Livestreaming;
 using Media.Infrastructure.Exceptions;
 using System;
 using System.Linq;

@@ -1,4 +1,4 @@
-using Media.Application.Constants;
+using Media.Application.Constants.ClientAccess;
 using Media.Application.Models.ClientAccess;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;

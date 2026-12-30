@@ -18,6 +18,6 @@ public interface IChannelServerClient
   /// <param name="skip">Number of channels to skip.</param>
   /// <param name="take">Largest number of channels to load.</param>
   /// <param name="cancellationToken">Cancels the request.</param>
-  /// <returns>The channels or an error code of <see cref="Constants.LivestreamErrors"/>.</returns>
+  /// <returns>The channels or an error code of <see cref="Constants.Livestreaming.LivestreamErrors"/>.</returns>
   Task<(LivestreamChannels? Channels, string? Error)> List(string url, string? apiKey, string? filter, int skip, int take, CancellationToken cancellationToken = default);
 }

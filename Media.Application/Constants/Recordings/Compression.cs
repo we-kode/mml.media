@@ -1,6 +1,6 @@
 using Media.Application.Models;
 
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.Recordings;
 
 /// <summary>
 /// Defines the compression of uploaded records.

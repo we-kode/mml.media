@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.Recordings;
 
 /// <summary>
 /// Formats of audio files, which can be uploaded.

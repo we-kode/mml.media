@@ -2,7 +2,7 @@ using Media.API.Contracts.Evaluation;
 using Media.API.Controllers.Evaluation;
 using Media.API.Services.ClientAccess;
 using Media.API.Services.Evaluation;
-using Media.Application.Constants;
+using Media.Application.Constants.Evaluation;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Repositories.Evaluation;
 using Media.Application.Contracts.Repositories.Recordings;

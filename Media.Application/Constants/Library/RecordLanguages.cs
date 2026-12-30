@@ -1,7 +1,7 @@
 using Media.Application.Models.Library;
 using System.Collections.Generic;
 
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.Library;
 
 /// <summary>
 /// The supported languages of records. The names follow the Unicode CLDR.

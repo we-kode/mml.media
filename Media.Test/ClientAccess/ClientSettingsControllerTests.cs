@@ -1,6 +1,7 @@
 using Media.API.Contracts.ClientAccess;
 using Media.API.Controllers.ClientAccess;
 using Media.Application.Constants;
+using Media.Application.Constants.ClientAccess;
 using Media.Application.Contracts.Repositories.ClientAccess;
 using Media.Application.Models.ClientAccess;
 using Microsoft.AspNetCore.Authorization;

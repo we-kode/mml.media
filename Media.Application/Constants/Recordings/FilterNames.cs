@@ -1,4 +1,4 @@
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.Recordings;
 
 /// <summary>
 /// Names of the filters, which a list request can invert with its list <c>inverted</c>. An inverted filter returns the entries matching none

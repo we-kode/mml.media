@@ -1,4 +1,4 @@
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.Recordings;
 
 /// <summary>
 /// Error codes of invalid metadata, for which the admin app shows a text.

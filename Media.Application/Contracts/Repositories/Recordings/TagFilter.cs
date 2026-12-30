@@ -101,7 +101,7 @@ public class TagFilter
 
   /// <summary>
   /// Names of the filters, which return the records matching none of their values instead of one of them, see
-  /// <see cref="Constants.FilterNames"/>.
+  /// <see cref="Constants.Recordings.FilterNames"/>.
   /// </summary>
   public IList<string> Inverted { get; set; } = [];
 
@@ -113,7 +113,7 @@ public class TagFilter
   /// <summary>
   /// Whether the filter with the name returns the records matching none of its values.
   /// </summary>
-  /// <param name="name">Name of the filter, see <see cref="Constants.FilterNames"/>.</param>
+  /// <param name="name">Name of the filter, see <see cref="Constants.Recordings.FilterNames"/>.</param>
   /// <returns>True, if the filter is inverted.</returns>
   public bool IsInverted(string name) => Inverted.Contains(name, StringComparer.OrdinalIgnoreCase);
 

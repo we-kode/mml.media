@@ -1,4 +1,4 @@
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.Backup;
 
 /// <summary>
 /// Codes of the reasons, why a file could not be backed up.

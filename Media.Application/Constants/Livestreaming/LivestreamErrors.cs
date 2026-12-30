@@ -1,4 +1,4 @@
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.Livestreaming;
 
 /// <summary>
 /// Error codes of livestream operations, which the admin app shows as text.

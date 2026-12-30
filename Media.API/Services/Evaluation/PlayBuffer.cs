@@ -1,4 +1,4 @@
-using Media.Application.Constants;
+using Media.Application.Constants.Evaluation;
 using Media.Application.Models.Evaluation;
 using System.Collections.Generic;
 using System.Linq;

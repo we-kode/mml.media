@@ -1,4 +1,4 @@
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.Evaluation;
 
 /// <summary>
 /// Limits of the reported plays and of the evaluations of the listening statistics. The admin app uses the same values for

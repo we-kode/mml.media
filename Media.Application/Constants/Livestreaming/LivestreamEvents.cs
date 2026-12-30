@@ -1,4 +1,4 @@
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.Livestreaming;
 
 /// <summary>
 /// Events of the livestream hub, which admins and clients receive.

@@ -1,4 +1,4 @@
-using Media.Application.Constants;
+using Media.Application.Constants.Livestreaming;
 using Media.Application.Contracts.Services.Livestreaming;
 using Media.Application.Models.Livestreaming;
 using Media.Infrastructure.Exceptions;

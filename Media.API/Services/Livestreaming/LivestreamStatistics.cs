@@ -1,5 +1,5 @@
 using Media.API.Services.Evaluation;
-using Media.Application.Constants;
+using Media.Application.Constants.Evaluation;
 using Media.Application.Extensions;
 using Media.Application.Models.Evaluation;
 using Media.Application.Models.Livestreaming;

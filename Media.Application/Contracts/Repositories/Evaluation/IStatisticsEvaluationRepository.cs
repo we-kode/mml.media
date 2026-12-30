@@ -1,4 +1,4 @@
-using Media.Application.Constants;
+using Media.Application.Constants.Evaluation;
 using Media.Application.Models.Evaluation;
 using Media.Application.Models.Livestreaming;
 using Media.Application.Models.Recordings;

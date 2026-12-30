@@ -95,7 +95,7 @@ public class TagFilter
 
   /// <summary>
   /// Names of the filters, which return the records matching none of their values instead of one of them, see
-  /// <see cref="Application.Constants.FilterNames"/>.
+  /// <see cref="Application.Constants.Recordings.FilterNames"/>.
   /// </summary>
   public IList<string> Inverted { get; set; } = [];
 

@@ -1,5 +1,5 @@
 using Media.API.Contracts.Evaluation;
-using Media.Application.Constants;
+using Media.Application.Constants.Evaluation;
 using Media.Application.Contracts.Repositories;
 using Media.Application.Contracts.Repositories.Recordings;
 using Media.Application.Models.Evaluation;

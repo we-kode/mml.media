@@ -1,4 +1,4 @@
-using Media.Application.Constants;
+using Media.Application.Constants.Recordings;
 using Media.Application.Contracts.Repositories.Recordings;
 using Media.Application.Types.Recordings;
 using Media.DBContext;

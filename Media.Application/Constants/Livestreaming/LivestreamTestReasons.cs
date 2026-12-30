@@ -1,4 +1,4 @@
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.Livestreaming;
 
 /// <summary>
 /// Reasons, why the test of a livestream source failed, which the admin app shows with a hint how to fix them.

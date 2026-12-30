@@ -1,6 +1,6 @@
 using System;
 
-namespace Media.Application.Constants;
+namespace Media.Application.Constants.Livestreaming;
 
 /// <summary>
 /// Paths of livestreams: in MediaMTX and below the address of the server, at which the reverse proxy forwards them to MediaMTX.
