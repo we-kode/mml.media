@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using NpgsqlTypes;
 
 #nullable disable
 
@@ -19,7 +20,7 @@ namespace Media.DBContext.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("public")
-                .HasAnnotation("ProductVersion", "10.0.3")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -252,6 +253,123 @@ namespace Media.DBContext.Migrations
                     b.ToTable("share_rules_groups", "public");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.AiGenreSetting", b =>
+                {
+                    b.Property<Guid>("SettingId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("setting_id");
+
+                    b.Property<int>("CustomMode")
+                        .HasColumnType("integer")
+                        .HasColumnName("custom_mode");
+
+                    b.Property<string>("CustomPrompt")
+                        .HasColumnType("text")
+                        .HasColumnName("custom_prompt");
+
+                    b.Property<Guid?>("GenreId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("genre_id");
+
+                    b.Property<Guid?>("TemplateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.Property<int>("TitleMode")
+                        .HasColumnType("integer")
+                        .HasColumnName("title_mode");
+
+                    b.Property<bool>("Transcribe")
+                        .HasColumnType("boolean")
+                        .HasColumnName("transcribe");
+
+                    b.HasKey("SettingId")
+                        .HasName("pk_ai_genre_settings");
+
+                    b.HasIndex("GenreId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ai_genre_settings_genre_id");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("GenreId"), false);
+
+                    b.ToTable("ai_genre_settings", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.AiJob", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("Failed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("failed");
+
+                    b.Property<bool>("Force")
+                        .HasColumnType("boolean")
+                        .HasColumnName("force");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("text")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<string>("Outline")
+                        .HasColumnType("text")
+                        .HasColumnName("outline");
+
+                    b.Property<int>("Step")
+                        .HasColumnType("integer")
+                        .HasColumnName("step");
+
+                    b.HasKey("RecordId")
+                        .HasName("pk_ai_jobs");
+
+                    b.HasIndex("NextAttemptAt")
+                        .HasDatabaseName("ix_ai_jobs_next_attempt_at");
+
+                    b.ToTable("ai_jobs", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.AiPromptTemplate", b =>
+                {
+                    b.Property<Guid>("TemplateId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.Property<int>("Mode")
+                        .HasColumnType("integer")
+                        .HasColumnName("mode");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Prompt")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("prompt");
+
+                    b.HasKey("TemplateId")
+                        .HasName("pk_ai_prompt_templates");
+
+                    b.ToTable("ai_prompt_templates", "public");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.Album", b =>
                 {
                     b.Property<Guid>("AlbumId")
@@ -298,6 +416,127 @@ namespace Media.DBContext.Migrations
                         .HasName("pk_artists");
 
                     b.ToTable("artists", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.ClientSetting", b =>
+                {
+                    b.Property<string>("ClientId")
+                        .HasColumnType("text")
+                        .HasColumnName("client_id");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
+
+                    b.Property<long>("TransferRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("transfer_revision");
+
+                    b.HasKey("ClientId")
+                        .HasName("pk_client_settings");
+
+                    b.ToTable("client_settings", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.Cover", b =>
+                {
+                    b.Property<Guid>("CoverId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("cover_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("name");
+
+                    b.HasKey("CoverId")
+                        .HasName("pk_covers");
+
+                    b.HasIndex("FileName")
+                        .IsUnique()
+                        .HasDatabaseName("ix_covers_file_name");
+
+                    b.ToTable("covers", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.FavoriteEntry", b =>
+                {
+                    b.Property<string>("ClientId")
+                        .HasColumnType("text")
+                        .HasColumnName("client_id");
+
+                    b.Property<Guid>("ListId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("list_id");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<string>("Checksum")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("checksum");
+
+                    b.Property<string>("Title")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("title");
+
+                    b.HasKey("ClientId", "ListId", "RecordId")
+                        .HasName("pk_favorite_entries");
+
+                    b.ToTable("favorite_entries", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.FavoriteList", b =>
+                {
+                    b.Property<string>("ClientId")
+                        .HasColumnType("text")
+                        .HasColumnName("client_id");
+
+                    b.Property<Guid>("ListId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("list_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.HasKey("ClientId", "ListId")
+                        .HasName("pk_favorite_lists");
+
+                    b.ToTable("favorite_lists", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.FavoriteState", b =>
+                {
+                    b.Property<string>("ClientId")
+                        .HasColumnType("text")
+                        .HasColumnName("client_id");
+
+                    b.Property<long>("TransferRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("transfer_revision");
+
+                    b.HasKey("ClientId")
+                        .HasName("pk_favorite_states");
+
+                    b.ToTable("favorite_states", "public");
                 });
 
             modelBuilder.Entity("Media.DBContext.Models.FederationAuditEntry", b =>
@@ -690,18 +929,39 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("text")
                         .HasColumnName("cover");
 
-                    b.Property<int>("ProviderType")
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<int>("Kind")
                         .HasColumnType("integer")
-                        .HasColumnName("provider_type");
+                        .HasColumnName("kind");
+
+                    b.Property<bool>("Migrated")
+                        .HasColumnType("boolean")
+                        .HasColumnName("migrated");
+
+                    b.Property<string>("ProtectedSecret")
+                        .HasColumnType("text")
+                        .HasColumnName("protected_secret");
+
+                    b.Property<string>("PushSecretHash")
+                        .HasColumnType("text")
+                        .HasColumnName("push_secret_hash");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("source");
+
+                    b.Property<int>("SourceType")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_type");
 
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("title");
-
-                    b.Property<string>("Url")
-                        .HasColumnType("text")
-                        .HasColumnName("url");
 
                     b.HasKey("RecordId")
                         .HasName("pk_livestreams");
@@ -824,6 +1084,10 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("text")
                         .HasColumnName("title");
 
+                    b.Property<bool>("TitleFromFileName")
+                        .HasColumnType("boolean")
+                        .HasColumnName("title_from_file_name");
+
                     b.Property<int>("TrackNumber")
                         .HasColumnType("integer")
                         .HasColumnName("track_number");
@@ -837,6 +1101,11 @@ namespace Media.DBContext.Migrations
                     b.HasIndex("ArtistId")
                         .HasDatabaseName("ix_records_artist_id");
 
+                    b.HasIndex("Cover")
+                        .HasDatabaseName("ix_records_cover");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Cover"), "hash");
+
                     b.HasIndex("GenreId")
                         .HasDatabaseName("ix_records_genre_id");
 
@@ -844,6 +1113,145 @@ namespace Media.DBContext.Migrations
                         .HasDatabaseName("ix_records_language_id");
 
                     b.ToTable("records", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.RecordBackup", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("FileName")
+                        .HasColumnType("text")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("Fingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("text")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<string>("Path")
+                        .HasColumnType("text")
+                        .HasColumnName("path");
+
+                    b.Property<bool>("Rename")
+                        .HasColumnType("boolean")
+                        .HasColumnName("rename");
+
+                    b.Property<int?>("Session")
+                        .HasColumnType("integer")
+                        .HasColumnName("session");
+
+                    b.Property<string>("SessionName")
+                        .HasColumnType("text")
+                        .HasColumnName("session_name");
+
+                    b.Property<long?>("Size")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size");
+
+                    b.Property<int>("State")
+                        .HasColumnType("integer")
+                        .HasColumnName("state");
+
+                    b.Property<DateTime?>("WrittenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("written_at");
+
+                    b.HasKey("RecordId")
+                        .HasName("pk_record_backups");
+
+                    b.HasIndex("Path")
+                        .IsUnique()
+                        .HasDatabaseName("ix_record_backups_path");
+
+                    b.ToTable("record_backups", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.RecordPeaks", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<byte[]>("Peaks")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("peaks");
+
+                    b.HasKey("RecordId")
+                        .HasName("pk_record_peaks");
+
+                    b.ToTable("record_peaks", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.RecordTranscript", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("EditedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("edited_at");
+
+                    b.Property<string>("PreparedText")
+                        .HasColumnType("text")
+                        .HasColumnName("prepared_text");
+
+                    b.Property<string>("Prompt")
+                        .HasColumnType("text")
+                        .HasColumnName("prompt");
+
+                    b.Property<string>("RawText")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("raw_text");
+
+                    b.Property<NpgsqlTsVector>("SearchVector")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("tsvector")
+                        .HasColumnName("search_vector")
+                        .HasAnnotation("Npgsql:TsVectorConfig", "simple")
+                        .HasAnnotation("Npgsql:TsVectorProperties", new[] { "RawText", "PreparedText" });
+
+                    b.Property<string>("Segments")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("segments");
+
+                    b.HasKey("RecordId")
+                        .HasName("pk_record_transcripts");
+
+                    b.HasIndex("SearchVector")
+                        .HasDatabaseName("ix_record_transcripts_search_vector");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SearchVector"), "GIN");
+
+                    b.ToTable("record_transcripts", "public");
                 });
 
             modelBuilder.Entity("Media.DBContext.Models.SeedRecord", b =>
@@ -959,6 +1367,10 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("share_link_id");
 
+                    b.Property<bool>("AllowListening")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allow_listening");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -975,6 +1387,10 @@ namespace Media.DBContext.Migrations
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
+
+                    b.Property<string>("ListenGrantHash")
+                        .HasColumnType("text")
+                        .HasColumnName("listen_grant_hash");
 
                     b.PrimitiveCollection<List<Guid>>("RecordIds")
                         .IsRequired()
@@ -1065,10 +1481,376 @@ namespace Media.DBContext.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("all_records");
 
+                    b.Property<string>("Name")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("name");
+
                     b.HasKey("ShareRuleId")
                         .HasName("pk_share_rules");
 
                     b.ToTable("share_rules", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsDaily", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<int>("ActiveListeners")
+                        .HasColumnType("integer")
+                        .HasColumnName("active_listeners");
+
+                    b.Property<int>("LivestreamListeners")
+                        .HasColumnType("integer")
+                        .HasColumnName("livestream_listeners");
+
+                    b.HasKey("Day")
+                        .HasName("pk_stats_daily");
+
+                    b.ToTable("stats_daily", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsHeatmapYearly", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.Property<int>("Weekday")
+                        .HasColumnType("integer")
+                        .HasColumnName("weekday");
+
+                    b.Property<int>("Hour")
+                        .HasColumnType("integer")
+                        .HasColumnName("hour");
+
+                    b.Property<long>("ListenedSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listened_seconds");
+
+                    b.Property<int>("ListeningHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("listening_hours");
+
+                    b.Property<int>("LivestreamHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("livestream_hours");
+
+                    b.Property<int>("Plays")
+                        .HasColumnType("integer")
+                        .HasColumnName("plays");
+
+                    b.Property<long>("SumListeners")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sum_listeners");
+
+                    b.Property<long>("SumLivestreamListeners")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sum_livestream_listeners");
+
+                    b.HasKey("Year", "Weekday", "Hour")
+                        .HasName("pk_stats_heatmap_yearly");
+
+                    b.ToTable("stats_heatmap_yearly", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsHourly", b =>
+                {
+                    b.Property<DateTime>("HourUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hour_utc");
+
+                    b.Property<long>("ListenedSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listened_seconds");
+
+                    b.Property<int>("Listeners")
+                        .HasColumnType("integer")
+                        .HasColumnName("listeners");
+
+                    b.Property<int>("LivestreamListeners")
+                        .HasColumnType("integer")
+                        .HasColumnName("livestream_listeners");
+
+                    b.Property<int>("Plays")
+                        .HasColumnType("integer")
+                        .HasColumnName("plays");
+
+                    b.HasKey("HourUtc")
+                        .HasName("pk_stats_hourly");
+
+                    b.ToTable("stats_hourly", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsLivestreamDaily", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<Guid>("LivestreamId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("livestream_id");
+
+                    b.Property<int>("Clients")
+                        .HasColumnType("integer")
+                        .HasColumnName("clients");
+
+                    b.HasKey("Day", "LivestreamId")
+                        .HasName("pk_stats_livestream_daily");
+
+                    b.ToTable("stats_livestream_daily", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsLivestreamHourly", b =>
+                {
+                    b.Property<DateTime>("HourUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hour_utc");
+
+                    b.Property<Guid>("LivestreamId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("livestream_id");
+
+                    b.Property<int>("Clients")
+                        .HasColumnType("integer")
+                        .HasColumnName("clients");
+
+                    b.Property<int>("EnabledMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("enabled_minutes");
+
+                    b.Property<long>("FallbackMinutes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("fallback_minutes");
+
+                    b.Property<long>("ListenerMinutes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listener_minutes");
+
+                    b.Property<int>("OnlineMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("online_minutes");
+
+                    b.Property<int>("PeakListeners")
+                        .HasColumnType("integer")
+                        .HasColumnName("peak_listeners");
+
+                    b.HasKey("HourUtc", "LivestreamId")
+                        .HasName("pk_stats_livestream_hourly");
+
+                    b.ToTable("stats_livestream_hourly", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsLivestreamYearly", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.Property<Guid>("LivestreamId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("livestream_id");
+
+                    b.Property<long>("ClientDays")
+                        .HasColumnType("bigint")
+                        .HasColumnName("client_days");
+
+                    b.Property<int>("EnabledDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("enabled_days");
+
+                    b.Property<int>("EnabledMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("enabled_minutes");
+
+                    b.Property<long>("FallbackMinutes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("fallback_minutes");
+
+                    b.Property<long>("ListenerMinutes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listener_minutes");
+
+                    b.Property<int>("OnlineMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("online_minutes");
+
+                    b.Property<int>("PeakListeners")
+                        .HasColumnType("integer")
+                        .HasColumnName("peak_listeners");
+
+                    b.HasKey("Year", "LivestreamId")
+                        .HasName("pk_stats_livestream_yearly");
+
+                    b.ToTable("stats_livestream_yearly", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsMonthYearly", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("integer")
+                        .HasColumnName("month");
+
+                    b.Property<int>("Weekday")
+                        .HasColumnType("integer")
+                        .HasColumnName("weekday");
+
+                    b.Property<long>("ListenedSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listened_seconds");
+
+                    b.Property<int>("ListeningDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("listening_days");
+
+                    b.Property<int>("LivestreamDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("livestream_days");
+
+                    b.Property<int>("Plays")
+                        .HasColumnType("integer")
+                        .HasColumnName("plays");
+
+                    b.Property<long>("SumActiveListeners")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sum_active_listeners");
+
+                    b.Property<long>("SumLivestreamListeners")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sum_livestream_listeners");
+
+                    b.HasKey("Year", "Month", "Weekday")
+                        .HasName("pk_stats_month_yearly");
+
+                    b.ToTable("stats_month_yearly", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsRecordDaily", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<int>("CompletedPlays")
+                        .HasColumnType("integer")
+                        .HasColumnName("completed_plays");
+
+                    b.Property<long>("ListenedSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listened_seconds");
+
+                    b.Property<int>("Plays")
+                        .HasColumnType("integer")
+                        .HasColumnName("plays");
+
+                    b.Property<int>("Skips")
+                        .HasColumnType("integer")
+                        .HasColumnName("skips");
+
+                    b.HasKey("Day", "RecordId")
+                        .HasName("pk_stats_record_daily");
+
+                    b.ToTable("stats_record_daily", "public");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.StatsRecordYearly", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<int>("CompletedPlays")
+                        .HasColumnType("integer")
+                        .HasColumnName("completed_plays");
+
+                    b.Property<long>("ListenedSeconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listened_seconds");
+
+                    b.Property<int>("Plays")
+                        .HasColumnType("integer")
+                        .HasColumnName("plays");
+
+                    b.Property<int>("Skips")
+                        .HasColumnType("integer")
+                        .HasColumnName("skips");
+
+                    b.HasKey("Year", "RecordId")
+                        .HasName("pk_stats_record_yearly");
+
+                    b.ToTable("stats_record_yearly", "public");
+                });
+
+            modelBuilder.Entity("covers_albums", b =>
+                {
+                    b.Property<Guid>("albums_album_id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("albums_album_id");
+
+                    b.Property<Guid>("cover_id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cover_id");
+
+                    b.HasKey("albums_album_id", "cover_id")
+                        .HasName("pk_covers_albums");
+
+                    b.HasIndex("cover_id")
+                        .HasDatabaseName("ix_covers_albums_cover_id");
+
+                    b.ToTable("covers_albums", "public");
+                });
+
+            modelBuilder.Entity("covers_artists", b =>
+                {
+                    b.Property<Guid>("artists_artist_id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("artists_artist_id");
+
+                    b.Property<Guid>("cover_id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cover_id");
+
+                    b.HasKey("artists_artist_id", "cover_id")
+                        .HasName("pk_covers_artists");
+
+                    b.HasIndex("cover_id")
+                        .HasDatabaseName("ix_covers_artists_cover_id");
+
+                    b.ToTable("covers_artists", "public");
+                });
+
+            modelBuilder.Entity("covers_genres", b =>
+                {
+                    b.Property<Guid>("cover_id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cover_id");
+
+                    b.Property<Guid>("genres_genre_id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("genres_genre_id");
+
+                    b.HasKey("cover_id", "genres_genre_id")
+                        .HasName("pk_covers_genres");
+
+                    b.HasIndex("genres_genre_id")
+                        .HasDatabaseName("ix_covers_genres_genres_genre_id");
+
+                    b.ToTable("covers_genres", "public");
                 });
 
             modelBuilder.Entity("AlbumFederationRule", b =>
@@ -1275,6 +2057,41 @@ namespace Media.DBContext.Migrations
                         .HasConstraintName("fk_share_rules_groups_share_rules_share_rule_id");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.AiGenreSetting", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Genre", "Genre")
+                        .WithMany()
+                        .HasForeignKey("GenreId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_ai_genre_settings_genres_genre_id");
+
+                    b.Navigation("Genre");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.AiJob", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Record", "Record")
+                        .WithOne()
+                        .HasForeignKey("Media.DBContext.Models.AiJob", "RecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_jobs_records_record_id");
+
+                    b.Navigation("Record");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.FavoriteEntry", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.FavoriteList", "List")
+                        .WithMany("Entries")
+                        .HasForeignKey("ClientId", "ListId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_favorite_entries_favorite_lists_client_id_list_id");
+
+                    b.Navigation("List");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.FederationExclusion", b =>
                 {
                     b.HasOne("Media.DBContext.Models.FederationPeer", "Peer")
@@ -1360,6 +2177,93 @@ namespace Media.DBContext.Migrations
                     b.Navigation("Language");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.RecordBackup", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Record", "Record")
+                        .WithOne("Backup")
+                        .HasForeignKey("Media.DBContext.Models.RecordBackup", "RecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_backups_records_record_id");
+
+                    b.Navigation("Record");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.RecordPeaks", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Record", "Record")
+                        .WithOne()
+                        .HasForeignKey("Media.DBContext.Models.RecordPeaks", "RecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_peaks_records_record_id");
+
+                    b.Navigation("Record");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.RecordTranscript", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Record", "Record")
+                        .WithOne("Transcript")
+                        .HasForeignKey("Media.DBContext.Models.RecordTranscript", "RecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_transcripts_records_record_id");
+
+                    b.Navigation("Record");
+                });
+
+            modelBuilder.Entity("covers_albums", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Album", null)
+                        .WithMany()
+                        .HasForeignKey("albums_album_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_covers_albums_albums_albums_album_id");
+
+                    b.HasOne("Media.DBContext.Models.Cover", null)
+                        .WithMany()
+                        .HasForeignKey("cover_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_covers_albums_covers_cover_id");
+                });
+
+            modelBuilder.Entity("covers_artists", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Artist", null)
+                        .WithMany()
+                        .HasForeignKey("artists_artist_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_covers_artists_artists_artists_artist_id");
+
+                    b.HasOne("Media.DBContext.Models.Cover", null)
+                        .WithMany()
+                        .HasForeignKey("cover_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_covers_artists_covers_cover_id");
+                });
+
+            modelBuilder.Entity("covers_genres", b =>
+                {
+                    b.HasOne("Media.DBContext.Models.Cover", null)
+                        .WithMany()
+                        .HasForeignKey("cover_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_covers_genres_covers_cover_id");
+
+                    b.HasOne("Media.DBContext.Models.Genre", null)
+                        .WithMany()
+                        .HasForeignKey("genres_genre_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_covers_genres_genres_genres_genre_id");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.Album", b =>
                 {
                     b.Navigation("Records");
@@ -1370,6 +2274,11 @@ namespace Media.DBContext.Migrations
                     b.Navigation("Records");
                 });
 
+            modelBuilder.Entity("Media.DBContext.Models.FavoriteList", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
             modelBuilder.Entity("Media.DBContext.Models.Genre", b =>
                 {
                     b.Navigation("Records");
@@ -1378,6 +2287,13 @@ namespace Media.DBContext.Migrations
             modelBuilder.Entity("Media.DBContext.Models.Language", b =>
                 {
                     b.Navigation("Records");
+                });
+
+            modelBuilder.Entity("Media.DBContext.Models.Record", b =>
+                {
+                    b.Navigation("Backup");
+
+                    b.Navigation("Transcript");
                 });
 #pragma warning restore 612, 618
         }

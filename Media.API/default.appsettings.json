@@ -22,15 +22,39 @@
     "Issuer": "https://<url>:<port>/"
   },
   "ApiClient": {
-    "ClientId": "e505b488-7bc9-43aa-937a-b0367bab9b4d",
-    "ClientSecret": "54c78a16-7710-49ef-8bff-8cc4a0c6c0ce"
+    "ClientId": "<ClientId>",
+    "ClientSecret": "<ClientSecret>"
   },
   "Records": {
     "MaxCoverSizeMb": 8
   },
+  "Storage": {
+    "Paths": {
+      "Records": "/records",
+      "Data": "/"
+    }
+  },
   "Share": {
     "MaxRecordsPerLink": 200,
     "StylingPath": "/configs/styling.json"
+  },
+  "Livestreams": {
+    "KeysPath": "/secrets/livestreams",
+    "GeneratedKeySecretPath": "/livestream-key/livestream.secret",
+    "DeniedHosts": [ "localhost", "*.localhost", "wekode.mml.*" ],
+    "AllowedHosts": [],
+    "DenyOwnNetworks": true
+  },
+  "MediaMtx": {
+    "ApiUrl": "http://wekode.mml.mediamtx:9997",
+    "Host": "wekode.mml.mediamtx",
+    "HookPort": 5053,
+    "RtspUrl": "rtsp://wekode.mml.mediamtx:8554",
+    "HlsProxyPort": 5054,
+    "StatusIntervalSeconds": 1,
+    "ReconcileIntervalSeconds": 30,
+    "MaxSessionHours": 24,
+    "MaxSessionsPerClient": 2
   },
   "Federation": {
     "PublicUrl": "",

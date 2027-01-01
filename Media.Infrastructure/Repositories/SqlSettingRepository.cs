@@ -2,6 +2,7 @@
 using Media.Application.Models;
 using Media.DBContext;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 
@@ -15,6 +16,12 @@ public class SqlSettingsRepository(Func<ApplicationDBContext> contextFactory) : 
   {
     using var context = _contextFactory();
     return context.Settings.FirstOrDefault(s => s.Key == key)?.Value ?? defaultValue;
+  }
+
+  public IDictionary<string, string> GetByPrefix(string prefix)
+  {
+    using var context = _contextFactory();
+    return context.Settings.Where(s => s.Key.StartsWith(prefix)).ToDictionary(s => s.Key, s => s.Value);
   }
 
   public Settings Get()

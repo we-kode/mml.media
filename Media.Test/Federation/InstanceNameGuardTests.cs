@@ -1,5 +1,5 @@
 using Media.Application.Contracts.Repositories;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Federation;
 using Moq;
 using System;
 using Xunit;
@@ -34,7 +34,7 @@ public class InstanceNameGuardTests
   }
 
   [Theory]
-  [InlineData("ecg.test")]
+  [InlineData("other.test")]
   [InlineData("KST.dev")]
   public void Ensure_RejectsChangedName(string configured)
   {

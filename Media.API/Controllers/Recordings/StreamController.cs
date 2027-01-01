@@ -1,0 +1,145 @@
+﻿using Asp.Versioning;
+using Media.API.Authorization;
+using Media.API.Extensions;
+using Media.API.Services.ClientAccess;
+using Media.API.Services.Evaluation;
+using Media.Application.Constants;
+using Media.Application.Contracts.Repositories.Recordings;
+using Media.Application.Contracts.Services.Recordings;
+using Media.Application.Models.Recordings;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using OpenIddict.Validation.AspNetCore;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Media.API.Controllers.Recordings;
+
+[ApiController]
+[ApiVersion(1.0)]
+[ApiVersion(2.0)]
+[Route("api/v{version:apiVersion}/media/[controller]")]
+[Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
+public class StreamController(IRecordRepository repository, IRecordQueryService records, IAuthorizationClient authClient, IRecordPeaksService peaks, PlayReportService reports) : ControllerBase
+{
+
+  /// <summary>
+  /// Streams the given record.
+  /// </summary>
+  /// <param name="id">Record to be streamed.</param>
+  /// <returns>Stream of the given record.</returns>
+  /// <response code="404">If record does not exist.</response>
+  /// <response code="403">If record is not in group of client.</response>
+  [HttpGet("{id:Guid}")]
+  [RequireAdminPermission(Permissions.Records.View)]
+  public async Task<IActionResult> Get(Guid id)
+  {
+    if (records.Check(id, await HttpContext.ClientScope(authClient)).ToRefusal() is { } refusal)
+    {
+      return refusal;
+    }
+
+    var stream = repository.StreamRecord(id);
+    return File(stream.Stream, stream.MimeType, true);
+  }
+
+  /// <summary>
+  /// Streams the given record to a player and counts the client as listener of the current hour, see <see cref="PlayReportService.Listened"/>.
+  /// Downloads use <see cref="Get"/> and are not counted.
+  /// </summary>
+  /// <param name="id">Record to be played.</param>
+  /// <returns>Stream of the given record.</returns>
+  /// <response code="404">If record does not exist.</response>
+  /// <response code="403">If record is not in group of client.</response>
+  [HttpGet("{id:Guid}.mp3")]
+  [RequireAdminPermission(Permissions.Records.View)]
+  public async Task<IActionResult> Play(Guid id)
+  {
+    var result = await Get(id);
+    var clientId = User.FindFirst("sub")?.Value;
+    if (result is FileResult && !HttpContext.IsAdmin() && !string.IsNullOrEmpty(clientId))
+    {
+      reports.Listened(clientId, DateTime.UtcNow);
+    }
+
+    return result;
+  }
+
+  /// <summary>
+  /// Returns the loudness peaks of the record, from which the apps draw its waveform: the highest loudness of each two seconds (at least 200 parts),
+  /// from 0 to 255. They are measured on the first request and stored. An empty list means, that they could not be measured.
+  /// </summary>
+  /// <param name="id">Id of the record.</param>
+  /// <param name="cancellationToken">Cancels the measuring.</param>
+  /// <returns>The peaks.</returns>
+  /// <response code="404">If record does not exist.</response>
+  /// <response code="403">If record is not in group of client.</response>
+  [HttpGet("{id:Guid}/peaks")]
+  [RequireAdminPermission(Permissions.Records.View)]
+  public async Task<ActionResult<int[]>> Peaks(Guid id, CancellationToken cancellationToken)
+  {
+    if (records.Check(id, await HttpContext.ClientScope(authClient)).ToRefusal() is { } refusal)
+    {
+      return refusal;
+    }
+
+    return (await peaks.Get(id, cancellationToken)).Select(peak => (int)peak).ToArray();
+  }
+
+  /// <summary>
+  /// Returns the next record id in filtered list. 
+  /// If repeat is not set, than no id will be returned when record is the last element in list.
+  /// In other case the first element will be returned.
+  /// If shuffle is set, a random record will be returned.
+  /// </summary>
+  /// <param name="id">Id of actual playing record.</param>
+  /// <param name="tagFilter">The <see cref="Contracts.Recordings.TagFilter"/> set on the request.</param>
+  /// <param name="filter">The title filter set on the request.</param>
+  /// <param name="repeat">True, if the records should play endless.</param>
+  /// <param name="shuffle">True, if a random record should be loaded next.</param>
+  /// <returns><see cref="Guid" /> or null if no next record exists.</returns>
+  [HttpPost("next/{id:Guid}")]
+  [RequireAdminPermission(Permissions.Records.View)]
+  public async Task<ActionResult<Record?>> Next(Guid id, [FromBody] Contracts.Recordings.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] bool? repeat, [FromQuery] bool? shuffle)
+  {
+    return await records.Next(id, filter, tagFilter.Map(), await HttpContext.ClientScope(authClient), repeat ?? false, shuffle ?? false);
+  }
+
+  /// <summary>
+  /// Returns the records that follow the given record in the filtered list, in the order next plays them.
+  /// Shuffle is not supported, because random records can not be predicted.
+  /// </summary>
+  /// <param name="id">Id of actual playing record.</param>
+  /// <param name="tagFilter">The <see cref="Contracts.Recordings.TagFilter"/> set on the request.</param>
+  /// <param name="filter">The title filter set on the request.</param>
+  /// <param name="repeat">True, if the list continues with the first record after the last one.</param>
+  /// <param name="count">Maximum number of records, 1 to 50, 10 if not set.</param>
+  /// <returns>The following records.</returns>
+  [HttpPost("upcoming/{id:Guid}")]
+  [RequireAdminPermission(Permissions.Records.View)]
+  public async Task<ActionResult<IList<Record>>> Upcoming(Guid id, [FromBody] Contracts.Recordings.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] bool? repeat, [FromQuery] int? count)
+  {
+    return Ok(await records.Upcoming(id, filter, tagFilter.Map(), await HttpContext.ClientScope(authClient), repeat ?? false, count ?? 10));
+  }
+
+  /// <summary>
+  /// Returns the previous record id in filtered list.
+  /// If repeat is not set, than no record will be returned when record is the first element in list.
+  /// In other case the last element will be returned.
+  /// </summary>
+  /// <param name="id">Id of actual playing record.</param>
+  /// <param name="tagFilter">The <see cref="Contracts.Recordings.TagFilter"/> set on the request.</param>
+  /// <param name="filter">The title filter set on the request.</param>
+  /// <param name="repeat">True, if the records should play endless.</param>
+  /// <returns><see cref="Guid" /> or null if no previous record exists.</returns>
+  [HttpPost("previous/{id:Guid}")]
+  [RequireAdminPermission(Permissions.Records.View)]
+  public async Task<ActionResult<Record?>> Previous(Guid id, [FromBody] Contracts.Recordings.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] bool? repeat)
+  {
+    return await records.Previous(id, filter, tagFilter.Map(), await HttpContext.ClientScope(authClient), repeat ?? false);
+  }
+}

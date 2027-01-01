@@ -1,6 +1,6 @@
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Services.Federation;
 using Media.Application.Models.Federation;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Federation;
 using Moq;
 using System;
 using System.Collections.Generic;

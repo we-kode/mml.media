@@ -1,5 +1,5 @@
 using Media.API.Extensions;
-using Media.Application.Models;
+using Media.Application.Models.Recordings;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;

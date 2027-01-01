@@ -1,4 +1,4 @@
-using Media.Application.Models.Options;
+using Media.Application.Models.Sharing;
 using Microsoft.Extensions.Configuration;
 using System;
 using System.IO;

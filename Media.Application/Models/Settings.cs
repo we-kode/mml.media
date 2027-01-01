@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using Media.Application.Constants.Recordings;
+using System.Collections.Generic;
 
 namespace Media.Application.Models;
 
@@ -20,7 +21,7 @@ public class Settings
   {
     var dict = new Dictionary<string, string>
     {
-      { nameof(CompressionRate), !CompressionRate.HasValue ? "" : CompressionRate.Value.ToString() }
+      { nameof(CompressionRate), (CompressionRate ?? Compression.DefaultBitrate).ToString() }
     };
 
     return dict;

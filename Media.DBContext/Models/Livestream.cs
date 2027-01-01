@@ -21,14 +21,40 @@ public class Livestream
   public string Title { get; set; } = string.Empty;
 
   /// <summary>
-  /// The internal url of the streaming provider endpoint.
+  /// Where the audio or video comes from, see LivestreamSourceType.
   /// </summary>
-  public string? Url { get; set; }
+  public int SourceType { get; set; }
 
   /// <summary>
-  /// The type of the streaming provider endpoint.
+  /// Settings of the source without credentials as json object.
   /// </summary>
-  public int ProviderType { get; set; }
+  [Column(TypeName = "jsonb")]
+  public string Source { get; set; } = "{}";
+
+  /// <summary>
+  /// Credentials of the source, encrypted with data protection.
+  /// </summary>
+  public string? ProtectedSecret { get; set; }
+
+  /// <summary>
+  /// Salted hash of the credentials for sending to the livestream.
+  /// </summary>
+  public string? PushSecretHash { get; set; }
+
+  /// <summary>
+  /// Whether the livestream is started by an admin.
+  /// </summary>
+  public bool Enabled { get; set; }
+
+  /// <summary>
+  /// Whether the livestream sends audio only or video with audio, see LivestreamKind.
+  /// </summary>
+  public int Kind { get; set; }
+
+  /// <summary>
+  /// Whether the livestream was migrated from an url and its source type should be checked by an admin.
+  /// </summary>
+  public bool Migrated { get; set; }
 
   /// <summary>
   /// The front cover of livestream.

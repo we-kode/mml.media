@@ -1,6 +1,8 @@
 using Media.Application.Consumers;
-using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Repositories.ClientAccess;
+using Media.Application.Contracts.Repositories.Messaging;
+using Media.Application.Contracts.Repositories.Sharing;
+using Media.Application.Contracts.Services.Sharing;
 using Messages.Events;
 using Moq;
 using System;

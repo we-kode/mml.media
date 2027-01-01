@@ -1,5 +1,7 @@
-﻿using System;
+﻿using Media.Application.Contracts.IO;
+using System;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace Media.Application.Extensions;
 
@@ -43,10 +45,36 @@ public static partial class CoverExtensions
     return coverData.AsSpan().StartsWith(Png) ? "image/png" : null;
   }
 
+  /// <summary>
+  /// Returns whether the data is a supported image of at most the given size.
+  /// </summary>
+  /// <param name="coverData">The cover content</param>
+  /// <param name="maxSize">The maximum size in bytes.</param>
+  /// <returns>True if the data can be stored as cover.</returns>
+  public static bool IsValidCover(this byte[] coverData, long maxSize) => coverData.Length <= maxSize && coverData.ToContentType() != null;
+
   private static ReadOnlySpan<byte> Jpeg => [0xFF, 0xD8, 0xFF];
 
   private static ReadOnlySpan<byte> Png => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
   [GeneratedRegex(@"^[A-Za-z0-9_-]{16}\.jpg$")]
   private static partial Regex CoverFileName();
+
+  /// <summary>
+  /// Saves the cover in an own file.
+  /// </summary>
+  /// <param name="loader">Storage of the covers.</param>
+  /// <param name="cover">The cover or null.</param>
+  /// <returns>The name of the file or null without cover.</returns>
+  public static async Task<string?> Save(this ICoverLoader loader, byte[]? cover)
+  {
+    if (cover == null)
+    {
+      return null;
+    }
+
+    var fileName = cover.ToFileName();
+    await loader.Save(cover, fileName).ConfigureAwait(false);
+    return fileName;
+  }
 }

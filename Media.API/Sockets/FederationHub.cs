@@ -1,14 +1,13 @@
+using Media.API.Authorization;
 using Media.Application.Constants;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
-using OpenIddict.Validation.AspNetCore;
 
 namespace Media.API.Sockets;
 
 /// <summary>
 /// SignalR hub informing admins about registrations and synchronizations of partner instances.
 /// </summary>
-[Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+[RequirePermission(Permissions.FederationPeers.View, Permissions.FederationInvitations.View, Permissions.FederationRules.View, Permissions.FederationAudit.View, Permissions.Records.Sync)]
 public class FederationHub : Hub
 {
   /// <summary>

@@ -1,16 +1,21 @@
 using Media.Application.Contracts.IO;
-using Media.Application.Contracts.Repositories;
-using Media.Application.Contracts.Services;
-using Media.Application.Models;
+using Media.Application.Contracts.Repositories.Federation;
+using Media.Application.Contracts.Repositories.Library;
+using Media.Application.Contracts.Repositories.Recordings;
+using Media.Application.Contracts.Services.Ai;
+using Media.Application.Contracts.Services.Federation;
+using Media.Application.Models.ClientAccess;
 using Media.Application.Models.Federation;
-using Media.Application.Types;
-using Media.Infrastructure.Services;
+using Media.Application.Models.Library;
+using Media.Application.Models.Recordings;
+using Media.Application.Types.Federation;
+using Media.Infrastructure.Services.Recordings;
 using Moq;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Xunit;
-using Record = Media.Application.Models.Record;
+using Record = Media.Application.Models.Recordings.Record;
 
 namespace Media.Test.Federation;
 
@@ -25,6 +30,7 @@ public class RecordServiceFederationTests
   private readonly Mock<IFederationJobRepository> jobs = new();
   private readonly Mock<IFederationAuditLogger> audit = new();
 
+  private readonly Mock<IAiJobScheduler> scheduler = new();
   private readonly List<AuditEntry> pending = [new AuditEntry { Status = AuditStatus.Pending }];
 
   public RecordServiceFederationTests()
@@ -32,7 +38,7 @@ public class RecordServiceFederationTests
     jobs.Setup(j => j.EnqueueForOutgoingLinks(It.IsAny<Guid>(), It.IsAny<FederationJobType>())).ReturnsAsync(pending);
   }
 
-  private RecordService CreateService() => new(records.Object, artists.Object, albums.Object, genres.Object, languages.Object, covers.Object, jobs.Object, new Mock<IShareRuleRepository>().Object, audit.Object);
+  private RecordService CreateService() => new(records.Object, artists.Object, albums.Object, genres.Object, languages.Object, covers.Object, new Mock<ICoverRepository>().Object, jobs.Object, audit.Object, scheduler.Object);
 
   private Record AddRecord(string owner)
   {
@@ -51,6 +57,20 @@ public class RecordServiceFederationTests
     records.Verify(r => r.Update(It.Is<Record>(u => u.Title == "Changed"), It.IsAny<(Guid?, Guid?, Guid?, Guid?)>(), false), Times.Once);
     jobs.Verify(j => j.EnqueueForOutgoingLinks(record.RecordId, FederationJobType.UpdateRecord), Times.Once);
     audit.Verify(a => a.Announce(pending), Times.Once);
+  }
+
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task Update_WithNewGenreCreatesNoAiJob(bool fromOwner)
+  {
+    var record = AddRecord(fromOwner ? "partner" : TestEnvironment.Instance);
+    var changed = new Record(record.RecordId, "Title", string.Empty) { Genre = "Songs" };
+
+    await (fromOwner ? CreateService().UpdateFromOwner(changed, []) : CreateService().Update(changed, []));
+
+    records.Verify(r => r.Update(It.Is<Record>(u => u.Genre == "Songs"), It.IsAny<(Guid?, Guid?, Guid?, Guid?)>(), fromOwner), Times.Once);
+    scheduler.Verify(s => s.Schedule(It.IsAny<Guid>()), Times.Never);
   }
 
   [Fact]

@@ -1,23 +1,23 @@
-using Asp.Versioning;
+﻿using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
 using Autofac;
-using Media.API.Authentication;
 using Media.API.Extensions;
 using Media.API.Filters;
 using Media.API.HostedServices;
 using Media.API.Middleware;
-using Media.API.Services;
-using Media.API.Share;
+using Media.API.Services.Ai;
+using Media.API.Services.Evaluation;
+using Media.API.Services.Sharing;
 using Media.API.Sockets;
 using Media.Application.Constants;
-using Media.Application.Consumers;
-using Media.Application.Contracts.Services;
+using Media.Application.Contracts.Services.Ai;
+using Media.Application.Contracts.Services.Federation;
 using Media.Application.Models.Federation;
-using Media.Application.Models.Options;
+using Media.Application.Models.Livestreaming;
+using Media.Application.Models.Sharing;
 using Media.DBContext;
-using Media.Infrastructure.IO;
-using Media.Infrastructure.Repositories;
-using Media.Infrastructure.Services;
+using Media.Infrastructure.Services.Ai;
+using Media.Infrastructure.Services.Federation;
 using Messages.Events;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -26,6 +26,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi;
 using OpenIddict.Abstractions;
 using OpenIddict.Validation.AspNetCore;
@@ -33,19 +34,20 @@ using Rebus.Config;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using System;
 using System.IO;
-using System.Net.Http;
+using System.Threading.RateLimiting;
 
 namespace Media.API;
 
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2208:Instantiate argument exceptions correctly", Justification = "<Pending>")]
 public class Startup(IConfiguration configuration)
 {
   public IConfiguration Configuration { get; } = configuration;
 
-  private readonly Uri issuer = new(configuration["OpenId:Issuer"] ?? throw new ArgumentNullException("OpenId:Issuer"));
-
   private readonly FederationOptions federationOptions = (configuration.GetSection("Federation").Get<FederationOptions>() ?? new FederationOptions())
     .UseIssuerAsDefault(configuration["OpenId:Issuer"]);
+
+  private readonly LivestreamOptions livestreamOptions = configuration.GetSection(LivestreamOptions.Section).Get<LivestreamOptions>() ?? new LivestreamOptions();
+
+  private readonly MediaMtxOptions mediaMtxOptions = configuration.GetSection(MediaMtxOptions.Section).Get<MediaMtxOptions>() ?? new MediaMtxOptions();
 
   // This method gets called by the runtime. Use this method to add services to the container.
   public void ConfigureServices(IServiceCollection services)
@@ -56,21 +58,32 @@ public class Startup(IConfiguration configuration)
     services.AddMemoryCache();
     ConfigureFolders();
     services.AddControllers(options => options.Filters.Add<LegacyClientCoverFilter>());
-    ConfigureLocaleServices(services);
-    ConfigureApiServices(services);
-    ConfigureMBusServices(services);
-    ConfigureCorsServices(services);
-    ConfigureAuth(services);
+    services.AddValidationMessages().AddVersionedApi().AddMessageBus(Configuration).AddOpenCors().AddAuth(Configuration).AddRateLimits();
     services.AddHostedService<MigrateBitrates>();
     services.AddHostedService<MigrateCovers>();
     services.AddHostedService<CleanupCovers>();
+    services.AddHostedService<MeasurePeaks>();
     services.AddHostedService<CleanupNotifications>();
+    services.AddSingleton<ListenerCounter>();
+    services.AddSingleton<PlayBuffer>();
+    services.AddScoped<PlayReportService>();
+    services.AddHostedService<StatisticsWorker>();
     services.AddOptions<ShareOptions>().Bind(Configuration.GetSection(ShareOptions.Section)).ValidateDataAnnotations().ValidateOnStart();
     services.AddHostedService<CleanupShareLinks>();
     services.AddSingleton<ShareLinkRevocationQueue>();
     services.AddSingleton<IShareLinkRevocationQueue>(sp => sp.GetRequiredService<ShareLinkRevocationQueue>());
     services.AddHostedService(sp => sp.GetRequiredService<ShareLinkRevocationQueue>());
     ConfigureFederationServices(services);
+    services.AddLivestreams(livestreamOptions, mediaMtxOptions);
+    services.AddHttpClient<IAiClient, AiClient>(c =>
+    {
+      c.Timeout = TimeSpan.FromMinutes(30);
+      c.MaxResponseContentBufferSize = 64 * 1024 * 1024;
+    });
+    services.AddSingleton<AiActivity>();
+    services.AddSingleton<IAiJobNotifier>(provider => provider.GetRequiredService<AiActivity>());
+    services.AddHostedService<AiWorker>();
+    services.AddHostedService<BackupWorker>();
   }
 
   private void ConfigureFederationServices(IServiceCollection services)
@@ -108,134 +121,13 @@ public class Startup(IConfiguration configuration)
     }
   }
 
-  private static void ConfigureLocaleServices(IServiceCollection services)
-  {
-    services.AddMvc().AddDataAnnotationsLocalization(options =>
-    {
-      options.DataAnnotationLocalizerProvider = (type, factory) =>
-          factory.Create(typeof(Resources.ValidationMessages));
-    });
-  }
-
-  internal static void ConfigureApiServices(IServiceCollection services)
-  {
-    services.AddApiVersioning(config =>
-    {
-      config.ApiVersionReader = new UrlSegmentApiVersionReader();
-    }).AddMvc().AddApiExplorer(options =>
-    {
-      options.GroupNameFormat = "'v'VV";
-      options.SubstituteApiVersionInUrl = true;
-      options.SubstitutionFormat = "VV";
-    });
-    services.AddEndpointsApiExplorer();
-    if (Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") == "Development")
-    {
-      // configuring Swagger/OpenAPI. More at https://aka.ms/aspnetcore/swashbuckle
-      services.AddSwaggerGen(config =>
-      {
-        config.EnableAnnotations();
-        config.CustomSchemaIds(type => type.FullName!.Replace('+', '.'));
-      });
-      services.AddOptions<SwaggerGenOptions>().Configure<IApiVersionDescriptionProvider>((config, provider) =>
-      {
-        foreach (var description in provider.ApiVersionDescriptions)
-        {
-          config.SwaggerDoc(description.GroupName, new OpenApiInfo { Title = "Media Api", Version = description.GroupName });
-        }
-      });
-    }
-  }
-
-  private void ConfigureMBusServices(IServiceCollection services)
-  {
-    // Configure Rebus with RabbitMQ transport
-    var mBusConnection = Configuration.GetMessageBusConnectionString();
-
-    services.AddRebus(mt =>
-      mt.Transport(t => t.UseRabbitMq(mBusConnection, "mml.media.queue")),
-      onCreated: async bus =>
-      {
-        // Hier werden alle Abonnements beim Start einmalig registriert
-        await bus.Subscribe<GroupCreated>();
-        await bus.Subscribe<GroupDeleted>();
-        await bus.Subscribe<GroupUpdated>();
-        await bus.Subscribe<ClientStateUpdated>();
-      }
-    );
-
-    services.AutoRegisterHandlersFromAssemblyOf<GroupConsumer>();
-    services.AutoRegisterHandlersFromAssemblyOf<AuthorizationClient>();
-  }
-
-  private static void ConfigureCorsServices(IServiceCollection services)
-  {
-    services.AddCors(options =>
-    {
-      options.AddDefaultPolicy(builder =>
-      {
-        builder.AllowAnyOrigin()
-                 .AllowAnyMethod()
-                 .AllowAnyHeader();
-      });
-    });
-  }
-
-  internal void ConfigureAuth(IServiceCollection services)
-  {
-    services.AddHttpClient<IAuthorizationClient, AuthorizationClient>(c =>
-    {
-      c.BaseAddress = issuer!;
-    })
-    .ConfigureHttpClient(c =>
-    {
-      c.DefaultRequestHeaders.Add("ClientId", Configuration["ApiClient:ClientId"]);
-      c.DefaultRequestHeaders.Add("ClientSecret", Configuration["ApiClient:ClientSecret"]);
-    });
-
-    services.AddAuthentication(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
-      .AddScheme<AuthenticationSchemeOptions, FederationPeerAuthenticationHandler>(FederationPeerAuthenticationHandler.SchemeName, null);
-
-    services.AddAuthorizationBuilder()
-      .AddPolicy(Roles.Admin, policy =>
-      {
-        policy.AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
-        policy.RequireAuthenticatedUser();
-        policy.RequireClaim(OpenIddictConstants.Claims.Role, Roles.Admin);
-      })
-      .AddPolicy(Roles.Client, policy =>
-      {
-        policy.AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
-        policy.RequireAuthenticatedUser();
-        policy.RequireClaim(OpenIddictConstants.Claims.Role, Roles.Client);
-      });
-
-    services.AddOpenIddict()
-    .AddValidation(options =>
-    {
-      options.SetIssuer(issuer);
-      options.AddAudiences($"wekode.mml.media/{Env.INSTANCE.ToLower()}");
-      options.UseSystemNetHttp()
-        .ConfigureHttpClient(c =>
-        {
-          c.DefaultRequestHeaders.Add("ClientId", Configuration["ApiClient:ClientId"]);
-          c.DefaultRequestHeaders.Add("ClientSecret", Configuration["ApiClient:ClientSecret"]);
-        })
-        .ConfigureHttpClientHandler(handler =>
-        {
-          if (Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") == "Development")
-          {
-            handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
-          }
-        });
-      options.UseAspNetCore();
-    });
-  }
-
   // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
   public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
   {
+    app.UseLivestreamInternalPorts(mediaMtxOptions);
     app.UseForwardedHeaders();
+    app.UseLivestreamIngest();
+    app.UseTransientFailureHandling();
     app.UseApiKeyValidation();
     // Configure the HTTP request pipeline.
     if (env.IsDevelopment())
@@ -265,11 +157,13 @@ public class Startup(IConfiguration configuration)
     app.UseCors();
     app.UseAuthentication();
     app.UseAuthorization();
+    app.UseRateLimiter();
 
     app.UseEndpoints(endpoints =>
     {
       endpoints.MapControllers();
       endpoints.MapHub<FederationHub>("/hub/federation");
+      endpoints.MapHub<LivestreamHub>("/hub/livestream", options => options.CloseOnAuthenticationExpiration = true);
     });
   }
 
@@ -283,61 +177,21 @@ public class Startup(IConfiguration configuration)
     ApplicationDBContext factory()
     {
       var optionsBuilder = new DbContextOptionsBuilder<ApplicationDBContext>();
-      optionsBuilder.UseNpgsql(Configuration.GetConnectionString("MediaConnection"));
+      optionsBuilder.UseNpgsql(Configuration.GetConnectionString("MediaConnection"), o => o.ExecutionStrategy(d => new TransactionAwareRetryingExecutionStrategy(d, 3, TimeSpan.FromSeconds(5), null)));
 
       return new ApplicationDBContext(optionsBuilder.Options);
     }
 
     cBuilder.RegisterInstance(factory);
-    MigrateDB(factory);
+    InfrastructureStartup.Migrate(factory);
 
-    cBuilder.RegisterType<SqlAlbumRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlArtistRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlGenreRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlLanguageRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlSettingsRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlRecordsRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlGroupRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlLivestreamRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlNotificationRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlShareRuleRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlShareQueryRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlShareLinkRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterInstance((Configuration.GetSection(ShareOptions.Section).Get<ShareOptions>() ?? new ShareOptions()).LoadShareStyling());
-    cBuilder.RegisterType<SharePages>().SingleInstance();
-    cBuilder.RegisterType<ShareLinkRevoker>().AsImplementedInterfaces();
-    cBuilder.RegisterType<ShareArchiveService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<RecordService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<IndexService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<CoverLoader>().AsImplementedInterfaces();
-    cBuilder.RegisterType<Mp3Inspector>().AsImplementedInterfaces().SingleInstance();
-
-    // federation
-    cBuilder.RegisterInstance(federationOptions);
-    cBuilder.RegisterType<FederationKeyStore>().UsingConstructor(typeof(FederationOptions)).AsImplementedInterfaces().SingleInstance();
-    cBuilder.RegisterType<FederationAssertionService>().AsImplementedInterfaces().SingleInstance();
-    cBuilder.RegisterType<FederationUploadStore>().AsImplementedInterfaces().SingleInstance();
-    cBuilder.RegisterType<SqlFederationPeerRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlFederationAuditRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlFederationJobRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlFederationInvitationRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlFederationRuleRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<SqlFederationLinkRepository>().AsImplementedInterfaces();
-    cBuilder.RegisterType<FederationNotifier>().AsImplementedInterfaces();
-    cBuilder.RegisterType<FederationAuditLogger>().AsImplementedInterfaces();
-    cBuilder.RegisterType<FederationService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<FederationSyncService>().AsImplementedInterfaces();
-    cBuilder.RegisterType<FederationJobProcessor>().AsImplementedInterfaces();
-  }
-
-  private static void MigrateDB(Func<ApplicationDBContext> factory)
-  {
-    using var context = factory();
-    if (context.Database.IsRelational())
-    {
-      context.Database.Migrate();
-    }
-
-    InstanceNameGuard.Ensure(new SqlSettingsRepository(factory), Env.INSTANCE);
+    cBuilder.RegisterShared();
+    cBuilder.RegisterLibrary();
+    cBuilder.RegisterRecordings();
+    cBuilder.RegisterClientAccess();
+    cBuilder.RegisterSharing(Configuration);
+    cBuilder.RegisterAi();
+    cBuilder.RegisterBackup(Configuration);
+    cBuilder.RegisterFederation(federationOptions);
   }
 }

@@ -1,6 +1,6 @@
 using Media.Application.Contracts.IO;
-using Media.Application.Contracts.Repositories;
-using Microsoft.Extensions.Hosting;
+using Media.Application.Contracts.Repositories.Library;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Linq;
 using System.Threading;
@@ -9,38 +9,25 @@ using System.Threading.Tasks;
 namespace Media.API.HostedServices;
 
 /// <summary>
-/// Deletes stored covers, which are not used by any record anymore. Runs on startup and then once a day.
+/// Deletes cover files, which belong neither to a cover of the library nor to a record. Runs on startup and then once a day.
 /// </summary>
-public class CleanupCovers(IRecordRepository recordRepository, ICoverLoader coverLoader) : BackgroundService
+public class CleanupCovers(ICoverRepository coverRepository, ICoverLoader coverLoader, ILogger<CleanupCovers> logger) : PeriodicWorker(TimeSpan.FromDays(1), logger)
 {
-  private static readonly TimeSpan Interval = TimeSpan.FromDays(1);
-
   // covers are saved before the record is stored, so recently written files are kept.
   private static readonly TimeSpan MinAge = TimeSpan.FromHours(1);
 
-  protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+  protected override Task Work(DateTime nowUtc, CancellationToken stoppingToken)
   {
-    using var timer = new PeriodicTimer(Interval);
-    do
-    {
-      try
-      {
-        Cleanup();
-      }
-      catch (Exception e)
-      {
-        Console.WriteLine($"Cleanup of covers failed: {e.Message}");
-      }
-    }
-    while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+    Cleanup();
+    return Task.CompletedTask;
   }
 
   /// <summary>
-  /// Deletes all covers older than one hour, which are not used by any record.
+  /// Deletes all cover files older than one hour, which belong neither to a cover of the library nor to a record.
   /// </summary>
   public void Cleanup()
   {
-    var used = recordRepository.GetUsedCovers();
+    var used = coverRepository.UsedFiles();
     foreach (var fileName in coverLoader.List(DateTime.UtcNow - MinAge).Where(name => !used.Contains(name)).ToList())
     {
       coverLoader.Delete(fileName);
